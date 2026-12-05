@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import sys
 
 from . import __version__, assets, skillcheck
-from .config import Config, default_config_path, env_password
+from .config import CONFIG_ENV, Config, default_config_path, env_password
 
 
 def _doctor() -> int:
@@ -104,6 +105,43 @@ def _connect(args) -> int:
     return 0
 
 
+def _regress(args) -> int:
+    """Measure every baselined block again; quiet unless something regressed.
+
+    For a scheduler on the machine that reaches the design server (cron,
+    launchd, Task Scheduler): exit 0 and print nothing when nothing
+    regressed, exit 1 with the report when something regressed or could not
+    be measured, exit 2 when the session could not be started. A nightly
+    report that always arrives is one nobody opens.
+    """
+    if args.config:
+        os.environ[CONFIG_ENV] = args.config        # read when the session starts
+    try:
+        from . import server
+        server.vnc_connect()
+        out = json.loads(server.run_regressions(
+            confirm=True, label=args.label or "", timeout_s=args.timeout,
+            poll_s=args.poll))
+    except Exception as exc:  # noqa: BLE001
+        print(f"bifrost regress: could not run: {type(exc).__name__}: {exc}")
+        return 2
+    finally:
+        try:
+            server.SESSION.link.close()
+        except Exception:  # noqa: BLE001
+            pass
+    if out.get("quiet"):
+        if args.verbose:
+            print(f"nothing regressed ({out.get('held', 0)} block(s) held)")
+        return 0
+    print(out.get("headline", "regressions"))
+    for r in out.get("regressed", []):
+        print(f"- {r['block']} ({r['baseline']}): {r['verdict']}")
+    for f in out.get("could_not_run", []):
+        print(f"- {f['block']}: could not be measured: {f['why']}")
+    return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="bifrost",
@@ -120,6 +158,15 @@ def main(argv: list[str] | None = None) -> int:
     connect = sub.add_parser("connect", help="connect once and report")
     connect.add_argument("--host")
     connect.add_argument("--port", type=int)
+    regress = sub.add_parser(
+        "regress", help="measure baselined blocks again; quiet unless something regressed")
+    regress.add_argument("--label", help="only baselines with this label")
+    regress.add_argument("--timeout", type=float, default=3600.0,
+                         help="seconds to wait for each bench (default 3600)")
+    regress.add_argument("--poll", type=float, default=30.0,
+                         help="seconds between log checks (default 30)")
+    regress.add_argument("--verbose", action="store_true",
+                         help="say so when nothing regressed")
 
     args = parser.parse_args(argv)
     if args.command == "doctor":
@@ -132,6 +179,8 @@ def main(argv: list[str] | None = None) -> int:
         return _profiles(args)
     if args.command == "connect":
         return _connect(args)
+    if args.command == "regress":
+        return _regress(args)
     parser.print_help()
     return 0
 

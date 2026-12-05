@@ -34,11 +34,26 @@ designer says they are happy with it. A baseline of an unverified block
 records a number nobody trusts and makes every later comparison meaningless.
 
 ```
-save_baseline("<lib>/<cell>", measurements, label="golden", spec={...})
+save_baseline("<lib>/<cell>", measurements, label="golden", spec={...},
+              script="<the .ocn testbench_script wrote>",
+              table="<the results table it writes>")
 ```
 
-## Afterwards
+Give `script` and `table`, so the block can be measured again unattended.
 
-Offer to run it on a schedule. The value of a baseline is in comparing against
-it without being asked; say how many licences a sweep would take and check
-`license_status` first.
+## Afterwards: overnight
+
+The value of a baseline is in comparing against it without being asked.
+`run_regressions(confirm=true)` re-runs every baseline that names its script
+and table, and reports only what regressed or could not be measured. On the
+designer's own machine (the one that reaches the design server), the same runs
+from a scheduler and is silent when nothing regressed:
+
+```
+bifrost regress          # exit 0, no output: nothing regressed
+                         # exit 1: the report; exit 2: could not start
+```
+
+for example `30 2 * * 1-5 bifrost regress` in their crontab, whose output
+cron mails. Say how many licences the benches take and check
+`license_status` first: it starts simulations the team shares.

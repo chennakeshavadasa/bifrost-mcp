@@ -64,12 +64,22 @@ class Baseline:
     bench: str = ""
     when: str = ""
     note: str = ""
+    #: The OCEAN script that measured it and the results table it writes,
+    #: both on the design server. With both, run_regressions can measure the
+    #: block again unattended.
+    script: str = ""
+    table: str = ""
+
+    @property
+    def rerunnable(self) -> bool:
+        return bool(self.script and self.table)
 
     def as_dict(self) -> dict:
         return {"block": self.block, "label": self.label,
                 "measurements": self.measurements, "spec": self.spec,
                 "design": self.design, "bench": self.bench,
-                "when": self.when, "note": self.note}
+                "when": self.when, "note": self.note,
+                "script": self.script, "table": self.table}
 
 
 @dataclass
@@ -250,7 +260,8 @@ def record(journal, baseline: Baseline) -> Baseline:
                    measurements=json.dumps(baseline.measurements),
                    spec=json.dumps(baseline.spec),
                    design=json.dumps(baseline.design),
-                   bench=baseline.bench, note=baseline.note)
+                   bench=baseline.bench, note=baseline.note,
+                   script=baseline.script, table=baseline.table)
     return baseline
 
 
@@ -273,6 +284,8 @@ def baselines_from_journal(journal, limit: int = 200000) -> list[Baseline]:
                 bench=str(entry.get("bench", "")),
                 when=str(entry.get("t", "")),
                 note=str(entry.get("note", "")),
+                script=str(entry.get("script", "")),
+                table=str(entry.get("table", "")),
             ))
         except ValueError:
             continue
@@ -285,6 +298,32 @@ def latest(baselines: list[Baseline], block: str,
     found = [b for b in baselines if b.block == block
              and (not label or b.label == label)]
     return found[-1] if found else None
+
+
+def current(baselines: list[Baseline], label: str = "") -> list[Baseline]:
+    """The latest baseline of each (block, label), in the order first taken.
+
+    A baseline retaken later replaces the earlier one: the comparison is
+    always against the most recent state the designer accepted.
+    """
+    out: dict[tuple[str, str], Baseline] = {}
+    for b in baselines:
+        if not label or b.label == label:
+            out[(b.block, b.label)] = b
+    return list(out.values())
+
+
+def measured(table) -> dict[str, float] | None:
+    """The values of a results table's first completed row, or None.
+
+    A baseline is one run of a bench, so a re-run is compared on the same
+    footing: its first completed row. None when no row completed, which a
+    regression run reports as "could not run", never as unchanged.
+    """
+    for row in table.rows:
+        if row.ok:
+            return {k: v for k, v in row.metrics.items() if v is not None}
+    return None
 
 
 def now() -> str:

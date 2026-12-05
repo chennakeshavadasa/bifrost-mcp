@@ -659,13 +659,18 @@ def migrate_cell(hook: str, src_lib: str, src_cell: str, dst_lib: str,
 @guarded
 def save_baseline(block: str, measurements: dict, label: str = "golden",
                   spec: dict | None = None, bench: str = "",
-                  note: str = "") -> str:
+                  note: str = "", script: str = "", table: str = "") -> str:
     """Remember what a block measured, so a later run can be compared with it.
 
     Take one when a block is verified and you are happy with it. The design
     it was measured on is recorded alongside the numbers, which is what later
     lets a comparison say *which device change* caused a metric to move
     rather than only that it moved.
+
+    Give script and table, the OCEAN script that produced these numbers and
+    the results table it writes (both on the design server, as
+    testbench_script returned them), and run_regressions can measure the
+    block again unattended, overnight.
 
     Software teams would not work a day without this. Analog teams find out
     three weeks later that the fix which bought 6 dB of gain cost 8 degrees
@@ -682,10 +687,11 @@ def save_baseline(block: str, measurements: dict, label: str = "golden",
     regression_mod.record(SESSION.journal, regression_mod.Baseline(
         block=block, label=label, measurements=measurements,
         spec=spec or {}, design=design, bench=bench,
-        when=regression_mod.now(), note=note))
+        when=regression_mod.now(), note=note, script=script, table=table))
     return _dump({
         "saved": True, "block": block, "label": label,
         "metrics": sorted(measurements), "devices_recorded": len(design),
+        "rerunnable": bool(script and table),
         "note": ("the design was recorded with the numbers, so a later "
                  "comparison can name the change that moved them"),
     })
@@ -742,6 +748,91 @@ def check_regression(block: str, measurements: dict, label: str = "",
     return _dump(regression_mod.compare(
         baseline, measurements, design_now=design_now or None,
         noise=max(0.0, noise_pct) / 100.0, spec=spec))
+
+
+@mcp.tool()
+@guarded
+def run_regressions(confirm: bool = False, label: str = "",
+                    timeout_s: float = 3600.0, poll_s: float = 30.0,
+                    noise_pct: float = 0.5) -> str:
+    """Measure every baselined block again and report only what regressed.
+
+    For each block's latest baseline that names its script and table
+    (save_baseline): start the OCEAN script, wait for its log to end with
+    AG_OCEAN_DONE (up to timeout_s per bench), read the table exactly and
+    compare as check_regression does. The answer lists what regressed and
+    what could not be measured; a block that merely held its numbers is
+    counted, not listed. Nothing regressed and nothing failed: quiet is true,
+    and an overnight run (bifrost regress) prints nothing. Needs
+    confirm=true: it starts simulations on shared licences.
+    """
+    SESSION.guard.vet_confirm(confirm, "run_regressions")
+    found = regression_mod.current(regression_mod.baselines_from_journal(SESSION.journal), label)
+    runnable = [b for b in found if b.rerunnable]
+    regressed, failed, held = [], [], []
+    for b in runnable:
+        log = b.script[:-4] + ".regress.log" if b.script.endswith(".ocn") else b.script + ".regress.log"
+        where = f"{b.block} ({b.label})"
+        try:
+            started = SESSION.skill.run_ocean(b.script, log, confirm=True)
+            if getattr(started, "ok", True) is False:
+                failed.append({"block": where, "why": f"could not start {b.script}: "
+                                                      f"{getattr(started, 'error', '')}"})
+                continue
+            done = _wait_for_done(log, timeout_s, poll_s)
+            if not done:
+                failed.append({"block": where, "why": f"{b.script} did not finish within "
+                                                      f"{timeout_s:.0f} s; see {log}"})
+                continue
+            table = parse_table(SESSION.read_remote(b.table).text)
+        except _FARM_PASS:
+            raise
+        except (VVError, OSError) as exc:
+            failed.append({"block": where, "why": f"{type(exc).__name__}: {exc}"})
+            continue
+        now_measured = regression_mod.measured(table)
+        if not now_measured:
+            failed.append({"block": where, "why": f"no completed row in {b.table}"})
+            continue
+        design_now = {}
+        if "/" in b.block:
+            try:
+                design_now = regression_mod_design(*b.block.split("/", 1))
+            except VVError:
+                design_now = {}
+        result = regression_mod.compare(b, now_measured, design_now=design_now or None,
+                                        noise=max(0.0, noise_pct) / 100.0)
+        if result["regressed"]:
+            regressed.append(result)
+        else:
+            held.append(where)
+    skipped = [f"{b.block} ({b.label})" for b in found if not b.rerunnable]
+    quiet = not regressed and not failed
+    SESSION.journal.record("regression_run", regressed=len(regressed), failed=len(failed),
+                           held=len(held), skipped=len(skipped))
+    return _dump({
+        "quiet": quiet,
+        "headline": ("nothing regressed" if quiet else
+                     f"{len(regressed)} block(s) regressed, {len(failed)} could not be "
+                     f"measured, {len(held)} held"),
+        "regressed": regressed, "could_not_run": failed, "held": len(held),
+        "not_rerunnable": skipped,
+    })
+
+
+def _wait_for_done(log: str, timeout_s: float, poll_s: float) -> bool:
+    """Has the OCEAN log ended with AG_OCEAN_DONE within timeout_s?"""
+    deadline = time.monotonic() + max(0.0, timeout_s)
+    while True:
+        SESSION.guard.check_stop()
+        try:
+            if "AG_OCEAN_DONE" in SESSION.read_remote(log).text:
+                return True
+        except (VVError, OSError):
+            pass
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(max(0.0, poll_s))
 
 
 def regression_mod_design(lib: str, cell: str) -> dict:

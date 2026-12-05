@@ -23,7 +23,7 @@ transfer, clipboard off, nothing installable on the EDA box. Bytes come back
 painted as **coloured terminal cells**, CRC-checked. Where a site allows
 more, it finds and uses that instead.
 
-123 tools · 1307 unit + 30 integration tests · 8 skills · 15 `/bf-*` commands. The plugin also ships as a Gemini CLI extension (`gemini/`); any MCP client and model works (`docs/any-agent.md`).
+124 tools · 1318 unit + 30 integration tests · 8 skills · 15 `/bf-*` commands. The plugin also ships as a Gemini CLI extension (`gemini/`); any MCP client and model works (`docs/any-agent.md`).
 
 Read `docs/concepts.md` for why it is shaped this way, `docs/getting-started.md`
 for a first session.
@@ -63,17 +63,15 @@ the merge (`farm.duplicated_samples`): if shards repeated each other's
 samples, no yield is quoted. A release that numbers iterations locally leaves
 rows missing, which reads as incomplete, never as samples.
 
-### 2. Scheduling the overnight regression run
-`regression.py` and `check_regression` are built and tested. What is missing
-is running them without being asked.
-
-Needs: a job that re-simulates the benches for blocks with baselines, calls
-`check_regression` on each, and reports **only what regressed**. Use the
-session's scheduling tools (search with ToolSearch; do not use the local cron
-tools, they vanish with the session).
-
-Report nothing when nothing regressed. A nightly mail that always arrives is
-a nightly mail nobody opens.
+### 2. Scheduling the overnight regression run (built 2026-12-05)
+`save_baseline` can record the OCEAN script and results table behind a
+baseline; `run_regressions(confirm=true)` re-runs every such baseline, waits
+for AG_OCEAN_DONE, reads the table exactly, compares, and lists only what
+regressed or could not be measured. `bifrost regress` runs it from a scheduler
+on the designer's machine: no output and exit 0 when nothing regressed, the
+report and exit 1 otherwise, exit 2 if the session could not start. It runs
+there, not in a cloud scheduled task, because only that machine reaches the
+design server. Not yet run against a real Virtuoso.
 
 ### 3. A fifth transport — considered and deliberately not built
 A bootstrapped TCP relay: type a small server onto the EDA box, connect to

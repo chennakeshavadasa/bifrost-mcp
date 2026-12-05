@@ -28,7 +28,7 @@ the reason this file exists.
 
 | # | What | Status | Asked |
 |---|---|---|---|
-| 3 | **Regression CI for analog** | **PART** | `regression.py`, `save_baseline` / `check_regression`, and the `analog-regression` skill are built. Scheduling the overnight run is not. |
+| 3 | ~~Regression CI for analog~~ | **DONE** | `regression.py`, `save_baseline` / `check_regression`, the `analog-regression` skill, and (2026-12-05) the unattended run: `run_regressions` re-runs every baseline that names its script and table and reports only regressions; `bifrost regress` runs it from cron or Task Scheduler on the designer's machine, silent with exit 0 when nothing regressed. Not yet run against a real Virtuoso. |
 | 4 | ~~Node migration via the designer's own porting scripts~~ | **DONE** | `migrate.py`, `register_migration_hook` / `migrate_cell`, and the `node-migration` skill |
 | 5 | ~~Multi-server parallel runs, corners across a farm instead of serially on one box~~ | **DONE** | `farm.py`, `farm_hosts` / `farm_add_host` / `farm_remove_host` / `farm_plan` / `farm_run` / `farm_status` / `farm_collect`, `/bf-corners`. Sized by free licences less `farm.leave_free`; every row names its host. Monte Carlo split by iteration block (`farm_monte_carlo`, 2026-12-05): each shard runs its own `?startIter` block of one sequence, and `farm_collect` refuses to quote a yield if shards repeated each other's samples. Not yet run on a real farm. |
 | 6 | ~~SOS version-control wrappers~~ | **DONE** | `sos.py`, `sos_status` / `sos_checkout` / `sos_checkin` |

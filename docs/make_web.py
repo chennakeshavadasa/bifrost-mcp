@@ -211,11 +211,12 @@ GROUPS: list[tuple[str, str, list[str]]] = [
     ),
     (
         "Regression and node migration",
-        "Baselines, what moved since, and porting with the company's own script.",
+        "Baselines, what moved since, an overnight run that reports only regressions, and porting with the company's own script.",
         [
             "save_baseline",
             "check_regression",
             "list_baselines",
+            "run_regressions",
             "register_migration_hook",
             "list_migration_hooks",
             "migrate_cell",
