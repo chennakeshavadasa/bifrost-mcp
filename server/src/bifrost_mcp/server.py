@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import secrets
 import subprocess
 import time
@@ -24,6 +25,8 @@ from . import licenses as licenses_mod
 from . import farm as farm_mod
 from .ciw import SkillResult
 from .errors import PolicyViolation, RateLimited, StoppedByUser, VVError
+from . import manifest as manifest_mod
+from . import skilldocs
 from .instructions import INSTRUCTIONS
 from .psf import check_spec, compare_runs, parse_psf_ascii
 from .psf import measure_ac as measure_ac_trace
@@ -420,6 +423,177 @@ def skill_run(expr: str, timeout_s: float = 90.0, all_pages: bool = False) -> st
     if all_pages:
         result = SESSION.ciw.read_all_pages(result)
     return _result(result)
+
+
+# -- SKILL API discovery, from the installed documentation ---------------------
+_DOCS: dict[str, str] = {}
+
+
+def _docs_root(doc_root: str | None = None) -> str:
+    """The Virtuoso install root whose doc/ holds the SKILL Finder.
+
+    Found once per session: the running Virtuoso's cdsGetInstPath(), then
+    every ancestor of `which virtuoso`; whichever has doc/finder/SKILL wins.
+    """
+    if doc_root:
+        _DOCS["root"] = doc_root.rstrip("/")
+    if _DOCS.get("root"):
+        return _DOCS["root"]
+    candidates: list[str] = []
+    try:
+        inst = SESSION.ciw.run("cdsGetInstPath()")
+        found = skilldocs.install_from_skill(inst.text) if inst.ok else None
+        if found:
+            candidates.append(found)
+    except VVError:
+        pass
+    try:
+        which = SESSION.run_command("which virtuoso")
+        candidates += skilldocs.roots_from_binary(which.stdout)
+    except VVError:
+        pass
+    if not candidates:
+        raise skilldocs.DocsError("cannot tell where Virtuoso is installed: neither "
+                                  "cdsGetInstPath() nor `which virtuoso` answered. Give "
+                                  "doc_root, the install directory that holds doc/")
+    probe = SESSION.run_command(skilldocs.probe_command(list(dict.fromkeys(candidates))))
+    root = skilldocs.root_from_probe(probe.stdout)
+    if not root:
+        raise skilldocs.DocsError(f"no doc/finder/SKILL under {candidates[:4]}: the SKILL "
+                                  "documentation may not be installed. Give doc_root if "
+                                  "it is somewhere else")
+    _DOCS["root"] = root
+    return root
+
+
+@mcp.tool()
+@guarded
+def skill_doc_info(doc_root: str | None = None) -> str:
+    """Where the SKILL documentation is installed, which release, and its layout.
+
+    Call once per session before skill_find, skill_doc or skill_doc_search.
+    The documentation installed with this Virtuoso is the ground truth for
+    SKILL names and signatures; a model's memory is not, and releases differ.
+    Reads only; runs grep, find and ls on the server.
+    """
+    root = _docs_root(doc_root)
+    listing = SESSION.run_command(f"ls -1 {shlex.quote(root)}").stdout
+    count = SESSION.run_command(
+        f"find {shlex.quote(skilldocs.finder_dir(root))} -type f -name '*.fnd' | wc -l").stdout
+    tgf = SESSION.run_command(f"ls -l {shlex.quote(skilldocs.tgf_path(root))} 2>/dev/null").stdout
+    per_function = SESSION.run_command(
+        f"find {shlex.quote(root + '/doc/skdfref')} -type f -name '*_re_*' | head -n 3").stdout
+    return _dump({
+        "install_root": root, "doc_root": f"{root}/doc",
+        "release": skilldocs.version_from_names(listing + " " + root),
+        "finder_files": int(count.split()[0]) if count.split() else 0,
+        "page_index": bool(tgf.strip()),
+        "page_style": "per-function" if per_function.strip() else "chapter",
+        "next": "skill_find(name) for a function's exact syntax; skill_doc(name) "
+                "for its page; skill_doc_search(phrase) for a concept",
+    })
+
+
+@mcp.tool()
+@guarded
+def skill_find(query: str, mode: str = "fuzzy", in_descriptions: bool = False,
+               limit: int = 20, doc_root: str | None = None) -> str:
+    """Find SKILL functions in the installed SKILL Finder: name, exact syntax, purpose.
+
+    mode: "fuzzy" (name contains it, any case), "exact", "prefix", or
+    "regex" (on the name; no "|"). in_descriptions searches the one-line
+    descriptions for a phrase instead. The search runs on the server and
+    only matches come back. Each result says whether the function is
+    defined in the running Virtuoso now (loaded), so a documented function
+    from another release is caught before it is called. Use this before any
+    SKILL function you have not used in this session.
+    """
+    root = _docs_root(doc_root)
+    try:
+        command = skilldocs.find_command(root, query, mode, in_descriptions=in_descriptions,
+                                         limit=limit)
+    except skilldocs.DocsError as exc:
+        return f"[bad_input] {exc}"
+    out = SESSION.run_command(command, timeout_s=180.0, max_bytes=200_000)
+    entries = skilldocs.rank(skilldocs.parse_entries(out.stdout), query.strip(), mode,
+                             in_descriptions)[:max(1, min(int(limit), 200))]
+    results = [e.as_dict() for e in entries]
+    names = [e.name for e in entries[:10]]
+    if names:
+        try:
+            got = SESSION.ciw.run("strcat(" + " ".join(
+                f'if(fboundp(\'{n}) "Y" "N")' for n in names) + ")")
+            flags = re.search(r"[YN]+", got.text) if got.ok else None
+            if flags and len(flags.group(0)) == len(names):
+                for r, f in zip(results, flags.group(0)):
+                    r["loaded"] = f == "Y"
+        except VVError:
+            pass
+    return _dump({
+        "query": query, "mode": "descriptions" if in_descriptions else mode,
+        "found": len(results), "results": results,
+        "note": ("nothing matched. Try mode='fuzzy' or 'prefix', a shorter stem, or "
+                 "in_descriptions=true before concluding the function does not exist"
+                 if not results else
+                 "a result with loaded=false is documented but not defined in this "
+                 "session: it may need its context loaded, or belong to another release"),
+    })
+
+
+@mcp.tool()
+@guarded
+def skill_doc(name: str, max_chars: int = 12000, doc_root: str | None = None) -> str:
+    """The installed documentation page for one SKILL function, as plain text.
+
+    Arguments, return values and examples, from the page api_more_info.tgf
+    points at. A page shared by many functions (older releases) is cut down
+    to the part that starts at this function's anchor. Read it before relying
+    on what an argument means.
+    """
+    root = _docs_root(doc_root)
+    try:
+        name = skilldocs.vet_name(name)
+    except skilldocs.DocsError as exc:
+        return f"[bad_input] {exc}"
+    hit = SESSION.run_command(skilldocs.tgf_command(root, name))
+    ref = skilldocs.parse_tgf_line(hit.stdout, name)
+    if ref is None:
+        return (f"[not_found] no documentation page is indexed for {name}. skill_find("
+                f"{name!r}) gives its syntax if the Finder has it")
+    locate = skilldocs.locate_command(root, ref)
+    path = skilldocs.page_path(root, ref, SESSION.run_command(locate).stdout if locate else "")
+    if ref.anchor is None:
+        raw = SESSION.read_remote(path, max_bytes=400_000).text
+        style = "per-function"
+    else:
+        line = SESSION.run_command(skilldocs.anchor_line_command(path, ref.anchor)).stdout.strip()
+        if not line.isdigit():
+            return f"[not_found] the anchor {ref.anchor} for {name} is not in {path}"
+        raw = SESSION.run_command(skilldocs.slice_command(path, int(line)),
+                                  max_bytes=200_000).stdout
+        style = "chapter"
+    text = skilldocs.html_to_text(raw, limit=max(1000, min(int(max_chars), 60000)))
+    return _dump({"function": name, "page": path, "style": style, "text": text})
+
+
+@mcp.tool()
+@guarded
+def skill_doc_search(phrase: str, limit: int = 15, doc_root: str | None = None) -> str:
+    """Search every installed Cadence doc set for a phrase: one line per page.
+
+    For a concept rather than a name ("net expression label", "maeRunSimulation
+    outputs"). Returns each page's path and the matching line, enough to pick
+    the page; skill_doc reads a function's page. Fixed-string, any case.
+    """
+    root = _docs_root(doc_root)
+    try:
+        command = skilldocs.search_command(root, phrase, limit)
+    except skilldocs.DocsError as exc:
+        return f"[bad_input] {exc}"
+    out = SESSION.run_command(command, timeout_s=300.0, max_bytes=200_000)
+    hits = skilldocs.parse_search(out.stdout, root)
+    return _dump({"phrase": phrase, "found": len(hits), "pages": hits,
+                  "note": "" if hits else "no page contains that phrase; try fewer words"})
 
 
 @mcp.tool()
@@ -1792,6 +1966,94 @@ def plan_testbench(dut_lib: str, dut_cell: str, roles: dict, tier: str = "ideal"
     payload["next"] = (f"show this to the designer, then build_testbench("
                        f"{bench.cell!r}, confirm=true)")
     return _dump(payload)
+
+
+@mcp.tool()
+@guarded
+def build_schematic(manifest: dict, confirm: bool = False) -> str:
+    """Create a new schematic from a manifest, then check it against the manifest.
+
+    manifest: {"lib", "cell", "instances": [{"name", "lib", "cell", "view"
+    (default "symbol"), "x", "y", "orient", "params": {...}}], "nets":
+    {"net": ["INST.TERM", ...]}, "pins": [{"net", "direction" (input, output
+    or inputOutput), "x", "y"}], "symbol": true to generate the symbol too}.
+    Coordinates are optional: given, they are used exactly; missing, the
+    instances go in a row and the pins in a column. Every terminal is
+    connected by a short wire and a net label, so nets join by name.
+
+    Only into a write-allowlisted library; an existing schematic or symbol is
+    never overwritten. The manifest is checked before anything is sent; then
+    it is typed onto the box as data (never evaluated), agent.il builds it,
+    and the schematic is read back and compared terminal by terminal. Show
+    the designer the manifest first; needs confirm=true.
+    """
+    try:
+        plan = manifest_mod.parse(manifest)
+    except manifest_mod.ManifestError as exc:
+        return f"[bad_input] {exc}"
+    SESSION.guard.vet_write_lib(plan.lib)
+    SESSION.guard.vet_confirm(confirm, f"creating {plan.lib}/{plan.cell}")
+    path = f"{SESSION.cfg.remote.home}/cells/{plan.cell}.txt"
+    upload = SESSION.put_remote(plan.file_text().encode("ascii"), path)
+    built = SESSION.ciw.read_all_pages(SESSION.skill.make_cell(path, plan.lib, confirm=True))
+    payload = {"cell": f"{plan.lib}/{plan.cell}", "plan": plan.summary(),
+               "upload_verified": bool(upload.get("verified", True)),
+               "build": built.lines, "status": built.status}
+    if built.status == "DRYRUN":
+        payload["note"] = "dry run: nothing was built"
+        return _dump(payload)
+    if built.status not in ("OK", "ERR"):
+        payload["note"] = "the build did not run; nothing to check"
+        return _dump(payload)
+    circuit, _ = SESSION.read_circuit(plan.lib, plan.cell)
+    check = manifest_mod.verify(plan, circuit)
+    payload["verification"] = check
+    SESSION.journal.record(
+        "design_decision", step="schematic",
+        what=f"built {plan.lib}/{plan.cell} from a manifest "
+             f"({len(plan.instances)} instances, {len(plan.pins)} pins)",
+        reason="manifest reviewed by the designer",
+        evidence=f"{check['connections_checked']} connections read back",
+        outcome="verified" if check["verified"] else "mismatch")
+    payload["next"] = ("open it for the designer to review, then review_schematic"
+                       if check["verified"] else
+                       "stop and show the designer the problems")
+    return _dump(payload)
+
+
+@mcp.tool()
+@guarded
+def manifest_from_schematic(lib: str, cell: str, new_lib: str = "agent_scratch",
+                            new_cell: str | None = None, view: str = "schematic") -> str:
+    """A manifest that rebuilds an existing schematic: to copy, change, rebuild.
+
+    Reads the schematic exactly and writes its instances (masters,
+    parameters), every terminal's net and the pins as a manifest for
+    build_schematic, aimed at new_lib/new_cell. Positions are not carried
+    (the read gives connectivity, not geometry), so the rebuilt sheet is laid
+    out in a row; connectivity is what is preserved. Change what you need,
+    show the designer, then build_schematic.
+    """
+    circuit, _ = SESSION.read_circuit(lib, cell, view)
+    instances, nets = [], {}
+    for name, device in circuit.devices.items():
+        dev_lib, _, dev_cell = device.master.partition("/")
+        instances.append({"name": name, "lib": dev_lib, "cell": dev_cell,
+                          "params": {k: v.strip('"') for k, v in device.params.items()}})
+        for term, net in device.conns.items():
+            nets.setdefault(net, []).append(f"{name}.{term}")
+    pins = [{"net": net, "direction": direction}
+            for net, direction in circuit.pins.items()]
+    manifest = {"lib": new_lib, "cell": new_cell or f"{cell}_copy",
+                "instances": instances, "nets": nets, "pins": pins,
+                "symbol": bool(pins)}
+    try:
+        manifest_mod.parse(manifest)
+        note = "ready for build_schematic once the designer has seen it"
+    except manifest_mod.ManifestError as exc:
+        note = f"edit before building: {exc}"
+    return _dump({"from": f"{lib}/{cell}/{view}", "manifest": manifest, "note": note,
+                  "skipped_basic": circuit.skipped_basic})
 
 
 @mcp.tool()

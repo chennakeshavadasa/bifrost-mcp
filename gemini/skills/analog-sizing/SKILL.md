@@ -141,6 +141,17 @@ best point side by side, say which variables sit on a bound (the bound, or
 the model, is limiting), and let the designer decide. Then the confirming
 run, `check_operating_point` and the corners, as for any change.
 
+## A new cell from a manifest
+
+`build_schematic(manifest, confirm=true)` creates a schematic, and with
+`"symbol": true` its symbol, in the scratch library: instances, parameters,
+`nets` as `{"net": ["M1.D", ...]}`, and pins. Show the designer the manifest
+before building. Connectivity is by net name, so placement is optional;
+coordinates given are used exactly. It is read back and checked terminal by
+terminal: if `verified` is false, stop and show the problems. To start from an
+existing cell, `manifest_from_schematic(lib, cell, new_cell=...)`, change it,
+then build it under the new name. Nothing existing is ever overwritten.
+
 ## Work on a copy
 
 ```

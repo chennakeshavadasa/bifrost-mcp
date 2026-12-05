@@ -318,6 +318,31 @@ Two machines that share the simulation directory are enough.
       eight skills.
 - [ ] Any other MCP client you use: `status()` answers and names the next step.
 
+### 7p. SKILL documentation (never run against a real installation)
+
+- [ ] `skill_doc_info()` finds the install root, names the release, and counts
+      the Finder files; compare with `cdsGetInstPath()` and the IC directory.
+- [ ] `skill_find("dbOpenCellViewByType", mode="exact")` gives the syntax the
+      SKILL Finder window shows, with `loaded: true`.
+- [ ] `skill_doc("dbOpenCellViewByType")` shows the same arguments as the
+      documentation in a browser; record whether the page style was
+      `chapter` or `per-function`.
+- [ ] `skill_doc_search("net expression")` lists pages that do mention it.
+
+### 7q. A schematic from a manifest (never run against a real Virtuoso)
+
+- [ ] `manifest_from_schematic` on a small non-NDA cell gives every instance,
+      parameter, net and pin you see in the schematic.
+- [ ] `build_schematic` of that manifest under a new name in `agent_scratch`:
+      `verification.verified: true`, and the copy netlists the same as the
+      original (compare the two CDL netlists).
+- [ ] With `"symbol": true` the symbol is made and its pins match the
+      schematic's; place it in another schematic and check it.
+- [ ] Building the same name again is refused and nothing changes; a
+      library outside the allowlist is refused; `set_dry_run(true)` builds
+      nothing.
+- [ ] A manifest with coordinates places each instance where it says.
+
 ### 8. Simulation
 
 - [ ] `run_ocean("<a short ocean script>", confirm=true)` returns immediately.

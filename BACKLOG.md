@@ -63,8 +63,8 @@ the reason this file exists.
 
 | # | What | Why |
 |---|---|---|
-| 25 | SKILL API discovery (`skill-find`, `doc-search`) | The owner: "that will come in the complete design flow. That is not needed here. This is just for plugin." |
-| 26 | Schematic creation from a manifest | Explained on request; not taken up. `build_testbench` already does this for benches. Revisit if general cell creation is wanted. |
+| 25 | ~~SKILL API discovery (`skill-find`, `doc-search`)~~ | **DONE** | Built 2026-12-05 at the owner's request (earlier deferred to the full design flow): `skill_doc_info`, `skill_find` (with a live `fboundp` check), `skill_doc`, `skill_doc_search` in `skilldocs.py`. They search the installed SKILL Finder and reference pages on the server with read-only grep, find and sed, so nothing is downloaded over the pixel channel. Not yet run against a real installation. |
+| 26 | ~~Schematic creation from a manifest~~ | **DONE** | Built 2026-12-05 at the owner's request: `build_schematic` (instances, parameters, nets by name, pins, optional symbol, exact coordinates where given; checked before sending, built as data by `ag_makeCell`, read back and compared) and `manifest_from_schematic` to copy, change and rebuild. Scratch library only, never overwrites. Not yet run against a real Virtuoso. |
 | 27 | PVS / Pegasus DRC and LVS | Only Calibre's formats are written. A second physical-verification backend that has never run, for a tool the designer may not use, before the first has seen hardware. Build it if the designer says they use PVS. |
 | 28 | `export-visio` | Nothing needs it. |
 

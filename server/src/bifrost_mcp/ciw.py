@@ -533,6 +533,13 @@ class SkillApi:
         self.guard.vet_confirm(confirm, f"building a testbench in {lib}")
         return self.ciw.run(f"ag_makeBench({skill_string(path)})", timeout_s=240.0)
 
+    def make_cell(self, path: str, lib: str, *, confirm: bool = False) -> SkillResult:
+        """Build a schematic from a manifest's build file already on the box."""
+        safe_name(lib, "library")
+        self.guard.vet_write_lib(lib)
+        self.guard.vet_confirm(confirm, f"creating a schematic in {lib}")
+        return self.ciw.run(f"ag_makeCell({skill_string(path)})", timeout_s=300.0)
+
     def run_ocean(self, script: str, log_file: str | None = None,
                   *, confirm: bool = False) -> SkillResult:
         self.guard.vet_confirm(confirm, "run_ocean")

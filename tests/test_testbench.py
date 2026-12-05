@@ -131,7 +131,9 @@ def test_the_bench_file_is_plain_words_ag_makebench_parses(agent_il) -> None:
     assert all('"' not in line for line in lines)
     kinds = {line.split()[0] for line in lines}
     # The keywords this writes are exactly the ones agent.il reads.
-    read = set(re.findall(r'equal\(kind "(\w+)"\)', agent_il))
+    body = agent_il[agent_il.index("procedure( ag_makeBench"):]
+    body = body[:body.index("\nprocedure(", 1)]
+    read = set(re.findall(r'equal\(kind "(\w+)"\)', body))
     assert kinds == read == {"BENCH", "INST", "PARAM", "NET"}
 
 

@@ -69,6 +69,16 @@ run straight away. Anything else needs `confirm=true`, and you should say what
 it will change first. A short list (`rm -rf`, `mkfs`, `dd if=`, `shutdown`) is
 refused whatever you pass. Use `shell_capture` for anything slow or chatty.
 
+## SKILL you have not used this session: look it up first
+
+Names, signatures and argument orders differ between releases, and memory is
+not evidence. The documentation installed with this Virtuoso is:
+`skill_doc_info()` once, then `skill_find("dbOpenCell")` for the exact syntax
+(`loaded: false` means documented but not defined here), `skill_doc(name)` for
+what each argument means, and `skill_doc_search("phrase")` for a concept. A
+miss in `fuzzy` mode is not proof of absence: try `prefix`, a shorter stem, or
+`in_descriptions=true`.
+
 ## Safety
 
 The designer is watching: the session is shared, so every keystroke you send

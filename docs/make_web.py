@@ -90,6 +90,16 @@ GROUPS: list[tuple[str, str, list[str]]] = [
         ],
     ),
     (
+        "SKILL documentation",
+        "The SKILL Finder and the reference pages installed with this Virtuoso, searched on the server.",
+        [
+            "skill_doc_info",
+            "skill_find",
+            "skill_doc",
+            "skill_doc_search",
+        ],
+    ),
+    (
         "Channels",
         "Measuring which channels a site allows, and choosing one.",
         ["probe_transports", "transport_status", "pin_transport", "configure_ssh"],
@@ -122,7 +132,7 @@ GROUPS: list[tuple[str, str, list[str]]] = [
     ),
     (
         "Editing a design",
-        "Copies into the scratch library, single writes and transactions.",
+        "Copies into the scratch library, single writes, transactions, and new schematics from a manifest.",
         [
             "copy_cell",
             "set_param",
@@ -134,6 +144,8 @@ GROUPS: list[tuple[str, str, list[str]]] = [
             "tx_commit",
             "tx_revert",
             "tx_list",
+            "build_schematic",
+            "manifest_from_schematic",
         ],
     ),
     (

@@ -827,6 +827,156 @@ procedure( ag_makeBench(path)
             (t
              ag_buildBench(lib cell insts params nets path)))))))
 
+procedure( ag_cellNum(word)
+  ;; A coordinate from a build file: a number, or nil for "-".
+  if( equal(word "-") then nil else atof(word)))
+
+procedure( ag_cellLoc(xw yw defX defY)
+  ;; The given point, or the default one when either coordinate is "-".
+  let( (x y)
+    x = ag_cellNum(xw)
+    y = ag_cellNum(yw)
+    if( and(x y) then list(x y) else list(defX defY))))
+
+procedure( ag_buildCell(lib cell insts params nets pins wantSym path)
+  ;; The writing half of ag_makeCell. Every check has passed by now.
+  ;; An INST spec is (name lib cell view x y orient); a PIN spec is
+  ;; (net direction x y). Forms handed to ag_safe here must not use the
+  ;; names form or r, which ag_safe binds itself.
+  let( (cv master inst byName (x 0.0) (made 0) (setp 0) (wired 0) (pinned 0)
+        bad p cdf chk sv lines bb pinCell pinMaster symRes pinX pinY)
+    cv = car(errset(dbOpenCellViewByType(lib cell "schematic" "schematic" "w") nil))
+    if( null(cv) then
+        ag_emit(list(sprintf(nil "cannot create %s/%s/schematic" lib cell)) "ERR")
+      else
+        progn(
+          ag_log("makeCell" sprintf(nil "%s/%s from %s" lib cell path))
+          byName = makeTable("ag_cell" nil)
+          foreach( spec insts
+            master = ag_open(nth(1 spec) nth(2 spec) nth(3 spec))
+            inst = if( master then
+                       car(errset(dbCreateInst(cv master car(spec)
+                                               ag_cellLoc(nth(4 spec) nth(5 spec) x 0.0)
+                                               nth(6 spec)) nil))
+                     else
+                       nil)
+            if( null(inst) then
+                bad = cons(sprintf(nil "could not place %s (%s/%s/%s)" car(spec)
+                                   nth(1 spec) nth(2 spec) nth(3 spec)) bad)
+              else
+                progn(
+                  made = made + 1
+                  byName[car(spec)] = inst
+                  bb = inst~>bBox
+                  x = xCoord(upperRight(bb)) + 1.0)))
+          foreach( spec params
+            inst = byName[car(spec)]
+            cdf = if( inst then ag_safe('cdfGetInstCDF(inst)) else nil)
+            p = if( cdf then ag_safe('cdfFindParamByName(cdf cadr(spec))) else nil)
+            if( and(p errset(p~>value = caddr(spec) nil)) then
+                setp = setp + 1
+              else
+                bad = cons(sprintf(nil "could not set %s.%s" car(spec) cadr(spec)) bad)))
+          foreach( spec nets
+            inst = byName[car(spec)]
+            if( and(inst ag_benchStub(cv inst cadr(spec) caddr(spec))) then
+                wired = wired + 1
+              else
+                bad = cons(sprintf(nil "could not connect %s.%s to %s"
+                                   car(spec) cadr(spec) caddr(spec)) bad)))
+          foreach( spec pins
+            pinCell = cond(
+              (equal(cadr(spec) "input") "ipin")
+              (equal(cadr(spec) "output") "opin")
+              (t "iopin"))
+            pinMaster = ag_open("basic" pinCell "symbol")
+            ;; Pins without a place go in a column to the left, one under another.
+            pinX = 0.0 - 2.0
+            pinY = 0.0 - 0.5 * pinned
+            p = if( pinMaster then
+                    car(errset(schCreatePin(cv pinMaster car(spec) cadr(spec) nil
+                                            ag_cellLoc(nth(2 spec) nth(3 spec) pinX pinY)
+                                            "R0") nil))
+                  else
+                    nil)
+            if( p then
+                pinned = pinned + 1
+              else
+                bad = cons(sprintf(nil "could not place pin %s" car(spec)) bad)))
+          chk = errset(schCheck(cv) nil)
+          sv = errset(dbSave(cv) nil)
+          errset(dbClose(cv) nil)
+          symRes = cond(
+            (null(wantSym) "symbol not asked for")
+            (null(sv) "symbol not made: the schematic did not save")
+            (errset(schViewToView(lib cell lib cell "schematic" "symbol"
+                                  "schSchemToPinList" "schPinListToSymbol") nil)
+             "symbol made")
+            (t "symbol FAILED"))
+          lines = list(
+            sprintf(nil "CELL %s/%s" lib cell)
+            sprintf(nil "instances %d of %d" made length(insts))
+            sprintf(nil "parameters %d of %d" setp length(params))
+            sprintf(nil "connections %d of %d" wired length(nets))
+            sprintf(nil "pins %d of %d" pinned length(pins))
+            sprintf(nil "schCheck %s" if( chk then ag_str(car(chk)) else "raised"))
+            if( sv then "saved" else "dbSave FAILED")
+            symRes)
+          foreach( b reverse(bad)
+            lines = append1(lines sprintf(nil "problem: %s" b)))
+          ag_emit(lines if( or(bad null(sv) equal(symRes "symbol FAILED")) then
+                            "ERR" else "OK"))))))
+
+procedure( ag_makeCell(path)
+  ;; Build a schematic from a manifest's build file, written by the server.
+  ;;
+  ;; The file is data and is never evaluated: CELL and SYMBOL lines, then
+  ;; INST, PARAM, NET and PIN lines of whitespace-separated words. The cell
+  ;; goes into an allowlisted library only, and a schematic or symbol that
+  ;; already exists is never overwritten; trying again means a new name.
+  let( (port line words kind lib cell wantSym insts params nets pins)
+    port = infile(simplifyFilename(path))
+    if( null(port) then
+        ag_emit(list(sprintf(nil "cannot read build file %s" path)) "ERR")
+      else
+        progn(
+          while( gets(line port)
+            words = parseString(line " \t\n")
+            kind = car(words)
+            cond(
+              (equal(kind "CELL") setq(lib cadr(words)) setq(cell caddr(words)))
+              (equal(kind "SYMBOL") setq(wantSym equal(cadr(words) "yes")))
+              (equal(kind "INST") setq(insts cons(cdr(words) insts)))
+              (equal(kind "PARAM") setq(params cons(cdr(words) params)))
+              (equal(kind "NET") setq(nets cons(cdr(words) nets)))
+              (equal(kind "PIN") setq(pins cons(cdr(words) pins)))))
+          close(port)
+          insts = reverse(insts)
+          params = reverse(params)
+          nets = reverse(nets)
+          pins = reverse(pins)
+          cond(
+            (or(null(lib) null(cell) null(insts))
+             ag_emit(list(sprintf(nil "build file %s has no CELL or INST lines" path))
+                     "ERR"))
+            (null(ag_mayWrite(lib))
+             ag_refuse(lib "create a schematic"))
+            (ddGetObj(lib cell "schematic")
+             ag_emit(list(sprintf(nil "%s/%s/schematic already exists" lib cell)
+                          "nothing was overwritten; build it under a new name")
+                     "ERR"))
+            (and(wantSym ddGetObj(lib cell "symbol"))
+             ag_emit(list(sprintf(nil "%s/%s/symbol already exists" lib cell)
+                          "nothing was overwritten; build it under a new name")
+                     "ERR"))
+            (ag_dryRun
+             ag_emit(list(sprintf(nil "DRYRUN would build %s/%s: %d instances, %d parameters, %d connections, %d pins"
+                                  lib cell length(insts) length(params) length(nets)
+                                  length(pins)))
+                     "DRYRUN"))
+            (t
+             ag_buildCell(lib cell insts params nets pins wantSym path)))))))
+
 ;; --------------------------------------------------------------- simulation
 
 procedure( ag_runOcean(script @optional (logFile nil))
