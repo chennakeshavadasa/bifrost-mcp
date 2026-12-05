@@ -1,0 +1,65 @@
+{
+  "connection": {
+    "host": "eda-ws-07.example.internal",
+    "port": 5901,
+    "timeout_s": 25.0,
+    "retries": 5,
+    "backoff_s": 1.5,
+    "backoff_max_s": 30.0,
+    "hide_cursor": true,
+    "restore_focus_before_typing": true,
+    "park": null
+  },
+  "typing": {
+    "key_delay_s": 0.02,
+    "newline_delay_s": 0.06,
+    "chunk_chars": 180,
+    "chunk_pause_s": 0.12,
+    "click_before_type": true,
+    "focus_settle_s": 0.15,
+    "retries": 2,
+    "retry_slowdown": 2.5
+  },
+  "upload": {
+    "line_chars": 76,
+    "chunk_lines": 40,
+    "chunk_retries": 3,
+    "verify_timeout_s": 25.0
+  },
+  "pixel_channel": {
+    "enabled": true,
+    "bits": 4,
+    "read_retries": 4,
+    "poll_s": 0.35,
+    "frame_timeout_s": 45.0
+  },
+  "safety": {
+    "write_libs": ["agent_scratch"],
+    "dry_run": false,
+    "confirm_writes": true,
+    "actions_per_minute": 240
+  },
+  "remote": {
+    "home": "~/.bifrost",
+    "out_file": "/tmp/ag_out_$USER.txt",
+    "viewer_title": "AGENT_OUT",
+    "page_lines": 40,
+    "page_cols": 108,
+    "viewer_font": "Monospace",
+    "viewer_font_size": 14,
+    "viewer_geometry": "116x44+40+40",
+    "px_font_size": 7,
+    "px_geometry": "200x52+0+0"
+  },
+  "points": {
+    "ciw_input": { "x": 420, "y": 1012 },
+    "terminal": { "x": 300, "y": 700 },
+    "pixel": { "x": 600, "y": 300 }
+  },
+  "regions": {
+    "pixel": { "x": 0, "y": 0, "w": 1200, "h": 624 },
+    "terminal": { "x": 0, "y": 640, "w": 904, "h": 148 },
+    "output": { "x": 910, "y": 640, "w": 364, "h": 148 },
+    "ciw": { "x": 0, "y": 820, "w": 900, "h": 180 }
+  }
+}

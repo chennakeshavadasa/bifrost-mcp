@@ -1,0 +1,908 @@
+;;; agent.il -- SKILL side of bifrost-mcp
+;;;
+;;; Loaded into the CIW once per session.  Every action the agent takes
+;;; afterwards is a short typed call into one of these procedures, and every
+;;; answer comes back by being written to a plain text file that a terminal
+;;; window displays, to be read back as pixels.
+;;;
+;;; Design rules, because this runs against someone's real design data:
+;;;
+;;;   * Nothing here deletes anything.  There is no call to ddDeleteObj,
+;;;     dbDeleteObject or deleteCellView anywhere in this file, on purpose.
+;;;   * Writes are refused unless the library is in ag_writeLibs.
+;;;   * Cellviews opened for reading are deliberately NOT closed: the designer
+;;;     may have the same cellview open in a window and dbClose would pull it
+;;;     out from under them.  See ag_closeReads.
+;;;   * Every entry point is wrapped in errset, so a mistake reports itself
+;;;     instead of dropping the CIW into a debugger prompt the agent cannot
+;;;     see and cannot escape.
+;;;   * Only long-standing built-ins are used, so this loads on IC6.1.8 as
+;;;     well as IC23.1.
+;;;   * ASCII only: this file is typed onto the machine one keystroke at a
+;;;     time over RFB, where there is no reliable way to send anything else.
+;;;
+;;; Load with:  load(simplifyFilename("~/.bifrost/agent.il"))
+
+;; ------------------------------------------------------------------ globals
+
+unless( boundp('ag_home)       ag_home = simplifyFilename("~/.bifrost"))
+unless( boundp('ag_pageLines)  ag_pageLines = 40)
+unless( boundp('ag_pageCols)   ag_pageCols = 108)
+unless( boundp('ag_writeLibs)  ag_writeLibs = list("agent_scratch"))
+unless( boundp('ag_closeReads) ag_closeReads = nil)
+unless( boundp('ag_dryRun)     ag_dryRun = nil)
+
+ag_version = "1.2.0"
+ag_lines   = nil            ; every line of the last result
+ag_curTok  = "load"         ; token of the call in flight
+ag_emitted = nil            ; has a helper already produced output?
+
+ag_outFile = sprintf(nil "/tmp/ag_out_%s.txt"
+                     or(getShellEnvVar("USER") "agent"))
+ag_logFile = strcat(ag_home "/actions.log")
+
+;; Printable ASCII from code 32 up.  Used to get a character's code without
+;; charToInt, which is not present in every Virtuoso release.
+ag_ascii = strcat(" !\"#$%&'()*+,-./0123456789:;<=>?@"
+                  "ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`"
+                  "abcdefghijklmnopqrstuvwxyz{|}~")
+
+;; ---------------------------------------------------------------- utilities
+
+procedure( ag_code(ch)
+  ;; Code point of a one-character string, or 0 if it is not printable ASCII.
+  let( (rest)
+    rest = index(ag_ascii ch)
+    if( rest then
+        31 + (strlen(ag_ascii) - strlen(rest) + 1)
+      else
+        0)))
+
+procedure( ag_adler(s)
+  ;; Adler-32 of S, returned as list(a b) to stay inside 32-bit integers.
+  ;;
+  ;; The laptop computes the same pair with zlib and sends it with every
+  ;; expression; a mismatch is what catches a keystroke that went missing in
+  ;; transit.  Only addition and comparison are used -- no modulo, no bit
+  ;; operations -- so the result is identical on every SKILL version.
+  let( ((a 1) (b 0) n i c)
+    n = strlen(s)
+    i = 1
+    while( i <= n
+      c = ag_code(substring(s i 1))
+      a = a + c
+      when( a >= 65521 a = a - 65521)
+      b = b + a
+      when( b >= 65521 b = b - 65521)
+      i = i + 1)
+    list(a b)))
+
+procedure( ag_split(s sep)
+  ;; Split S on the one-character SEP, keeping empty fields.
+  ;;
+  ;; parseString would be shorter but it collapses runs of separators, which
+  ;; silently drops the blank lines that make a netlist dump readable.
+  let( (out (cur "") n i ch)
+    n = strlen(s)
+    i = 1
+    while( i <= n
+      ch = substring(s i 1)
+      if( ch == sep then
+          out = cons(cur out)
+          cur = ""
+        else
+          cur = strcat(cur ch))
+      i = i + 1)
+    reverse(cons(cur out))))
+
+procedure( ag_wrap(s @optional (width ag_pageCols))
+  ;; Turn an arbitrary string into a list of lines no wider than WIDTH.
+  let( (out rest)
+    if( or(null(s) s == "") then
+        list("")
+      else
+        progn(
+          foreach( piece ag_split(s "\n")
+            if( piece == "" then
+                out = cons("" out)
+              else
+                progn(
+                  rest = piece
+                  while( strlen(rest) > width
+                    out = cons(substring(rest 1 width) out)
+                    rest = substring(rest width + 1))
+                  out = cons(rest out))))
+          reverse(out)))))
+
+procedure( ag_str(x)
+  ;; Best-effort printable form of any SKILL value.
+  let( (r)
+    r = errset(sprintf(nil "%L" x) nil)
+    if( r then car(r) else "<unprintable>")))
+
+procedure( ag_safe(form)
+  ;; Evaluate FORM, returning its value or nil instead of raising.
+  let( (r)
+    r = errset(eval(form) nil)
+    if( r then car(r) else nil)))
+
+procedure( ag_strip(s)
+  ;; Drop the surrounding quotes that %L puts around a string.
+  let( (n)
+    n = strlen(s)
+    if( and(n > 1 substring(s 1 1) == "\"" substring(s n 1) == "\"") then
+        substring(s 2 n - 2)
+      else
+        s)))
+
+procedure( ag_trimNewline(s)
+  let( (n)
+    n = strlen(s)
+    if( and(n > 0 substring(s n 1) == "\n") then substring(s 1 n - 1) else s)))
+
+;; ------------------------------------------------------------------- output
+
+procedure( ag_pageCount()
+  let( (n)
+    n = length(ag_lines)
+    if( n < 1 then 1 else (n + ag_pageLines - 1) / ag_pageLines)))
+
+procedure( ag_slice(lst from count)
+  ;; COUNT elements of LST starting at zero-based FROM.
+  let( (out (i 0) (taken 0))
+    foreach( item lst
+      when( and(i >= from taken < count)
+        out = cons(item out)
+        taken = taken + 1)
+      i = i + 1)
+    reverse(out)))
+
+procedure( ag_writePage(n status)
+  ;; Write page N of the current result to the output file.
+  ;;
+  ;; The header is machine readable so the reader can tell a complete page from a
+  ;; half-painted one, and tell whose answer it is looking at.
+  let( (total port body)
+    total = ag_pageCount()
+    when( n < 1 n = 1)
+    when( n > total n = total)
+    body = ag_slice(ag_lines (n - 1) * ag_pageLines ag_pageLines)
+    port = ag_safe('outfile(ag_outFile "w"))
+    if( null(port) then
+        nil
+      else
+        progn(
+          fprintf(port "<<AG v=%s tok=%s st=%s page=%d/%d lines=%d of=%d>>\n"
+                  ag_version ag_curTok status n total length(body) length(ag_lines))
+          foreach( line body fprintf(port "%s\n" line))
+          fprintf(port "<<END tok=%s page=%d/%d>>\n" ag_curTok n total)
+          close(port)
+          ;; Anything that successfully wrote a page counts as having answered.
+          ;; Without this, ag_page() would publish the page the caller asked
+          ;; for and then ag_rq would immediately overwrite the file with the
+          ;; return value of ag_page itself.
+          ag_emitted = t
+          t))))
+
+procedure( ag_emit(lines @optional (status "OK"))
+  ;; Publish LINES as the result of the call in flight.
+  ag_lines = if( listp(lines) then lines else list(ag_str(lines)))
+  ag_writePage(1 status)
+  t)
+
+procedure( ag_page(n)
+  ;; Re-publish page N of the last result.
+  ag_writePage(n "OK")
+  t)
+
+procedure( ag_note(txt)
+  ag_emit(ag_wrap(txt) "OK"))
+
+;; ------------------------------------------------------------------ journal
+
+procedure( ag_log(kind txt)
+  ;; Append one line to the replayable action journal.
+  let( (port)
+    port = ag_safe('outfile(ag_logFile "a"))
+    when( port
+      fprintf(port "%s\t%s\t%s\t%s\n" getCurrentTime() ag_curTok kind txt)
+      close(port)))
+  t)
+
+;; ------------------------------------------------------------- the protocol
+
+procedure( ag_errText()
+  let( (r)
+    r = errset(errset.errset nil)
+    if( and(r car(r)) then ag_str(car(r)) else "unknown SKILL error")))
+
+procedure( ag_rq(tok ck1 ck2 expr)
+  ;; Evaluate EXPR, but only if its checksum matches.
+  ;;
+  ;; This is the entry point for everything the agent does.  EXPR arrived as
+  ;; keystrokes over a VNC link, where a dropped character is a real possibility,
+  ;; and CK1/CK2 are the Adler-32 halves computed on the laptop before sending.  A
+  ;; mismatch is reported rather than evaluated, because an expression that lost a
+  ;; character can still be perfectly valid SKILL -- and mean something else
+  ;; entirely.  Silently sizing the wrong transistor is the failure this prevents.
+  ag_curTok = tok
+  ag_emitted = nil
+  let( (sum res)
+    sum = ag_adler(expr)
+    if( !(and(car(sum) == ck1 cadr(sum) == ck2)) then
+        ag_emit(list(
+            sprintf(nil "checksum mismatch: computed %d %d, sender said %d %d"
+                    car(sum) cadr(sum) ck1 ck2)
+            "the expression was corrupted in transit; it was NOT evaluated"
+            sprintf(nil "received %d chars: %s" strlen(expr) expr))
+          "ERRCK")
+      else
+        progn(
+          ag_log("eval" expr)
+          res = errset(evalstring(expr) t)
+          cond(
+            (null(res)
+             ag_emit(cons("SKILL error:" ag_wrap(ag_errText())) "ERR"))
+            (ag_emitted t)
+            (t ag_emit(ag_wrap(ag_str(car(res)))  "OK")))))
+    t))
+
+procedure( ag_ping(@optional (what "pong"))
+  ag_emit(list(
+    sprintf(nil "%s version=%s out=%s" what ag_version ag_outFile)
+    sprintf(nil "writeLibs=%s dryRun=%s" ag_str(ag_writeLibs) ag_str(ag_dryRun))
+    sprintf(nil "page=%dx%d" ag_pageLines ag_pageCols))))
+
+;; ------------------------------------------------------------------ reading
+
+procedure( ag_listLibs(@optional (pattern nil))
+  ;; Every library in the current cds.lib, one per line.
+  let( (names)
+    foreach( lib ddGetLibList()
+      when( and(lib~>name or(null(pattern) rexMatchp(pattern lib~>name)))
+        names = cons(lib~>name names)))
+    names = sort(reverse(names) 'alphalessp)
+    ag_emit(cons(sprintf(nil "LIBS %d" length(names)) names))))
+
+procedure( ag_listCells(lib @optional (pattern nil))
+  let( (obj names)
+    obj = ddGetObj(lib)
+    if( null(obj) then
+        ag_emit(list(sprintf(nil "no such library: %s" lib)) "ERR")
+      else
+        progn(
+          foreach( cell obj~>cells
+            when( and(cell~>name or(null(pattern) rexMatchp(pattern cell~>name)))
+              names = cons(cell~>name names)))
+          names = sort(reverse(names) 'alphalessp)
+          ag_emit(cons(sprintf(nil "CELLS %s %d" lib length(names)) names))))))
+
+procedure( ag_listViews(lib cell)
+  let( (obj names)
+    obj = ddGetObj(lib cell)
+    if( null(obj) then
+        ag_emit(list(sprintf(nil "no such cell: %s/%s" lib cell)) "ERR")
+      else
+        progn(
+          foreach( view obj~>views
+            when( view~>name names = cons(view~>name names)))
+          names = sort(reverse(names) 'alphalessp)
+          ag_emit(cons(sprintf(nil "VIEWS %s/%s %d" lib cell length(names)) names))))))
+
+procedure( ag_open(lib cell @optional (view "schematic") (mode "r"))
+  ;; Open a cellview, returning nil on failure instead of raising.
+  let( (r)
+    r = errset(dbOpenCellViewByType(lib cell view nil mode) nil)
+    if( r then car(r) else nil)))
+
+;; Parameters worth printing for an analog device.  Anything outside this list
+;; is noise in a schematic dump; ag_getInst prints everything when needed.
+ag_paramWhitelist = list("w" "l" "nf" "fingers" "m" "multi" "wf" "nfin"
+                         "fw" "fpitch" "r" "c" "val" "value" "vdc" "vac"
+                         "idc" "model" "segs" "mult" "area" "pj" "trise")
+
+procedure( ag_instParams(inst)
+  ;; Whitelisted CDF parameters of INST as a 'k=v ' string.
+  let( ((out "") cdf p v)
+    cdf = ag_safe('cdfGetInstCDF(inst))
+    when( cdf
+      foreach( name ag_paramWhitelist
+        p = ag_safe('cdfFindParamByName(cdf name))
+        v = if( p then ag_safe('getq(p 'value)) else nil)
+        when( and(v ag_str(v) != "\"\"" ag_str(v) != "nil")
+          out = strcat(out sprintf(nil "%s=%s " name ag_strip(ag_str(v)))))))
+    out))
+
+procedure( ag_instConns(inst)
+  ;; Terminal-to-net map of INST as 'T=net ' pairs.
+  let( ((out "") its tn nn)
+    its = ag_safe('getq(inst 'instTerms))
+    when( its
+      foreach( it its
+        tn = ag_safe('getq(it 'name))
+        nn = ag_safe('getq(ag_safe('getq(it 'net)) 'name))
+        when( tn
+          out = strcat(out sprintf(nil "%s=%s " tn or(nn "<open>"))))))
+    out))
+
+procedure( ag_getSch(lib cell @optional (view "schematic"))
+  ;; One line per instance, plus pins and nets.  The workhorse read.
+  ;;
+  ;; Instances whose master lives in the 'basic' library -- wires, pins, ipins --
+  ;; are skipped: they are never what the question is about and they would swamp
+  ;; the page budget.
+  let( (cv lines (count 0) (skipped 0) mlib mcell nm (pins "") (nets "") (nn 0))
+    cv = ag_open(lib cell view)
+    if( null(cv) then
+        ag_emit(list(sprintf(nil "cannot open %s/%s/%s for reading" lib cell view)) "ERR")
+      else
+        progn(
+          lines = list(sprintf(nil "SCH %s/%s/%s" lib cell view))
+          foreach( inst cv~>instances
+            mlib  = ag_safe('getq(ag_safe('getq(inst 'master)) 'libName))
+            mcell = ag_safe('getq(ag_safe('getq(inst 'master)) 'cellName))
+            nm    = ag_safe('getq(inst 'name))
+            if( mlib == "basic" then
+                skipped = skipped + 1
+              else
+                progn(
+                  count = count + 1
+                  lines = cons(sprintf(nil "I %s %s/%s %s| %s"
+                                       or(nm "?") or(mlib "?") or(mcell "?")
+                                       ag_instParams(inst) ag_instConns(inst))
+                               lines))))
+          foreach( term cv~>terminals
+            when( term~>name
+              pins = strcat(pins sprintf(nil "%s:%s " term~>name
+                                         or(ag_safe('getq(term 'direction)) "?")))))
+          lines = cons(strcat("PINS " pins) lines)
+          foreach( net cv~>nets
+            when( net~>name
+              nn = nn + 1
+              nets = strcat(nets net~>name " ")))
+          lines = cons(sprintf(nil "NETS %d %s" nn nets) lines)
+          lines = cons(sprintf(nil "COUNT instances=%d skipped_basic=%d" count skipped) lines)
+          when( ag_closeReads errset(dbClose(cv) nil))
+          ag_emit(reverse(lines))))))
+
+procedure( ag_getInst(lib cell inst @optional (view "schematic"))
+  ;; Every CDF parameter of one instance, not just the whitelist.
+  let( (cv target lines cdf pn pv)
+    cv = ag_open(lib cell view)
+    if( null(cv) then
+        ag_emit(list(sprintf(nil "cannot open %s/%s/%s" lib cell view)) "ERR")
+      else
+        progn(
+          foreach( i cv~>instances when( i~>name == inst target = i))
+          if( null(target) then
+              ag_emit(list(sprintf(nil "no instance named %s in %s/%s" inst lib cell)) "ERR")
+            else
+              progn(
+                lines = list(
+                  sprintf(nil "INST %s in %s/%s/%s" inst lib cell view)
+                  sprintf(nil "MASTER %s/%s"
+                          ag_str(ag_safe('getq(ag_safe('getq(target 'master)) 'libName)))
+                          ag_str(ag_safe('getq(ag_safe('getq(target 'master)) 'cellName)))))
+                cdf = ag_safe('cdfGetInstCDF(target))
+                if( null(cdf) then
+                    lines = cons("no CDF for this instance" lines)
+                  else
+                    foreach( p cdf~>parameters
+                      pn = ag_safe('getq(p 'name))
+                      pv = ag_safe('getq(p 'value))
+                      when( pn
+                        lines = cons(sprintf(nil "P %s = %s" pn ag_strip(ag_str(pv))) lines))))
+                lines = cons(strcat("CONN " ag_instConns(target)) lines)
+                ag_emit(reverse(lines))))))))
+
+procedure( ag_cat(path @optional (maxLines 2000))
+  ;; Dump a text file -- a simulation log, an OCEAN result, a PSF ascii file.
+  let( (port lines (n 0) line)
+    port = ag_safe('infile(simplifyFilename(path)))
+    if( null(port) then
+        ag_emit(list(sprintf(nil "cannot read %s" path)) "ERR")
+      else
+        progn(
+          while( and(gets(line port) n < maxLines)
+            n = n + 1
+            lines = cons(ag_trimNewline(line) lines))
+          close(port)
+          ag_emit(cons(sprintf(nil "FILE %s lines=%d" path n) reverse(lines)))))))
+
+procedure( ag_getHier(lib cell @optional (view "schematic") (maxDepth 6)
+                      (maxNodes 400))
+  ;; Walk a design hierarchy and emit it as an indented tree.
+  ;;
+  ;; Depth and node count are both capped, because a full custom hierarchy can
+  ;; be tens of thousands of instances and the only channel out of here is a
+  ;; screenshot. Hitting a cap is reported rather than silently truncating.
+  let( (lines (count 0) (truncated nil) seen)
+    seen = makeTable("ag_seen" nil)
+    lines = list(sprintf(nil "HIER %s/%s/%s maxDepth=%d" lib cell view maxDepth))
+
+    ;; Note: SKILL's let-bound variables are dynamically scoped, so this
+    ;; helper sees count, truncated, seen and lines from its caller. There is
+    ;; deliberately no return() here -- return only works inside prog, not
+    ;; inside procedure or let, so the recursion guard is written as an if.
+    procedure( ag_hierWalk(l c v depth prefix)
+      let( (cv key mlib mcell nm)
+        if( or(count >= maxNodes depth > maxDepth) then
+            truncated = t
+          else
+            progn(
+              key = sprintf(nil "%s/%s/%s" l c v)
+              if( seen[key] then
+                  lines = cons(sprintf(nil "%s(%s already shown)" prefix key)
+                               lines)
+                else
+                  progn(
+                    seen[key] = t
+                    cv = ag_open(l c v)
+                    if( null(cv) then
+                        lines = cons(sprintf(nil "%s<cannot open %s>" prefix key)
+                                     lines)
+                      else
+                        foreach( inst cv~>instances
+                          mlib  = ag_safe('getq(ag_safe('getq(inst 'master)) 'libName))
+                          mcell = ag_safe('getq(ag_safe('getq(inst 'master)) 'cellName))
+                          nm    = ag_safe('getq(inst 'name))
+                          unless( or(null(mlib) mlib == "basic"
+                                     mlib == "analogLib")
+                            count = count + 1
+                            lines = cons(sprintf(nil "%sI %s %s/%s" prefix
+                                                 or(nm "?") mlib mcell) lines)
+                            ag_hierWalk(mlib mcell v depth + 1
+                                        strcat(prefix "  ")))))))))
+        t))
+
+    ag_hierWalk(lib cell view 0 "")
+    lines = cons(sprintf(nil "NODES %d truncated=%s" count
+                         if( truncated then "YES" else "no")) lines)
+    ag_emit(reverse(lines))))
+
+procedure( ag_getLayout(lib cell @optional (view "layout"))
+  ;; Layout instances, the cell boundary, and a shape count per layer.
+  ;;
+  ;; Every shape individually would be far too much to read back over this
+  ;; channel; counts per layer-purpose pair answer most of the questions that
+  ;; actually get asked, and stream the GDS out when they do not.
+  let( (cv lines (ninst 0) tally key bb)
+    cv = ag_open(lib cell view)
+    if( null(cv) then
+        ag_emit(list(sprintf(nil "cannot open %s/%s/%s" lib cell view)) "ERR")
+      else
+        progn(
+          tally = makeTable("ag_tally" 0)
+          lines = list(sprintf(nil "LAYOUT %s/%s/%s" lib cell view))
+          bb = ag_safe('getq(cv 'bBox))
+          when( bb lines = cons(sprintf(nil "BBOX %s" ag_str(bb)) lines))
+          foreach( inst cv~>instances
+            ninst = ninst + 1
+            lines = cons(sprintf(nil "I %s %s/%s at %s %s"
+                                 ag_str(ag_safe('getq(inst 'name)))
+                                 ag_str(ag_safe('getq(ag_safe('getq(inst 'master)) 'libName)))
+                                 ag_str(ag_safe('getq(ag_safe('getq(inst 'master)) 'cellName)))
+                                 ag_str(ag_safe('getq(inst 'xy)))
+                                 ag_str(ag_safe('getq(inst 'orient)))) lines))
+          foreach( shape ag_safe('getq(cv 'shapes))
+            key = sprintf(nil "%s/%s"
+                          ag_str(ag_safe('getq(shape 'layerName)))
+                          ag_str(ag_safe('getq(shape 'purpose))))
+            tally[key] = tally[key] + 1)
+          foreach( k tally
+            lines = cons(sprintf(nil "SHAPES %s %d" k tally[k]) lines))
+          lines = cons(sprintf(nil "COUNT instances=%d" ninst) lines)
+          ag_emit(reverse(lines))))))
+
+procedure( ag_getSymbol(lib cell @optional (view "symbol"))
+  ;; A symbol's pins and their directions: what a parent sees of this cell.
+  let( (cv lines (n 0))
+    cv = ag_open(lib cell view)
+    if( null(cv) then
+        ag_emit(list(sprintf(nil "cannot open %s/%s/%s" lib cell view)) "ERR")
+      else
+        progn(
+          lines = list(sprintf(nil "SYMBOL %s/%s/%s" lib cell view))
+          foreach( term cv~>terminals
+            n = n + 1
+            lines = cons(sprintf(nil "PIN %s %s"
+                                 ag_str(ag_safe('getq(term 'name)))
+                                 ag_str(ag_safe('getq(term 'direction)))) lines))
+          lines = cons(sprintf(nil "COUNT pins=%d" n) lines)
+          ag_emit(reverse(lines))))))
+
+procedure( ag_getProps(lib cell @optional (view "schematic"))
+  ;; Every property on a cellview, which is where site-specific metadata and
+  ;; a good deal of PDK state tends to live.
+  let( (cv lines)
+    cv = ag_open(lib cell view)
+    if( null(cv) then
+        ag_emit(list(sprintf(nil "cannot open %s/%s/%s" lib cell view)) "ERR")
+      else
+        progn(
+          lines = list(sprintf(nil "PROPS %s/%s/%s" lib cell view))
+          foreach( prop ag_safe('getq(cv 'prop))
+            lines = cons(sprintf(nil "P %s = %s"
+                                 ag_str(ag_safe('getq(prop 'name)))
+                                 ag_str(ag_safe('getq(prop 'value)))) lines))
+          ag_emit(reverse(lines))))))
+
+procedure( ag_version_info()
+  ;; Which Virtuoso this is. Worth recording in the journal: several of the
+  ;; calls here have had their signatures change between releases.
+  ag_emit(list(
+    sprintf(nil "VERSION %s" ag_str(ag_safe('getVersion())))
+    sprintf(nil "AGENT %s" ag_version)
+    sprintf(nil "USER %s" ag_str(getShellEnvVar("USER")))
+    sprintf(nil "CWD %s" ag_str(ag_safe('getWorkingDir()))))))
+
+;; ------------------------------------------------------------------ writing
+
+procedure( ag_mayWrite(lib)
+  let( (ok)
+    foreach( allowed ag_writeLibs when( allowed == lib ok = t))
+    ok))
+
+procedure( ag_refuse(lib what)
+  ag_emit(list(
+      sprintf(nil "refusing to %s in library %s" what lib)
+      sprintf(nil "ag_writeLibs is %s" ag_str(ag_writeLibs))
+      "add a library to ag_writeLibs only if it is genuinely a scratch library")
+    "ERRPOLICY"))
+
+procedure( ag_setParam(lib cell inst param value @optional (view "schematic"))
+  ;; Set one CDF parameter, run the CDF callback, check, then save.
+  ;;
+  ;; The callback matters: in most PDKs a device's visible parameters are derived
+  ;; (fingers and total width, say), and assigning a value without letting the
+  ;; callback run leaves the instance internally inconsistent -- it will look right
+  ;; in the schematic and simulate as something else.
+  if( !ag_mayWrite(lib) then
+      ag_refuse(lib "set a parameter")
+    else
+      let( (cv target lines p cdf cb r chk sv)
+        cv = ag_open(lib cell view "a")
+        if( null(cv) then
+            ag_emit(list(sprintf(nil "cannot open %s/%s/%s for edit" lib cell view)) "ERR")
+          else
+            progn(
+              foreach( i cv~>instances when( i~>name == inst target = i))
+              if( null(target) then
+                  ag_emit(list(sprintf(nil "no instance %s in %s/%s" inst lib cell)) "ERR")
+                else
+                  progn(
+                    cdf = ag_safe('cdfGetInstCDF(target))
+                    p = if( cdf then ag_safe('cdfFindParamByName(cdf param)) else nil)
+                    if( null(p) then
+                        ag_emit(list(sprintf(nil "instance %s has no CDF parameter %s"
+                                             inst param)) "ERR")
+                      else
+                        progn(
+                          lines = list(
+                            sprintf(nil "SETPARAM %s/%s %s.%s" lib cell inst param)
+                            sprintf(nil "before %s" ag_strip(ag_str(p~>value))))
+                          if( ag_dryRun then
+                              progn(
+                                lines = cons(sprintf(nil "DRYRUN would set to %s" value) lines)
+                                ag_emit(reverse(lines) "DRYRUN"))
+                            else
+                              progn(
+                                ag_log("setParam"
+                                       sprintf(nil "%s/%s %s.%s -> %s"
+                                               lib cell inst param value))
+                                r = errset(p~>value = value nil)
+                                when( null(r) lines = cons("assignment raised" lines))
+                                cb = ag_safe('getq(p 'callback))
+                                when( and(cb cb != "")
+                                  cdfgData = cdf
+                                  r = errset(evalstring(cb) nil)
+                                  lines = cons(if( r then "callback ok"
+                                                 else "callback raised") lines))
+                                lines = cons(sprintf(nil "after %s"
+                                                     ag_strip(ag_str(p~>value))) lines)
+                                chk = errset(schCheck(cv) nil)
+                                lines = cons(sprintf(nil "schCheck %s"
+                                                     if( chk then ag_str(car(chk))
+                                                       else "raised")) lines)
+                                sv = errset(dbSave(cv) nil)
+                                lines = cons(if( sv then "saved" else "dbSave FAILED") lines)
+                                ag_emit(reverse(lines)))))))))))))
+
+procedure( ag_check(lib cell @optional (view "schematic"))
+  ;; Run schCheck and report, without saving.
+  let( (cv chk)
+    cv = ag_open(lib cell view)
+    if( null(cv) then
+        ag_emit(list(sprintf(nil "cannot open %s/%s/%s" lib cell view)) "ERR")
+      else
+        progn(
+          chk = errset(schCheck(cv) nil)
+          ag_emit(list(
+            sprintf(nil "CHECK %s/%s/%s" lib cell view)
+            sprintf(nil "result %s" if( chk then ag_str(car(chk)) else "raised"))))))))
+
+procedure( ag_checkAndSave(lib cell @optional (view "schematic"))
+  if( !ag_mayWrite(lib) then
+      ag_refuse(lib "save")
+    else
+      let( (cv chk sv)
+        cv = ag_open(lib cell view "a")
+        if( null(cv) then
+            ag_emit(list(sprintf(nil "cannot open %s/%s/%s for edit" lib cell view)) "ERR")
+          else
+            progn(
+              chk = errset(schCheck(cv) nil)
+              if( ag_dryRun then
+                  ag_emit(list("DRYRUN check only"
+                               sprintf(nil "schCheck %s"
+                                       if( chk then ag_str(car(chk)) else "raised")))
+                    "DRYRUN")
+                else
+                  progn(
+                    ag_log("save" sprintf(nil "%s/%s/%s" lib cell view))
+                    sv = errset(dbSave(cv) nil)
+                    ag_emit(list(
+                      sprintf(nil "CHECKSAVE %s/%s/%s" lib cell view)
+                      sprintf(nil "schCheck %s" if( chk then ag_str(car(chk)) else "raised"))
+                      if( sv then "saved" else "dbSave FAILED"))))))))))
+
+procedure( ag_copyCell(srcLib srcCell dstLib @optional (dstCell nil))
+  ;; Copy schematic and symbol into a scratch library so edits are safe.
+  ;;
+  ;; NOTE: dbCopyCellView's argument order has varied between releases.  The call
+  ;; is errset-wrapped and its outcome reported, so a signature mismatch shows up
+  ;; as a clear message rather than a half-finished copy.  Verify once against
+  ;; your site's version -- docs/manual-test-checklist.md item 7.
+  let( (target lines r cv)
+    target = or(dstCell srcCell)
+    if( !ag_mayWrite(dstLib) then
+        ag_refuse(dstLib "copy a cell")
+      else
+        progn(
+          lines = list(sprintf(nil "COPY %s/%s -> %s/%s" srcLib srcCell dstLib target))
+          if( ag_dryRun then
+              ag_emit(cons("DRYRUN no copy performed" lines) "DRYRUN")
+            else
+              progn(
+                ag_log("copyCell"
+                       sprintf(nil "%s/%s -> %s/%s" srcLib srcCell dstLib target))
+                foreach( view list("schematic" "symbol")
+                  cv = ag_open(srcLib srcCell view)
+                  if( null(cv) then
+                      lines = cons(sprintf(nil "%s: not present, skipped" view) lines)
+                    else
+                      progn(
+                        r = errset(dbCopyCellView(cv dstLib target view) nil)
+                        lines = cons(sprintf(nil "%s: %s" view
+                                             if( r then "copied" else "FAILED")) lines))))
+                ag_emit(reverse(lines))))))))
+
+;; -------------------------------------------------------------- testbenches
+
+procedure( ag_benchPin(inst termName)
+  ;; Centre of the pin on INST's terminal TERMNAME, in the cellview's own
+  ;; coordinates, or nil when the master has no such terminal.
+  let( (term pin bb)
+    foreach( tm inst~>master~>terminals
+      when( tm~>name == termName term = tm))
+    pin = if( term then car(term~>pins) else nil)
+    bb = if( pin then pin~>fig~>bBox else nil)
+    if( bb then centerBox(dbTransformBBox(bb inst~>transform)) else nil)))
+
+procedure( ag_benchStub(cv inst termName net)
+  ;; A short wire from the pin, away from the body, labelled NET at its end.
+  ;; Labels carry the connectivity, so no route is drawn between instances,
+  ;; and schCheck treats a label exactly as it would a wire.
+  ;; No negative literal follows a word here: SKILL reads "then -0.25" as a
+  ;; subtraction.
+  let( (pt bb cx cy dx dy sx sy far wires lab)
+    pt = ag_benchPin(inst termName)
+    if( null(pt) then
+        nil
+      else
+        progn(
+          bb = inst~>bBox
+          cx = (xCoord(lowerLeft(bb)) + xCoord(upperRight(bb))) / 2.0
+          cy = (yCoord(lowerLeft(bb)) + yCoord(upperRight(bb))) / 2.0
+          dx = xCoord(pt) - cx
+          dy = yCoord(pt) - cy
+          sx = 0.0
+          sy = 0.0
+          if( abs(dx) >= abs(dy) then
+              sx = if( dx < 0 then 0.0 - 0.25 else 0.25)
+            else
+              sy = if( dy < 0 then 0.0 - 0.25 else 0.25))
+          far = list(plus(xCoord(pt) sx) plus(yCoord(pt) sy))
+          wires = errset(schCreateWire(cv "draw" "full" list(pt far) 0.0625 0.0625 0.0) nil)
+          wires = if( wires then car(wires) else nil)
+          lab = if( wires then
+                    errset(schCreateWireLabel(cv car(wires) far net "lowerCenter"
+                                              "R0" "stick" 0.0625 nil) nil)
+                  else
+                    nil)
+          and(wires lab t)))))
+
+procedure( ag_buildBench(lib cell insts params nets path)
+  ;; The writing half of ag_makeBench. Every check has passed by now.
+  let( (cv master inst byName (x 0.0) (row 0.0) (made 0) (setp 0) (wired 0)
+        bad p cdf chk sv lines bb)
+    cv = car(errset(dbOpenCellViewByType(lib cell "schematic" "schematic" "w") nil))
+    if( null(cv) then
+        ag_emit(list(sprintf(nil "cannot create %s/%s/schematic" lib cell)) "ERR")
+      else
+        progn(
+          ag_log("makeBench" sprintf(nil "%s/%s from %s" lib cell path))
+          byName = makeTable("ag_bench" nil)
+          ;; The first instance is the block under test, at the origin; the
+          ;; sources go in a row below it, spaced by their own widths.
+          foreach( spec insts
+            master = ag_open(cadr(spec) caddr(spec) cadddr(spec))
+            inst = if( master then
+                       car(errset(dbCreateInst(cv master car(spec) list(x row) "R0") nil))
+                     else
+                       nil)
+            if( null(inst) then
+                bad = cons(sprintf(nil "could not place %s (%s/%s/%s)" car(spec)
+                                   cadr(spec) caddr(spec) cadddr(spec)) bad)
+              else
+                progn(
+                  made = made + 1
+                  byName[car(spec)] = inst
+                  bb = inst~>bBox
+                  if( made == 1 then
+                      progn(
+                        row = yCoord(lowerLeft(bb)) - 2.0
+                        x = xCoord(lowerLeft(bb)))
+                    else
+                      x = xCoord(upperRight(bb)) + 1.0))))
+          foreach( spec params
+            inst = byName[car(spec)]
+            cdf = if( inst then ag_safe('cdfGetInstCDF(inst)) else nil)
+            p = if( cdf then ag_safe('cdfFindParamByName(cdf cadr(spec))) else nil)
+            if( and(p errset(p~>value = caddr(spec) nil)) then
+                setp = setp + 1
+              else
+                bad = cons(sprintf(nil "could not set %s.%s" car(spec) cadr(spec)) bad)))
+          foreach( spec nets
+            inst = byName[car(spec)]
+            if( and(inst ag_benchStub(cv inst cadr(spec) caddr(spec))) then
+                wired = wired + 1
+              else
+                bad = cons(sprintf(nil "could not connect %s.%s to %s"
+                                   car(spec) cadr(spec) caddr(spec)) bad)))
+          chk = errset(schCheck(cv) nil)
+          sv = errset(dbSave(cv) nil)
+          errset(dbClose(cv) nil)
+          lines = list(
+            sprintf(nil "BENCH %s/%s" lib cell)
+            sprintf(nil "instances %d of %d" made length(insts))
+            sprintf(nil "parameters %d of %d" setp length(params))
+            sprintf(nil "connections %d of %d" wired length(nets))
+            sprintf(nil "schCheck %s" if( chk then ag_str(car(chk)) else "raised"))
+            if( sv then "saved" else "dbSave FAILED"))
+          foreach( b reverse(bad)
+            lines = append1(lines sprintf(nil "problem: %s" b)))
+          ag_emit(lines if( or(bad null(sv)) then "ERR" else "OK"))))))
+
+procedure( ag_makeBench(path)
+  ;; Build a testbench schematic from a bench file written by the server.
+  ;;
+  ;; The file is data and is never evaluated: one BENCH line, then INST,
+  ;; PARAM and NET lines of whitespace-separated words. The bench goes into a
+  ;; scratch library only, and a cellview that already exists is never
+  ;; overwritten; trying again means a new name. Forms handed to ag_safe here
+  ;; must not use the names form or r, which ag_safe binds itself.
+  let( (port line words kind lib cell insts params nets)
+    port = infile(simplifyFilename(path))
+    if( null(port) then
+        ag_emit(list(sprintf(nil "cannot read bench file %s" path)) "ERR")
+      else
+        progn(
+          while( gets(line port)
+            words = parseString(line " \t\n")
+            kind = car(words)
+            cond(
+              (equal(kind "BENCH") setq(lib cadr(words)) setq(cell caddr(words)))
+              (equal(kind "INST") setq(insts cons(cdr(words) insts)))
+              (equal(kind "PARAM") setq(params cons(cdr(words) params)))
+              (equal(kind "NET") setq(nets cons(cdr(words) nets)))))
+          close(port)
+          insts = reverse(insts)
+          params = reverse(params)
+          nets = reverse(nets)
+          cond(
+            (or(null(lib) null(cell) null(insts))
+             ag_emit(list(sprintf(nil "bench file %s has no BENCH or INST lines" path))
+                     "ERR"))
+            (null(ag_mayWrite(lib))
+             ag_refuse(lib "build a testbench"))
+            (ddGetObj(lib cell "schematic")
+             ag_emit(list(sprintf(nil "%s/%s/schematic already exists" lib cell)
+                          "nothing was overwritten; build the bench under a new name")
+                     "ERR"))
+            (ag_dryRun
+             ag_emit(list(sprintf(nil "DRYRUN would build %s/%s: %d instances, %d parameters, %d connections"
+                                  lib cell length(insts) length(params) length(nets)))
+                     "DRYRUN"))
+            (t
+             ag_buildBench(lib cell insts params nets path)))))))
+
+;; --------------------------------------------------------------- simulation
+
+procedure( ag_runOcean(script @optional (logFile nil))
+  ;; Start OCEAN in the background and return immediately.
+  ;;
+  ;; Running a simulation inside the CIW would block the only input channel we have
+  ;; for as long as the sim takes, and a blocked CIW looks exactly like a crashed
+  ;; one from the far end of a VNC link.  So it is detached, and ag_cat on the log
+  ;; is how progress gets followed.
+  let( (lf cmd)
+    lf = or(logFile strcat(ag_home "/ocean.log"))
+    cmd = sprintf(nil "( ocean -nograph -replay %s > %s 2>&1 ; echo AG_OCEAN_DONE >> %s ) &"
+                  simplifyFilename(script) lf lf)
+    if( ag_dryRun then
+        ag_emit(list("DRYRUN would run:" cmd) "DRYRUN")
+      else
+        progn(
+          ag_log("ocean" cmd)
+          errset(system(cmd) nil)
+          ag_emit(list(sprintf(nil "OCEAN started, log %s" lf)
+                       "poll it with ag_cat; the log ends with AG_OCEAN_DONE"))))))
+
+;; ------------------------------------------------------------------ viewers
+
+procedure( ag_startViewer(@optional (title "AGENT_OUT") (font "Monospace")
+                          (size 14) (geometry "116x44+40+40"))
+  ;; Open the window that displays the output file.
+  ;;
+  ;; 'watch' redraws without clearing between frames, which avoids the flicker
+  ;; that would otherwise land a screenshot on a blank screen.  Where watch is
+  ;; missing a plain clear/cat/sleep loop does the same job.
+  let( (cmd)
+    cmd = sprintf(nil
+            strcat("( if command -v watch > /dev/null 2>&1 ; then "
+                   "xterm -T %s -fa '%s' -fs %d -geometry %s -bg black -fg white "
+                   "-e watch -t -n1 cat %s ; else "
+                   "xterm -T %s -fa '%s' -fs %d -geometry %s -bg black -fg white "
+                   "-e sh -c 'while true ; do clear ; cat %s ; sleep 1 ; done' ; fi ) &")
+            title font size geometry ag_outFile
+            title font size geometry ag_outFile)
+    ag_log("viewer" cmd)
+    errset(system(cmd) nil)
+    ag_emit(list(sprintf(nil "viewer %s started on %s" title ag_outFile)))))
+
+procedure( ag_startPixel(@optional (title "AGENT_PX") (size 7) (geometry "200x52+0+0"))
+  ;; Open the window used by the exact pixel channel.
+  ;;
+  ;; A small font is wanted here, not a readable one: every character cell carries
+  ;; four bits, so a smaller cell means more bytes per screenshot.
+  let( (cmd)
+    cmd = sprintf(nil
+            strcat("( xterm -T %s -fa 'Monospace' -fs %d -geometry %s "
+                   "-bg black -fg white -b 0 -sb -e sh ) &")
+            title size geometry)
+    ag_log("pixel" cmd)
+    errset(system(cmd) nil)
+    ag_emit(list(sprintf(nil "pixel window %s started" title)
+                 "calibrate it from the laptop with calibrate_pixel_channel"))))
+
+procedure( ag_setWriteLibs(libs)
+  ;; Replace the scratch allowlist.  Deliberately explicit, and logged.
+  ag_writeLibs = if( listp(libs) then libs else list(libs))
+  ag_log("writeLibs" ag_str(ag_writeLibs))
+  ag_emit(list(sprintf(nil "write allowlist is now %s" ag_str(ag_writeLibs)))))
+
+procedure( ag_setDryRun(flag)
+  ag_dryRun = flag
+  ag_log("dryRun" ag_str(flag))
+  ag_emit(list(sprintf(nil "dry run is now %s" ag_str(ag_dryRun)))))
+
+;; Announce readiness through the normal channel, so that loading this file is
+;; itself observable from the laptop.
+ag_curTok = "load"
+ag_emit(list(
+  sprintf(nil "agent.il %s loaded" ag_version)
+  sprintf(nil "out=%s" ag_outFile)
+  sprintf(nil "log=%s" ag_logFile)
+  sprintf(nil "page=%dx%d writeLibs=%s dryRun=%s"
+          ag_pageLines ag_pageCols ag_str(ag_writeLibs) ag_str(ag_dryRun))))

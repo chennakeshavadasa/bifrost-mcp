@@ -1,0 +1,35 @@
+; An invented example. No PDK content, no real cell names.
+;
+; Run it with run_ocean("~/sweep.ocn", confirm=true), which detaches the
+; simulation so the CIW stays usable, then follow the log with cat_file.
+
+simulator( 'spectre )
+design(    "agent_scratch" "ota_2stage" "schematic" )
+resultsDir( "~/.bifrost/sim/ota_2stage" )
+
+; Replace with your own corner/model setup; nothing site-specific belongs here.
+; modelFile( '("/path/to/your/models.scs" "tt") )
+
+analysis( 'dc   ?saveOppoint t )
+analysis( 'ac   ?start 1 ?stop 10G ?dec 20 )
+analysis( 'stb  ?start 1 ?stop 10G ?dec 20 ?probe "/IPRB0" )
+
+desVar( "vdd"  1.8 )
+desVar( "ibias" 20u )
+desVar( "cload" 1p )
+
+temp( 27 )
+option( 'reltol 1e-4 'vabstol 1e-7 'iabstol 1e-12 )
+
+; Sweep the tail current and record the headline numbers.
+foreach( ib list( 10u 20u 40u 80u )
+    desVar( "ibias" ib )
+    run()
+    gain = value( dB20( vf("/out") ) 1 )
+    ugbw = gainBwProd( vf("/out") )
+    pm   = phaseMargin( vf("/out") )
+    printf( "ibias=%-8L gain=%-8.2f dB  ugbw=%-10L  pm=%-6.1f deg\n"
+            ib gain ugbw pm )
+)
+
+printf( "sweep complete\n" )

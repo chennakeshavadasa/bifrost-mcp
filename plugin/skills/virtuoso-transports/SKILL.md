@@ -1,0 +1,83 @@
+---
+name: virtuoso-transports
+description: Choose and measure the channel to the EDA machine - a shared filesystem both machines already mount, SSH with SFTP, the VNC clipboard, or the pixel channel that needs nothing opened. Same capabilities and same guarantees on each; only the speed differs. Use when asked to make Virtuoso work faster, to set up SSH or a share, when reads or uploads are slow, when a transport fails mid-session, or to explain which channel a result came from.
+---
+
+# Channels to the EDA machine
+
+The pixel channel needs nothing opened and always works, which is why it is
+the floor. On a site that allows anything else it is also the slow one, by a
+factor of thousands. Find out which this is rather than assuming.
+
+The pixel channel needs nothing opened, which is why it is the default. It is
+not the only option, and on a site with SSH it is the slow one.
+
+```
+probe_transports()
+```
+
+Measures what this site actually permits, in this order:
+
+| Channel | Gives | Needs |
+|---|---|---|
+| shared filesystem | read, write | a directory both machines already mount |
+| SSH · SFTP | all three | SSH opened for the account |
+| clipboard | read | the VNC server forwarding cut text |
+| VNC pixel channel | all three | nothing at all |
+
+**Try the share first and say so.** An EDA shop almost always has one —
+`/proj`, `/home` — mounted on the designer's workstation already. Using it
+needs nobody's permission, because the access exists and is simply not being
+used. It is also the fastest of the four by a wide margin.
+
+The mapping between the two names for the same directory is *measured*: a
+nonce is written on the box and the local paths are searched for it. A path
+that holds a file of the right name but the wrong contents is rejected — a
+stale local copy would otherwise be read instead of the real result for the
+rest of the session, with nothing to suggest anything was wrong.
+
+The clipboard is read-only and text-only. Many sites disable paste *into* a
+locked desktop and leave copy *out* of it alone, so where it survives it is a
+byte-exact channel for free. All of these are measured, never assumed.
+
+To set up the fast path:
+
+```
+configure_ssh("eda1", user="cad", key_file="~/.ssh/id_eda")
+```
+
+Keys and the SSH agent only; **no password is accepted or stored**. An unknown
+host is refused unless `trust_on_first_use` is set, and a host whose key has
+*changed* is refused either way.
+
+What does not change with the channel: writes are verified by reading them
+back, reads pass the PDK boundary, the stop flag and rate limit apply, and
+**every result names the transport that produced it**. Only the speed differs.
+Report that name when you quote a number — a result that cannot say how it was
+obtained cannot be checked.
+
+`transport_status()` says what is serving what. `pin_transport("read", "vnc")`
+forces one channel; a pin that cannot be honoured fails loudly rather than
+falling back, because a silent downgrade would leave the designer believing a
+channel is in use when it is not.
+
+
+## When one fails mid-session
+
+A channel that fails is **benched** rather than retried on every call, and
+the fallback is reported rather than silent. Say when it happens and say what
+the session fell back to: a result whose provenance changed without anyone
+noticing is a result nobody can check.
+
+`probe_transports()` again after fixing whatever broke. A policy can change
+under a running session.
+
+
+## Other machines
+
+A farm machine is reached the same way: `farm_add_host` with route
+`via_primary` (ssh run on the design server, so nothing new is opened from
+outside), `ssh` (from here) or `primary` (the design server itself).
+`farm_hosts(probe=true)` gives each machine its own stack: a channel that runs
+commands, and the shared simulation directory, proved with a nonce read there
+and an acknowledgement read back here. The corner workflow is `/bf-corners`.

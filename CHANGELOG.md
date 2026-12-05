@@ -1,0 +1,393 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses
+[semantic versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+Development continues (the owner's decision of 2026-12-04, lifting a hold
+placed earlier that day).
+
+### Added
+
+- **Seven commands for what 3.1.0 built** (`/bf-topology`, `/bf-bench`,
+  `/bf-corners`, `/bf-gmid`, `/bf-drc`, `/bf-maestro`, `/bf-optimise`), with
+  `/bf-verify` extended to the ledger and the layout tier and `/bf-size`
+  routing to topology before sizing and to gm/ID when a number has to be right
+  rather than directionally better. The skills had kept up with the server;
+  the commands had not, so most of what the server could do had no way in.
+- **Two guards against that drift.** A tool no skill or command mentions fails
+  the build unless it is listed as a primitive nobody drives directly, and a
+  skill no command leads to fails the build. The exclusion list is checked in
+  both directions so it cannot quietly absorb a real capability. Both guards
+  are mutation-tested.
+
+- `docs/ngspice-backend.md`: a sketch of running the transport-independent
+  design layer on ngspice with an open PDK (SKY130 first).
+- **Step response, distortion and noise measures.** `slew_rate_v_per_s`,
+  `settling_time_s`, `overshoot_pct` and `thd_pct` over a stated window of the
+  transient; `noise_out_vrms` over a stated band and `noise_in_v_per_rthz` at
+  a stated frequency, from a noise analysis. Settling needs its percent from
+  the spec; THD is refused unless the window holds a whole number of periods.
+- **PSRR and CMRR from one bench** (`rejection_script`, `summarise_rejection`).
+  A planned bench now sets every AC magnitude and phase through design
+  variables, so one script drives it differentially, in common mode and from
+  each supply in turn; the drive is written into each row, and a failed drive
+  is never a pass. Results go to the verification ledger like the other
+  checks.
+
+- **gm/ID lookup tables and sizing from them** (`gmid_characterise`,
+  `load_gmid_table`, `gmid_explore`, `gmid_size`). One device is swept in a
+  generated netlist on the designer's own models (VGS at each length, VDS and
+  VSB), and its operating point comes back as a table; sizing reads current
+  density, gm/gds, fT, VGS and VDSAT at the chosen gm/ID and gives W. Lengths
+  are never interpolated, a gm/ID the device does not reach is refused, and
+  a width far from the characterised one is flagged. The table stays on the
+  EDA machine and in the session, never in a local file. `gmid_size` returns
+  the plan entry `check_operating_point` checks the built circuit against.
+
+- **DRC and LVS with the designer's Calibre deck** (`drc_run`, `lvs_run`,
+  `read_drc`, `read_lvs`). One generated shell script streams the layout out
+  with `strmout`, netlists the schematic with `si` for LVS (or takes a CDL
+  that exists), writes the control file (the run's statements, the deck's
+  switches, then `INCLUDE` of the deck) and runs Calibre in the background,
+  in its own directory under the agent's home; it reads the library and
+  writes nothing in it. The readers cut the reports down on the EDA machine
+  with read-only commands, wait for the run to finish, and never call a run
+  clean when the deck did not compile or the stream-out wrote nothing.
+- **Maestro (ADE Assembler)** (`maestro_read`, `maestro_run`,
+  `maestro_results`). Reading loads generated SKILL in the CIW that opens the
+  view read-only and lists its tests, analyses, outputs, global variables and
+  corners; any query a release does not answer is named. A run is a separate
+  batch Virtuoso in the background that opens the setup, runs it, waits and
+  exports the Outputs view as CSV; it saves a history into the view, so it is
+  refused outside the write allowlist. Results give every output at every
+  corner, Maestro's spec and pass/fail, the designer's own limits, and name
+  any corner with no value.
+- **A fenced optimiser for final fine-tuning** (`optimise_start`,
+  `optimise_step`, `optimise_status`). Refused unless the ledger has the
+  block cleared through block alone. It moves only design variables within
+  the designer's bounds (at most six), by a deterministic Hooke-Jeeves
+  pattern search: each round is one OCEAN script of the best point's
+  neighbours and the last good move repeated. Less spec violation wins
+  first, then the designer's objective (or centring), then margin; a failed
+  run is never better. It ends in a proposal, never a write, and flags a
+  result on a bound. On a test function with a known optimum it lands within
+  5 % of it.
+- The ledger has a **layout** tier (DRC and LVS) between block in context and
+  integration.
+- **Corners across several machines** (`farm_hosts`, `farm_add_host`,
+  `farm_remove_host`, `farm_plan`, `farm_run`, `farm_status`,
+  `farm_collect`; `farm.py`, config section `farm`). Each machine is its own
+  transport stack, reached through the design server's own channel, by ssh
+  run on the design server (nothing opened from outside), or by ssh from
+  here. A machine is only used if it runs a command, finds the simulator and
+  shares the simulation directory both ways, proved with a nonce read there
+  and an acknowledgement read back here. A plan is sized by the licences
+  lmstat reports free now, less `farm.leave_free` for the team, and is
+  refused with nothing to spare; a launch re-reads the licence server and
+  holds back shards that would take tokens others need. Corners are dealt
+  round-robin across shards so no machine gets all the slow ones. The
+  collated table names the host and the read channel on every row, a
+  planned corner with no result is status=missing and never a pass, and the
+  summary is the same worst-case report as `summarise_corners`. Monte Carlo
+  is deliberately not split: shared seeds would duplicate samples.
+
+### Fixed
+
+- **SSH no longer breaks commands that need confirm.** `run_command` passed
+  `confirm` to `SshLink.run`, which has no such argument, so `shell_run`,
+  SOS check-out and check-in and node migration all failed whenever SSH was
+  the working channel. The confirm rule is now applied before a channel is
+  chosen, so SSH cannot skip it either.
+- **`~` means home over SSH.** The default directory is `~/.bifrost`; the
+  tilde was quoted in the `cat` and checksum commands and passed to SFTP
+  as is, so reads and write checks there failed, and a failed read benched
+  SSH for the rest of the session.
+
+### Changed
+
+- Author metadata: Nithin Purushothama in the package, the plugin manifest
+  and the README.
+- **`skill_bootstrap` no longer retypes what is already there.** `ag_px.sh`
+  and `agent.il` are compared with the copies on the box by size and checksum
+  and kept if they match, so every session after the first starts in seconds
+  rather than about two and a half minutes. `reupload=true` types them anyway.
+- **Uploads learn how fast the link takes typing.** Each chunk that verifies
+  first time makes the next one faster (down to 4 ms a key); a mismatch slows
+  it down and the session never again goes as fast as a speed that failed. The
+  speed that worked is kept in the config for the next session and forgotten
+  on a reconnect. Only the base64 body is sped up; every chunk is still
+  checksummed, so a speed that is too high costs a retyped chunk, never a
+  wrong byte. `upload.adaptive=false` turns it off.
+
+## [3.1.0] — 2026-12-04
+
+The four gaps that 3.0.0 documented, built before the first real-Virtuoso
+validation pass (the user's decision of 2026-12-04). Like the rest of the
+SKILL and OCEAN layer, none of it has run on a real Virtuoso yet; checklist
+sections 7d to 7f in `docs/manual-test-checklist.md` cover it.
+
+### Added
+
+- **`topology_options`** (H3): two or three ranked topologies for a block spec,
+  each with its reasons, costs, risks and what to verify first, and every
+  structure that cannot meet a hard limit with the number that rules it out.
+  First-order estimates from generic, overridable assumptions; no process data.
+- **`choose_topology`**: records the designer's pick and reason as a decision
+  in the audit record.
+- **Testbench tiers (H2)**: `plan_testbench`, `build_testbench`,
+  `testbench_script`, `read_sim_table`. Ideal analogLib sources first, then the
+  chip's real cells. Every stimulus value comes from the spec; none is
+  invented. The bench is built in the scratch library by a new SKILL
+  procedure, `ag_makeBench`, from a data file that is never evaluated: wire
+  stubs and net labels, no clicking, no overwriting. It is read back and every
+  connection compared with the plan.
+- **Generated OCEAN with a results table** (`ocean.py`): measuring happens in
+  the simulator, and one line per run comes back through the exact channel.
+  A failed run is `status=error`, a failed measure is `nan`, a transient still
+  moving at the end of the run is withheld, and the table's header carries
+  what is needed to read it in a later session. Custom measure expressions
+  may not call the shell, the filesystem or the evaluator.
+- **PVT corners**: `pvt_script` writes one OCEAN script for every combination
+  of process corner, temperature and supply, refused beyond `max_runs`, with
+  one row per corner saying which it was; `summarise_corners` gives each spec
+  metric's worst value, corner and margin. A corner that did not complete is
+  never a pass. Each supply of a bench is now a design variable (`v_<pin>`),
+  and power is worked out with each run's own supply voltage.
+- **Monte Carlo**: `monte_carlo_script` (OCEAN `monteCarlo`, one row per
+  iteration, nothing interpolated) and `summarise_monte_carlo`: distribution,
+  sigmas to each limit, and yield per metric and jointly with a one-sided
+  Clopper-Pearson lower bound. Failed iterations are excluded and called out.
+- **The verification ledger**: name the block (`block=`) and
+  `review_schematic`, `check_operating_point`, `read_sim_table`,
+  `summarise_corners` and `summarise_monte_carlo` record their results by tier.
+  `verification_status` says how far each block is verified (every tier below
+  cleared), what to run next, and flags a result standing on a tier not yet
+  cleared. `record_tier` records the designer's own statement (a finding
+  accepted as deliberate, a check run by hand), marked as theirs. The record
+  is the session journal, so it survives a restart and is in the audit report.
+- **Integration against the system model**: `compare_to_model` compares the
+  assembled system's numbers with the designer's model, each within the
+  tolerance they give (none is assumed), and locates a difference from the
+  ledger: blocks not verified in context first, then the interfaces.
+- `summarise_monte_carlo(min_yield=...)` judges the yield's lower bound
+  against the designer's target.
+- `agent.il` 1.2.0: `ag_makeBench` and its helpers.
+
+### Fixed
+
+- An editable install made `skill_bootstrap` type a stale packaged copy of
+  `agent.il` rather than the checkout's `skill/agent.il`.
+- `examples/ocean/oppoint.ocn` could not have run under `run_ocean`: it read
+  the instances from `hiGetCurrentWindow()`, which is nil under
+  `ocean -nograph`; it used `return()` outside a `prog`; and it passed `OP()`
+  instance names without the leading `/`. It now opens the schematic, and the
+  example scripts are statically checked in the tests.
+- `docs/manual-test-checklist.md` expected an `agent.il 1.0.0` banner; the
+  banner prints `ag_version`.
+- The README implied the SKILL layer had run on some Virtuoso releases. It has
+  run on none yet.
+
+### Still missing
+
+- None of the SKILL, and none of the generated OCEAN, has run against real
+  Virtuoso.
+- 703 unit tests, 30 integration tests.
+
+## [3.0.0] — 2026-12-04
+
+Aligned to the design-down / verify-up flow, and the verification tiers it
+asks for that were missing.
+
+### Added
+
+- **`check_operating_point`** — the flow's "regions, gm/ID as planned" tier.
+  Every device's region, gm/ID against the role it plays or against an
+  explicit plan, and whether it has headroom left for the slow corner. Reads a
+  plain table written by `examples/ocean/oppoint.ocn`, rather than PSF op-point
+  structs whose layout varies by version.
+- **The H4 sizing rules as checks**: load gm two to three times below the input
+  pair's, and long channels in current mirrors. Checked, not remembered.
+- **`check_sim_log`** and `settled()` — the monitor. Alive, converged, settled?
+  Asked of every run before a number is read, because a result from a run that
+  did not converge is plausible and will be defended in a review.
+- **`propose_sizing`** — a goal (gain, bandwidth, noise, matching, headroom,
+  power, or fix) in; concrete `(instance, parameter, value)` changes out, each
+  with first-order effect estimates and an explicit statement of what gets
+  worse. "fix" turns the review's own findings into changes.
+- **`plan_sweep` and `pareto_rank`** — generate candidates and keep the ones
+  that are real choices, so a trade-off is explored rather than guessed at.
+- **`audit_report` and `audit_export`** — the H1 recorder. Each decision with
+  its reason, numbers attributed to their file, a digest over the record
+  (HMAC with `VV_AUDIT_KEY`, SHA-256 without), and a replay script: the same
+  changes as plain SKILL with each previous value in a comment.
+- **docs/design-flow.md** and a diagram mapping every step of the flow to the
+  tool that implements it, and naming the two tiers that are not built.
+
+### Fixed
+
+- The simulator-log error scanner used a capturing group, so it collected the
+  word "ERROR" instead of the line it appeared on.
+
+### Still missing
+
+- Topology options (H3), testbench tiers (H2), PVT and Monte Carlo,
+  integration against a system model.
+- None of the SKILL has run against real Virtuoso.
+- 496 unit tests, 30 integration tests.
+
+## [2.1.0] — 2026-12-04
+
+Reach. Most of what a bridge with SSH can do that this one could not was a
+shell command rather than a SKILL call -- and it turns out a VNC desktop is
+perfectly capable of carrying a shell.
+
+### Added
+
+- **`shell_run` and `shell_capture`.** A command runs on the EDA box with its
+  output redirected to a file, the remote side blocks until it finishes, and
+  stdout, stderr and the exit status come back byte-exact through the pixel
+  channel. SOS check-in and check-out, GDS streaming, log inspection and
+  existing site scripts all become reachable without SSH.
+  Commands that plainly only read run straight away; anything else needs
+  `confirm=true`; a short list (`rm -rf`, `mkfs`, `dd if=`, `shutdown` and
+  friends) is refused outright. `find -exec` and `xargs` are treated as
+  writing, because their first word is not what they do.
+- **`get_hierarchy`** walks a design hierarchy with caps on depth and node
+  count, and says when it hit one rather than truncating silently.
+- **`get_layout`** returns layout instances, the cell boundary and a shape
+  count per layer-purpose pair.
+- **`get_symbol`**, **`get_cell_properties`** and **`virtuoso_version`**.
+- **Machine profiles** (`profile_save`, `profile_use`, `profile_list`,
+  `profile_delete`). Calibration belongs to one desktop layout, so anyone
+  with two design servers needs two of everything; a profile is that set
+  under a name.
+- **A `bifrost` CLI**: `doctor` checks the dependencies, `check` runs the
+  static SKILL checks (useful in CI, where agent.il cannot be executed),
+  `status`, `profiles` and `connect`.
+
+### Fixed
+
+- `ag_hierWalk` used `return()`, which in SKILL only works inside a `prog`
+  block; inside a `procedure` it raises at runtime, which over this link
+  looks like the call simply vanishing. The static checker now refuses
+  `return()` anywhere in the SKILL, and caught an unbalanced parenthesis in
+  the same function.
+
+### Notes
+
+- The new SKILL reads cannot be executed in CI. `ag_getHier` in particular
+  relies on SKILL's dynamic scoping for its recursion state; it is on the
+  manual checklist.
+- 423 unit tests, 30 integration tests.
+
+## [2.0.0] — 2026-12-04
+
+The point of this release is that an agent should be able to reason about a
+circuit, not just call functions on one.
+
+### Added
+
+- **Circuit recognition** (`analyse_circuit`). An exact netlist is turned into
+  a labelled circuit: differential pairs with their matching state, current
+  mirrors with their reference and ratios, cascodes, bias nets, supplies
+  (found by name or by where the bulk connections go) and output devices.
+  Entirely local, so it costs no round trips.
+- **Automated design review** (`review_schematic`). Ranked findings for the
+  mistakes that cost silicon: unmatched differential pairs — including the
+  case where total widths are equal and only the finger split differs, which
+  a parameter dump hides — mirror ratios built by changing finger width
+  instead of device count, awkward non-integer ratios, minimum-length devices
+  in analog roles, floating gates, open terminals, odd bulk ties and
+  asymmetric loading. Each says why it matters and what to check, and none is
+  phrased as a verdict, because deliberate asymmetry is normal.
+- **Transactional edits** (`tx_begin`, `tx_stage`, `tx_diff`, `tx_commit`,
+  `tx_revert`, `tx_list`). A change set snapshots the cell, applies each
+  change with a verified readback, and rolls the whole set back if any one
+  fails. A rollback that itself fails is reported loudly as a state needing a
+  person, rather than quietly.
+- **Measurement-gated loop** (`psf_summary`, `measure_ac`,
+  `compare_measurements`). PSF ASCII parsing, AC measurements (DC gain, -3 dB
+  bandwidth, UGBW, phase and gain margin) validated against analytic
+  single- and two-pole responses, spec checking, and a before/after comparison
+  that says which metrics improved and which regressed.
+
+### Notes
+
+- The PSF parser is written against the documented format and tested on
+  synthetic files; check your first real result by eye with `psf_summary`.
+- 358 unit tests, 22 integration tests.
+
+## [1.1.0] — 2026-12-04
+
+Three ideas taken from [virtuoso-bridge-lite](https://github.com/Arcadia-1/virtuoso-bridge-lite)
+by Zhishuai Zhang and colleagues, which solves the same problem where SSH is
+available. With thanks.
+
+### Added
+
+- **Readback verification on every write.** `set_param` now re-reads the value
+  from the database and compares it with what was asked for, reporting
+  `verified`, `normalised`, `MISMATCH` or `unverified`. A CDF callback that
+  clamps or overrides a value is no longer indistinguishable from success.
+  Comparison is engineering-notation aware (`2.4u` equals `2.4e-06`) but
+  refuses to guess at genuinely ambiguous suffixes such as a bare `M`, which
+  means milli to Spectre and mega to some CDF forms.
+- **`verify_ciw`**, which proves the window at `ciw_input` really evaluates
+  SKILL before anything is typed into it, using an errset-wrapped probe that a
+  shell rejects and an editor merely inserts. `load_skill` now refuses to run
+  until it passes, unless given `force=true`.
+- **Diagnosis on timeout.** A call that times out now says whether a dialog
+  appears to be open on the remote desktop, instead of leaving a modal form
+  looking exactly like a slow machine.
+
+### Fixed
+
+- `ag_page` published the requested page and was then immediately overwritten
+  by `ag_rq` with its own return value, because writing a page did not set the
+  "already emitted" flag.
+
+### Changed
+
+- The prior-art section now carries an honest comparison against
+  virtuoso-bridge-lite and skillbridge, including when to use them instead.
+
+## [1.0.0] — 2026-12-04
+
+First release.
+
+### Added
+
+- MCP server (`bifrost-mcp`) with 38 tools covering connection,
+  calibration, file transfer, SKILL evaluation and high-level design verbs.
+- Exact pixel read-back channel: the remote side paints bytes as coloured
+  terminal cells, the client decodes them from the RAW-encoded framebuffer with
+  a POSIX `cksum` per frame. Automatic palette and geometry calibration, a
+  per-frame sync row, and automatic fallback from 4 to 2 to 1 bits per cell.
+- Self-locating signal bars, which make an exact read possible before anything
+  has been uploaded — used to read checksums and terminal geometry during
+  bootstrap without OCR.
+- Resumable, checksum-verified file upload by typed base64 heredoc, with
+  rollback and retype on mismatch and recovery from a wedged heredoc.
+- `skill/agent.il`: read, inspect, size and check helpers, an allowlisted write
+  path with CDF callbacks, a paginated output protocol, and a replayable
+  journal. No delete calls anywhere.
+- Per-call Adler-32 checksums so a keystroke lost in transit is reported rather
+  than evaluated.
+- Safety rails: scratch-library allowlist, confirmation on mutating tools, dry
+  run, rate limiting, an emergency stop, and strict name validation that makes
+  SKILL expression injection impossible.
+- Claude Code plugin with the operating procedure as a skill, including analog
+  sizing guidance.
+- 227 unit tests needing no display, and 20 integration tests against a live
+  Xvnc rig.
+
+### Known limitations
+
+- `dbCopyCellView`'s argument order has varied between Virtuoso releases;
+  verify once on your site's version (manual checklist item 7).
+- Throughput is what typing allows: ~2 minutes to bootstrap, ~1 s per call,
+  ~5 kB per exact read.
+- OCR is a convenience channel only and is never used as the basis for a write.

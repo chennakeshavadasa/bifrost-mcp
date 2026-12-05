@@ -1,0 +1,21 @@
+{
+  "name": "bifrost",
+  "version": "3.1.0",
+  "description": "Operate Cadence Virtuoso through a VNC desktop when that is the only access you have: type SKILL into the CIW, read results back as pixels.",
+  "author": {
+    "name": "Nithin Purushothama",
+    "url": "https://github.com/chennakeshavadasa/bifrost-mcp"
+  },
+  "homepage": "https://github.com/chennakeshavadasa/bifrost-mcp",
+  "license": "Apache-2.0",
+  "keywords": ["cadence", "virtuoso", "skill", "vnc", "eda", "analog", "ic-design"],
+  "mcpServers": {
+    "bifrost": {
+      "command": "bifrost-mcp",
+      "args": [],
+      "env": {
+        "VNC_PASSWORD": "${VNC_PASSWORD}"
+      }
+    }
+  }
+}

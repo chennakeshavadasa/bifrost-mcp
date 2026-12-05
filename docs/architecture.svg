@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1326 674" width="1326" height="674">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.4" markerHeight="6.4" orient="auto-start-reverse"><path d="M 0 0.6 L 10 5 L 0 9.4 z" fill="#111111"/></marker>
+<marker id="ao" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.4" markerHeight="6.4" orient="auto-start-reverse"><path d="M 0 0.6 L 10 5 L 0 9.4 z" fill="#B34700"/></marker>
+<marker id="ab" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.4" markerHeight="6.4" orient="auto-start-reverse"><path d="M 0 0.6 L 10 5 L 0 9.4 z" fill="#005C99"/></marker>
+<marker id="ag" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.4" markerHeight="6.4" orient="auto-start-reverse"><path d="M 0 0.6 L 10 5 L 0 9.4 z" fill="#0F7B5F"/></marker>
+</defs>
+<rect width="1326" height="674" fill="#FFFFFF"/>
+<rect x="24.0" y="24.0" width="300.0" height="500.0" fill="#F7F7F7" stroke="#AAAAAA" stroke-width="1.6" stroke-dasharray="7 5"/>
+<text x="40.0" y="51.0" font-size="13" fill="#333333" text-anchor="start" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif" letter-spacing="0.6">YOUR MACHINE</text>
+<rect x="350.0" y="24.0" width="296.0" height="500.0" fill="#F7F7F7" stroke="#AAAAAA" stroke-width="1.6" stroke-dasharray="7 5"/>
+<text x="366.0" y="51.0" font-size="13" fill="#333333" text-anchor="start" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif" letter-spacing="0.6">THE CHANNEL</text>
+<rect x="672.0" y="24.0" width="630.0" height="500.0" fill="#F7F7F7" stroke="#AAAAAA" stroke-width="1.6" stroke-dasharray="7 5"/>
+<text x="688.0" y="51.0" font-size="13" fill="#333333" text-anchor="start" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif" letter-spacing="0.6">EDA DESIGN SERVER</text>
+<rect x="42.0" y="66.0" width="264.0" height="60.0" fill="#FBE5D6" stroke="#B34700" stroke-width="2.0"/>
+<text x="174.0" y="92.0" font-size="18" fill="#111111" text-anchor="middle" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">Claude Code</text>
+<text x="174.0" y="113.0" font-size="13" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">or any MCP client</text>
+<rect x="42.0" y="166.0" width="264.0" height="60.0" fill="#FBE5D6" stroke="#B34700" stroke-width="2.0"/>
+<text x="174.0" y="192.0" font-size="18" fill="#111111" text-anchor="middle" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">bifrost-mcp</text>
+<text x="174.0" y="213.0" font-size="13" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">112 tools, one server</text>
+<rect x="42.0" y="266.0" width="264.0" height="148.0" fill="#FFFFFF" stroke="#C8CCD0" stroke-width="1.6"/>
+<rect x="42.0" y="266.0" width="9" height="148.0" fill="#B34700"/>
+<text x="66.0" y="295.0" font-size="15" fill="#111111" text-anchor="start" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">What it adds</text>
+<text x="68.0" y="319.0" font-size="12" fill="#222222" text-anchor="start" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">• topology options, ranked</text>
+<text x="68.0" y="339.0" font-size="12" fill="#222222" text-anchor="start" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">• schematic review, with reasons</text>
+<text x="68.0" y="359.0" font-size="12" fill="#222222" text-anchor="start" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">• gm/ID sizing from your models</text>
+<text x="68.0" y="379.0" font-size="12" fill="#222222" text-anchor="start" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">• transactions, with rollback</text>
+<text x="68.0" y="399.0" font-size="12" fill="#222222" text-anchor="start" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">• verification ledger and audit</text>
+<rect x="42.0" y="456.0" width="264.0" height="54.0" fill="#E1F2EA" stroke="#0F7B5F" stroke-width="2.0"/>
+<text x="174.0" y="479.0" font-size="17" fill="#111111" text-anchor="middle" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">PDK boundary</text>
+<text x="174.0" y="500.0" font-size="13" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">consulted on every read</text>
+<path d="M 174.0 134.0 L 174.0 158.0" stroke="#111111" stroke-width="2.6" fill="none" marker-end="url(#a)"/>
+<path d="M 174.0 234.0 L 174.0 258.0" stroke="#111111" stroke-width="2.6" fill="none" marker-end="url(#a)"/>
+<path d="M 174.0 422.0 L 174.0 448.0" stroke="#111111" stroke-width="2.6" fill="none" marker-end="url(#a)"/>
+<rect x="368.0" y="68.0" width="260.0" height="80.0" fill="#E3EEF8" stroke="#005C99" stroke-width="2.0"/>
+<text x="498.0" y="94.0" font-size="17" fill="#111111" text-anchor="middle" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">Shared filesystem</text>
+<text x="498.0" y="115.0" font-size="13" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">read · write</text>
+<text x="498.0" y="133.0" font-size="12" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif" font-style="italic">a mount you already have</text>
+<circle cx="628.0" cy="68.0" r="12" fill="#FFFFFF" stroke="#005C99" stroke-width="2"/>
+<text x="628.0" y="73.0" font-size="13" fill="#005C99" text-anchor="middle" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">1</text>
+<path d="M 314.0 108.0 L 360.0 108.0" stroke="#005C99" stroke-width="2.6" fill="none" marker-end="url(#ab)"/>
+<path d="M 636.0 108.0 L 684.0 108.0" stroke="#005C99" stroke-width="2.6" fill="none" marker-end="url(#ab)"/>
+<rect x="368.0" y="170.0" width="260.0" height="80.0" fill="#E3EEF8" stroke="#005C99" stroke-width="2.0"/>
+<text x="498.0" y="196.0" font-size="17" fill="#111111" text-anchor="middle" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">SSH · SFTP</text>
+<text x="498.0" y="217.0" font-size="13" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">exec · read · write</text>
+<text x="498.0" y="235.0" font-size="12" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif" font-style="italic">~20 MB/s</text>
+<circle cx="628.0" cy="170.0" r="12" fill="#FFFFFF" stroke="#005C99" stroke-width="2"/>
+<text x="628.0" y="175.0" font-size="13" fill="#005C99" text-anchor="middle" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">2</text>
+<path d="M 314.0 210.0 L 360.0 210.0" stroke="#005C99" stroke-width="2.6" fill="none" marker-end="url(#ab)"/>
+<path d="M 636.0 210.0 L 684.0 210.0" stroke="#005C99" stroke-width="2.6" fill="none" marker-end="url(#ab)"/>
+<rect x="368.0" y="272.0" width="260.0" height="80.0" fill="#E3EEF8" stroke="#005C99" stroke-width="2.0"/>
+<text x="498.0" y="298.0" font-size="17" fill="#111111" text-anchor="middle" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">Clipboard</text>
+<text x="498.0" y="319.0" font-size="13" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">read, byte-exact</text>
+<text x="498.0" y="337.0" font-size="12" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif" font-style="italic">RFB server cut text</text>
+<circle cx="628.0" cy="272.0" r="12" fill="#FFFFFF" stroke="#005C99" stroke-width="2"/>
+<text x="628.0" y="277.0" font-size="13" fill="#005C99" text-anchor="middle" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">3</text>
+<path d="M 314.0 312.0 L 360.0 312.0" stroke="#005C99" stroke-width="2.6" fill="none" marker-end="url(#ab)"/>
+<path d="M 636.0 312.0 L 684.0 312.0" stroke="#005C99" stroke-width="2.6" fill="none" marker-end="url(#ab)"/>
+<rect x="368.0" y="374.0" width="260.0" height="80.0" fill="#E3EEF8" stroke="#005C99" stroke-width="2.0"/>
+<text x="498.0" y="400.0" font-size="17" fill="#111111" text-anchor="middle" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">VNC pixel channel</text>
+<text x="498.0" y="421.0" font-size="13" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">exec · read · write</text>
+<text x="498.0" y="439.0" font-size="12" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif" font-style="italic">~4.5 kB/s, needs nothing</text>
+<circle cx="628.0" cy="374.0" r="12" fill="#FFFFFF" stroke="#005C99" stroke-width="2"/>
+<text x="628.0" y="379.0" font-size="13" fill="#005C99" text-anchor="middle" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">4</text>
+<path d="M 314.0 414.0 L 360.0 414.0" stroke="#005C99" stroke-width="2.6" fill="none" marker-end="url(#ab)"/>
+<path d="M 636.0 414.0 L 684.0 414.0" stroke="#005C99" stroke-width="2.6" fill="none" marker-end="url(#ab)"/>
+<text x="498.0" y="484.0" font-size="13" fill="#D9272E" text-anchor="middle" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">measured, never assumed</text>
+<text x="498.0" y="504.0" font-size="11.5" fill="#D9272E" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif" font-style="italic">a nonce is copied, and must return exactly</text>
+<rect x="692.0" y="66.0" width="290.0" height="74.0" fill="#E1F2EA" stroke="#0F7B5F" stroke-width="2.0"/>
+<text x="837.0" y="89.0" font-size="17" fill="#111111" text-anchor="middle" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">xterm</text>
+<text x="837.0" y="110.0" font-size="13" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">ag_px.sh · remote shell</text>
+<text x="837.0" y="128.0" font-size="12" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif" font-style="italic">nothing installed</text>
+<rect x="1024.0" y="66.0" width="258.0" height="74.0" fill="#E1F2EA" stroke="#0F7B5F" stroke-width="2.0"/>
+<text x="1153.0" y="99.0" font-size="17" fill="#111111" text-anchor="middle" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">Virtuoso CIW</text>
+<text x="1153.0" y="120.0" font-size="13" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">agent.il, 48 procedures</text>
+<rect x="692.0" y="182.0" width="290.0" height="74.0" fill="#E1F2EA" stroke="#0F7B5F" stroke-width="2.0"/>
+<text x="837.0" y="205.0" font-size="17" fill="#111111" text-anchor="middle" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">AGENT_PX</text>
+<text x="837.0" y="226.0" font-size="13" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">bytes as coloured cells</text>
+<text x="837.0" y="244.0" font-size="12" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif" font-style="italic">CRC-verified</text>
+<rect x="1024.0" y="182.0" width="258.0" height="74.0" fill="#E1F2EA" stroke="#0F7B5F" stroke-width="2.0"/>
+<text x="1153.0" y="215.0" font-size="17" fill="#111111" text-anchor="middle" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">Files</text>
+<text x="1153.0" y="236.0" font-size="13" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">netlists · OCEAN · tables</text>
+<rect x="692.0" y="298.0" width="590.0" height="64.0" fill="#E1F2EA" stroke="#0F7B5F" stroke-width="2.0"/>
+<text x="987.0" y="326.0" font-size="17" fill="#111111" text-anchor="middle" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">Spectre · Calibre · Maestro</text>
+<text x="987.0" y="347.0" font-size="13" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">Maestro runs it and collects the results</text>
+<rect x="692.0" y="400.0" width="590.0" height="86.0" fill="#FFFFFF" stroke="#C8CCD0" stroke-width="1.6"/>
+<rect x="692.0" y="400.0" width="9" height="86.0" fill="#2B3440"/>
+<text x="716.0" y="429.0" font-size="15" fill="#111111" text-anchor="start" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">PDK   ·   models, rule decks, PCells, CDF</text>
+<text x="718.0" y="446.0" font-size="13" fill="#0F7B5F" text-anchor="start" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif" font-style="italic">attached by path and read by the simulator, never opened here</text>
+<text x="718.0" y="470.0" font-size="11.5" fill="#555555" text-anchor="start" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif" font-style="italic">enforced on every channel, not only the slow one</text>
+<path d="M 990.0 103.0 L 1016.0 103.0" stroke="#111111" stroke-width="2.6" fill="none" marker-end="url(#a)"/>
+<path d="M 1016.0 219.0 L 990.0 219.0" stroke="#111111" stroke-width="2.6" fill="none" marker-end="url(#a)"/>
+<path d="M 1153.0 148.0 L 1153.0 174.0" stroke="#111111" stroke-width="2.6" fill="none" marker-end="url(#a)"/>
+<path d="M 1093.0 264.0 L 1093.0 290.0" stroke="#111111" stroke-width="2.6" fill="none" marker-end="url(#a)"/>
+<path d="M 1213.0 290.0 L 1213.0 264.0" stroke="#111111" stroke-width="2.6" fill="none" marker-end="url(#a)"/>
+<path d="M 987.0 392.0 L 987.0 370.0" stroke="#B34700" stroke-width="2.6" fill="none" marker-end="url(#ao)"/>
+<text x="1001.0" y="388.0" font-size="12" fill="#555555" text-anchor="start" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">models, attached by path</text>
+<text x="987.0" y="504.0" font-size="12" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif" font-style="italic">stock RHEL box · xterm, bash, coreutils · nothing to install</text>
+<rect x="24.0" y="546.0" width="1278.0" height="104.0" fill="#F7F7F7" stroke="#AAAAAA" stroke-width="1.6" stroke-dasharray="7 5"/>
+<text x="40.0" y="573.0" font-size="13" fill="#333333" text-anchor="start" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif" letter-spacing="0.6">THE SAME ON EVERY CHANNEL</text>
+<rect x="42.0" y="584.0" width="16.0" height="14.0" fill="#FBE5D6" stroke="#B34700" stroke-width="2"/>
+<text x="66.0" y="596.0" font-size="12.5" fill="#222222" text-anchor="start" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">your machine</text>
+<rect x="180.8" y="584.0" width="16.0" height="14.0" fill="#E3EEF8" stroke="#005C99" stroke-width="2"/>
+<text x="204.8" y="596.0" font-size="12.5" fill="#222222" text-anchor="start" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">a channel</text>
+<rect x="298.3" y="584.0" width="16.0" height="14.0" fill="#E1F2EA" stroke="#0F7B5F" stroke-width="2"/>
+<text x="322.3" y="596.0" font-size="12.5" fill="#222222" text-anchor="start" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">the EDA server</text>
+<rect x="453.8" y="584.0" width="16.0" height="14.0" fill="#FFFFFF" stroke="#2B3440" stroke-width="2"/>
+<text x="477.8" y="596.0" font-size="12.5" fill="#222222" text-anchor="start" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">the PDK</text>
+<rect x="42.0" y="606.0" width="300.0" height="34.0" fill="#FFFFFF" stroke="#C8CCD0" stroke-width="1.6"/>
+<text x="56.0" y="622.0" font-size="13" fill="#111111" text-anchor="start" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">writes verified</text>
+<text x="56.0" y="636.0" font-size="11" fill="#555555" text-anchor="start" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">read back and compared, on every channel</text>
+<rect x="356.0" y="606.0" width="300.0" height="34.0" fill="#FFFFFF" stroke="#C8CCD0" stroke-width="1.6"/>
+<text x="370.0" y="622.0" font-size="13" fill="#111111" text-anchor="start" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">reads bounded</text>
+<text x="370.0" y="636.0" font-size="11" fill="#555555" text-anchor="start" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">the PDK boundary runs before any read</text>
+<rect x="670.0" y="606.0" width="300.0" height="34.0" fill="#FFFFFF" stroke="#C8CCD0" stroke-width="1.6"/>
+<text x="684.0" y="622.0" font-size="13" fill="#111111" text-anchor="start" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">stop and rate limit</text>
+<text x="684.0" y="636.0" font-size="11" fill="#555555" text-anchor="start" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">apply first, whatever is carrying it</text>
+<rect x="984.0" y="606.0" width="300.0" height="34.0" fill="#FFFFFF" stroke="#C8CCD0" stroke-width="1.6"/>
+<text x="998.0" y="622.0" font-size="13" fill="#111111" text-anchor="start" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">results traceable</text>
+<text x="998.0" y="636.0" font-size="11" fill="#555555" text-anchor="start" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">every read names the transport behind it</text>
+</svg>

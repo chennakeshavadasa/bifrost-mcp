@@ -1,0 +1,63 @@
+; oppoint.ocn -- write the operating point as a plain table.
+;
+; Spectre's op-point PSF uses a struct layout that varies between versions and
+; simulators, which is a poor thing to parse over a link like this. This writes
+; a format we control instead, which check_operating_point reads:
+;
+;   OP M1 region=2 id=2.5e-05 gm=3.1e-04 gds=4.2e-06 vgs=0.62 vds=0.45 ...
+;
+; Run it with run_ocean, which starts OCEAN with -nograph: there is no window,
+; so the instances are read from the schematic itself. Top-level devices only.
+; Invented cell names.
+
+agLib  = "agent_scratch"
+agCell = "ota_5t"
+
+simulator( 'spectre )
+design(    agLib agCell "schematic" )
+resultsDir( "~/.bifrost/sim/ota_5t" )
+
+; modelFile( '("/path/to/your/models.scs" "tt") )   ; your PDK goes here
+
+analysis( 'dc ?saveOppoint t )
+temp( 27 )
+run()
+
+selectResult( 'dcOpInfo )
+
+procedure( agWriteOpPoint( outPath lib cell )
+  let( (port cv (n 0) keys value line got)
+    port = outfile( simplifyFilename( outPath ) "w" )
+    cv = dbOpenCellViewByType( lib cell "schematic" nil "r" )
+    ;; return() works only inside prog, so a failure is an if, not an early exit.
+    if( or( null( port ) null( cv ) ) then
+        printf( "cannot write %s or read %s/%s\n" outPath lib cell )
+      else
+        progn(
+          ;; Parameters worth having. Anything a device does not define is
+          ;; skipped, so this works across device types without a per-PDK table.
+          keys = list( "region" "id" "ids" "gm" "gds" "gmb" "vgs" "vds" "vth"
+                       "vdsat" "cgg" "cgs" "cgd" "ron" "i" )
+          foreach( inst cv~>instances
+            line = ""
+            got = nil
+            foreach( key keys
+              ;; Instance paths in OCEAN start at the top: "/M1", not "M1".
+              value = errset( OP( strcat( "/" inst~>name ) key ) nil )
+              when( and( value car( value ) numberp( car( value ) ) )
+                got = t
+                ;; id and ids mean the same thing; emit one name so the reader
+                ;; does not have to know which simulator wrote the file.
+                line = strcat( line sprintf( nil "%s=%g "
+                                             if( key == "ids" then "id" else key )
+                                             car( value ) ) ) ) )
+            when( got
+              n = n + 1
+              fprintf( port "OP %s %s\n" inst~>name line ) ) )
+          fprintf( port "OPCOUNT %d\n" n )
+          close( port )
+          printf( "wrote %d operating points to %s\n" n outPath ) ) )
+    n ) )
+
+agWriteOpPoint( "~/.bifrost/oppoint.txt" agLib agCell )
+printf( "AG_OCEAN_DONE\n" )

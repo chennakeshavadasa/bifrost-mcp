@@ -1,0 +1,3298 @@
+"""The MCP server: every tool the agent can call."""
+
+from __future__ import annotations
+
+import functools
+import json
+import logging
+import os
+import re
+import secrets
+import subprocess
+import time
+from typing import Any, Callable
+
+from mcp.server.fastmcp import FastMCP, Image
+
+from . import __version__
+from . import dialogs as dialogs_mod
+from . import migrate as migrate_mod
+from . import regression as regression_mod
+from . import sos as sos_mod
+from . import transport as transport_mod
+from . import licenses as licenses_mod
+from . import farm as farm_mod
+from .ciw import SkillResult
+from .errors import PolicyViolation, RateLimited, StoppedByUser, VVError
+from .instructions import INSTRUCTIONS
+from .psf import check_spec, compare_runs, parse_psf_ascii
+from .psf import measure_ac as measure_ac_trace
+from .review import ReviewOptions, summarise
+from .review import review as run_review
+from .audit import build as build_audit
+from .audit import write_artifact as write_audit
+from .opcheck import check as opcheck_devices
+from .opcheck import check_h4 as check_h4_rules
+from .opcheck import parse_op_table
+from .opcheck import summarise as opcheck_summary
+from .corners import summarise_corners as corner_summary
+from .corners import vet_spec
+from .corners import summarise_monte_carlo as mc_summary
+from .ocean import (
+    OceanError,
+    Run,
+    build_measures,
+    expand_pvt,
+    fmt,
+    parse_table,
+    render_monte_carlo,
+    render_script,
+)
+from .options import rank_topologies
+from .simcheck import check_log as check_run_log
+from .sizing import Candidate as SizingCandidate
+from .sizing import pareto as rank_pareto
+from .sizing import propose as make_proposals
+from .sizing import summarise as summarise_proposals
+from .sizing import sweep_plan as build_sweep
+from .session import Session
+from . import gmid, maestro, optimiser, physver, rejection
+from . import remote as remote_paths
+from . import tiers as ledger
+from .testbench import BenchError, symbol_pins
+from .testbench import plan as plan_bench
+from .testbench import verify as verify_bench
+
+log = logging.getLogger(__name__)
+
+mcp = FastMCP("bifrost", instructions=INSTRUCTIONS)
+SESSION = Session()
+
+
+def _dump(payload: Any) -> str:
+    return json.dumps(payload, indent=2, default=str, ensure_ascii=False)
+
+
+def guarded(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """Turn our exceptions into something the agent can act on.
+
+    functools.wraps matters for more than tidiness here: it sets __wrapped__,
+    which is how inspect.signature -- and therefore FastMCP's schema
+    generation -- still sees the real parameters. Without it every tool would
+    advertise an empty argument schema and silently accept nothing.
+    """
+
+    @functools.wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return fn(*args, **kwargs)
+        except VVError as exc:
+            log.warning("%s: %s", fn.__name__, exc)
+            return exc.render()
+        except Exception as exc:  # noqa: BLE001
+            log.exception("%s failed", fn.__name__)
+            return f"[internal_error] {type(exc).__name__}: {exc}"
+
+    return wrapper
+
+
+def _result(result: SkillResult, *, note: str = "") -> str:
+    payload = result.as_dict()
+    if note:
+        payload["note"] = note
+    if not result.exact:
+        payload["warning"] = (
+            "read via OCR, so these characters are not guaranteed. Do not use "
+            "them as the basis for a write; re-read exactly first."
+        )
+    check = result.verification
+    if check is not None and check.status == "MISMATCH":
+        payload["warning"] = (
+            "THE WRITE DID NOT TAKE THE VALUE YOU ASKED FOR. " + check.detail
+        )
+    elif check is not None and check.status == "unverified":
+        payload["warning"] = (
+            "the write could not be confirmed: " + check.detail +
+            " Re-read the instance before telling anyone it changed."
+        )
+    if result.pages > result.page:
+        payload["more"] = f"page {result.page} of {result.pages}; use skill_page(n)"
+    return _dump(payload)
+
+
+# ---------------------------------------------------------------- session
+@mcp.tool()
+@guarded
+def status() -> str:
+    """What is connected, calibrated and safe right now, plus the next step."""
+    return _dump(SESSION.status())
+
+
+@mcp.tool()
+@guarded
+def vnc_connect(host: str | None = None, port: int | None = None) -> str:
+    """Attach to the VNC server. The password comes from $VNC_PASSWORD only.
+
+    The session is shared, so the designer's own viewer stays connected and
+    they can watch everything that happens.
+    """
+    info = SESSION.link.connect(host=host, port=port)
+    if host or port:
+        SESSION.cfg.save()
+    return _dump({"connected": info, "next": SESSION.status()["next_step"]})
+
+
+@mcp.tool()
+@guarded
+def vnc_reconnect() -> str:
+    """Re-establish a dropped link, with backoff. Calibration survives."""
+    return _dump(SESSION.link.reconnect())
+
+
+@mcp.tool()
+@guarded
+def vnc_disconnect() -> str:
+    """Detach from the VNC server. The remote desktop, windows and any loaded
+    SKILL are left exactly as they are, so reconnecting resumes where you were."""
+    SESSION.link.close()
+    return "disconnected"
+
+
+@mcp.tool()
+@guarded
+def stop(reason: str = "stopped by the operator") -> str:
+    """Halt typing immediately and release every modifier key."""
+    SESSION.guard.stop(reason)
+    SESSION.link.release_modifiers()
+    return f"stopped: {reason}. Call resume() before issuing more actions."
+
+
+@mcp.tool()
+@guarded
+def resume() -> str:
+    """Clear the stop flag so typing and clicking are allowed again."""
+    SESSION.guard.resume()
+    return "resumed"
+
+
+# ------------------------------------------------------------ screen + input
+@mcp.tool()
+@guarded
+def vnc_screenshot(
+    region: str | None = None,
+    x: int | None = None,
+    y: int | None = None,
+    w: int | None = None,
+    h: int | None = None,
+    max_width: int = 1280,
+) -> list:
+    """Look at the desktop, or at one named region or rectangle.
+
+    The reply says what scale the image was sent at; pass space="image" to
+    set_point/set_region to use coordinates read off it directly.
+    """
+    box = (x, y, w, h) if None not in (x, y, w, h) else None
+    data, meta = SESSION.screenshot(region=region, box=box, max_width=max_width)
+    return [_dump(meta), Image(data=data, format="png")]
+
+
+@mcp.tool()
+@guarded
+def vnc_click(x: int, y: int, button: int = 1, double: bool = False,
+              space: str = "screen") -> str:
+    """Click on the remote desktop. The fallback for modal dialogs and ADE."""
+    px, py = SESSION.to_screen(x, y, space)
+    SESSION.link.click(px, py, button=button, double=double)
+    return f"clicked ({px}, {py}) button {button}{' twice' if double else ''}"
+
+
+@mcp.tool()
+@guarded
+def vnc_type(text: str, enter: bool = False) -> str:
+    """Type literal text wherever the focus currently is.
+
+    Prefer skill_run for anything Virtuoso understands: it checksums what it
+    sends, which this does not.
+    """
+    sent = SESSION.link.type_line(text) if enter else SESSION.link.type_text(text)
+    return f"typed {sent} characters{' and Return' if enter else ''}"
+
+
+@mcp.tool()
+@guarded
+def vnc_key(combo: str) -> str:
+    """Send one key or chord, such as 'return', 'esc' or 'ctrl-c'."""
+    SESSION.link.press(combo)
+    return f"sent {combo}"
+
+
+# ------------------------------------------------------------- calibration
+@mcp.tool()
+@guarded
+def set_point(name: str, x: int, y: int, space: str = "screen") -> str:
+    """Record a named click point: ciw_input, terminal or pixel."""
+    px, py = SESSION.to_screen(x, y, space)
+    SESSION.cfg.set_point(name, px, py)
+    SESSION.cfg.save()
+    return _dump({"point": name, "screen": [px, py],
+                  "next": SESSION.status()["next_step"]})
+
+
+@mcp.tool()
+@guarded
+def set_region(name: str, x: int, y: int, w: int, h: int, space: str = "screen") -> str:
+    """Record a named rectangle: pixel, output, terminal or ciw.
+
+    A region that hangs off the edge of the screen is refused: anything drawn
+    in the off-screen part cannot be read, and a terminal prints at its bottom
+    line, which is exactly the part that would be missing.
+    """
+    px, py = SESSION.to_screen(x, y, space)
+    pw, ph = SESSION.to_screen(w, h, space) if space == "image" else (w, h)
+    size = SESSION.link.screen_size()
+    if size and (px < 0 or py < 0 or px + pw > size[0] or py + ph > size[1]):
+        return (
+            f"[calibration_invalid] region {px},{py} {pw}x{ph} does not fit the "
+            f"{size[0]}x{size[1]} screen. Move or resize the window first."
+        )
+    SESSION.cfg.set_region(name, px, py, pw, ph)
+    SESSION.cfg.save()
+    return _dump({"region": name, "screen": [px, py, pw, ph],
+                  "next": SESSION.status()["next_step"]})
+
+
+@mcp.tool()
+@guarded
+def list_calibration() -> str:
+    """Every point and region currently recorded, and what each is for."""
+    from .session import EXPECTED_POINTS, EXPECTED_REGIONS
+
+    return _dump({
+        "points": {k: [v.x, v.y] for k, v in SESSION.cfg.points.items()},
+        "regions": {k: [v.x, v.y, v.w, v.h] for k, v in SESSION.cfg.regions.items()},
+        "expected_points": EXPECTED_POINTS,
+        "expected_regions": EXPECTED_REGIONS,
+    })
+
+
+@mcp.tool()
+@guarded
+def locate_pixel_window() -> str:
+    """Find the AGENT_PX window automatically and record its region.
+
+    Makes the window paint a checkerboard nothing else on a Virtuoso desktop
+    resembles, then locates it in a full screenshot.
+    """
+    return _dump(SESSION.locate_pixel_window())
+
+
+@mcp.tool()
+@guarded
+def calibrate_pixel_channel(bits: int | None = None) -> str:
+    """Learn the cell pitch and palette of the exact read-back channel.
+
+    bits is 4 (16 colours, fastest), 2 or 1. Lower it only if decoding keeps
+    failing on an unusual colour scheme.
+    """
+    return _dump(SESSION.pixel.calibrate(bits=bits))
+
+
+# ---------------------------------------------------------------- terminal
+@mcp.tool()
+@guarded
+def terminal_prepare(force: bool = False) -> str:
+    """Put the remote shell into a known state and inventory its utilities."""
+    state = SESSION.terminal.prepare(force=force)
+    return _dump({
+        "prepared": state.prepared,
+        "checksum_algo": state.checksum_algo,
+        "capabilities": state.capabilities,
+        "note": state.note or "all expected utilities present",
+    })
+
+
+@mcp.tool()
+@guarded
+def terminal_run(command: str, read_back: bool = True) -> list:
+    """Type a shell command into the prepared xterm.
+
+    Output is read by OCR, so treat it as indicative. For an exact read, have
+    the command write to a file and call read_remote_file.
+    """
+    SESSION.terminal.send(command)
+    if not read_back:
+        return [f"sent: {command}"]
+    import time
+
+    time.sleep(1.0)
+    image = SESSION.terminal.screenshot()
+    text = SESSION.terminal.text()
+    return [
+        _dump({"sent": command, "ocr_text": text,
+               "warning": "OCR output; not exact"}),
+        Image(data=SESSION.link.png_bytes(image, 1100), format="png"),
+    ]
+
+
+@mcp.tool()
+@guarded
+def terminal_upload(local_path: str, remote_path: str, compress: str = "auto") -> str:
+    """Type a local file onto the EDA box, verifying every chunk as it lands.
+
+    Goes over SFTP or SCP when SSH is working, and otherwise by typing
+    base64 into a heredoc, checksummed after each chunk through the exact
+    colour channel and retyped on any mismatch. Either way the file is read
+    back and compared before this reports success, so "uploaded" means the
+    bytes on that machine are the bytes that were sent.
+    """
+    with open(os.path.expanduser(local_path), "rb") as handle:
+        data = handle.read()
+    return _dump(SESSION.put_remote(data, remote_path, compress=compress))
+
+
+@mcp.tool()
+@guarded
+def read_remote_file(path: str, max_bytes: int = 200_000) -> str:
+    """Read a remote file byte-exactly, over the fastest working transport.
+
+    SFTP when SSH is up, the RFB clipboard when the site forwards cut text,
+    and the pixel channel otherwise. The result names which one carried it.
+    """
+    read = SESSION.read_remote(path, max_bytes=max(max_bytes, 1))
+    text = read.text
+    truncated = len(text) > max_bytes
+    return _dump({
+        "path": path,
+        **read.as_dict(),
+        "text": text[:max_bytes],
+        "truncated": truncated,
+    })
+
+
+# ------------------------------------------------------------------- SKILL
+@mcp.tool()
+@guarded
+def skill_bootstrap(strip_comments: bool = True, start_windows: bool = True,
+                    reupload: bool = False) -> str:
+    """Type ag_px.sh and agent.il onto the box and open the helper windows.
+
+    The first time takes a couple of minutes: the files are typed one
+    character at a time. After that, files already on the box with the same
+    checksum are kept, so it takes seconds; reupload=true types them anyway.
+    Nothing touches Virtuoso itself until load_skill.
+    """
+    return _dump(SESSION.bootstrap(strip_comments=strip_comments,
+                                   start_windows=start_windows,
+                                   reupload=reupload))
+
+
+@mcp.tool()
+@guarded
+def verify_ciw() -> str:
+    """Prove the window at point 'ciw_input' really is Virtuoso's CIW.
+
+    Sends a harmless one-line SKILL probe and checks, from the terminal, that
+    it ran. Worth doing before loading anything: SKILL typed into a text
+    editor lands in someone's file.
+    """
+    return _dump(SESSION.verify_ciw())
+
+
+@mcp.tool()
+@guarded
+def load_skill(force: bool = False) -> str:
+    """Load agent.il into Virtuoso by typing load() into the CIW.
+
+    Verifies first that the window really is the CIW; force=true skips that.
+    """
+    return _dump(SESSION.load_skill(force=force))
+
+
+@mcp.tool()
+@guarded
+def skill_run(expr: str, timeout_s: float = 90.0, all_pages: bool = False) -> str:
+    """Evaluate one SKILL expression in the CIW and read the result back.
+
+    The expression is checksummed before it is sent; Virtuoso refuses to
+    evaluate anything that arrived damaged.
+    """
+    result = SESSION.ciw.run(expr, timeout_s=timeout_s)
+    if all_pages:
+        result = SESSION.ciw.read_all_pages(result)
+    return _result(result)
+
+
+@mcp.tool()
+@guarded
+def skill_page(n: int) -> str:
+    """Fetch page n of the result already sitting in Virtuoso's memory."""
+    return _result(SESSION.ciw.page(int(n)))
+
+
+@mcp.tool()
+@guarded
+def read_output() -> str:
+    """Re-read Virtuoso's output file exactly, without evaluating anything.
+    Useful after a timeout, to see what the last call actually produced."""
+    result = SESSION.pixel.read_file(SESSION.cfg.remote.out_file)
+    return _dump({"exact": True, "frames": result.frames, "text": result.text})
+
+
+# -------------------------------------------------------- high-level verbs
+@mcp.tool()
+@guarded
+def list_libs(pattern: str | None = None) -> str:
+    """List every library visible in the current cds.lib, optionally filtered."""
+    return _result(SESSION.skill.list_libs(pattern))
+
+
+@mcp.tool()
+@guarded
+def list_cells(lib: str, pattern: str | None = None) -> str:
+    """Cells in a library, optionally filtered by a regular expression."""
+    return _result(SESSION.skill.list_cells(lib, pattern))
+
+
+@mcp.tool()
+@guarded
+def list_views(lib: str, cell: str) -> str:
+    """List the views of one cell: schematic, symbol, layout, veriloga and so on."""
+    return _result(SESSION.skill.list_views(lib, cell))
+
+
+@mcp.tool()
+@guarded
+def get_schematic(lib: str, cell: str, view: str = "schematic",
+                  all_pages: bool = True) -> str:
+    """Dump a schematic: one line per instance, with parameters and nets."""
+    result = SESSION.skill.get_schematic(lib, cell, view)
+    if all_pages:
+        result = SESSION.ciw.read_all_pages(result)
+    return _result(result)
+
+
+@mcp.tool()
+@guarded
+def get_instance(lib: str, cell: str, inst: str, view: str = "schematic") -> str:
+    """Every CDF parameter of one instance, not just the whitelisted ones that
+    appear in a schematic dump. Use this before changing anything."""
+    return _result(SESSION.skill.get_instance(lib, cell, inst, view))
+
+
+@mcp.tool()
+@guarded
+def cat_file(path: str, max_lines: int = 2000) -> str:
+    """Read a remote text file through Virtuoso: logs, OCEAN output, PSF ascii."""
+    return _result(SESSION.skill.cat(path, max_lines))
+
+
+@mcp.tool()
+@guarded
+def check_schematic(lib: str, cell: str, view: str = "schematic") -> str:
+    """Run schCheck on a cellview and report what it found, without saving."""
+    return _result(SESSION.skill.check(lib, cell, view))
+
+
+@mcp.tool()
+@guarded
+def copy_cell(src_lib: str, src_cell: str, dst_lib: str,
+              dst_cell: str | None = None, confirm: bool = False) -> str:
+    """Copy schematic and symbol into a scratch library so edits are safe."""
+    return _result(SESSION.skill.copy_cell(src_lib, src_cell, dst_lib, dst_cell,
+                                           confirm=confirm))
+
+
+@mcp.tool()
+@guarded
+def set_param(lib: str, cell: str, inst: str, param: str, value: str,
+              view: str = "schematic", confirm: bool = False,
+              readback: bool = True) -> str:
+    """Set one CDF parameter, run its callback, check, save and verify.
+
+    The value is read back from the database afterwards and compared with what
+    was asked for, because a CDF callback can clamp or override it. Refused
+    outside the write allowlist. Say what will change before you set
+    confirm=true.
+    """
+    return _result(
+        SESSION.skill.set_param(lib, cell, inst, param, value, view,
+                                confirm=confirm, readback=readback),
+        note="read the schCheck line and the verification before reporting success",
+    )
+
+
+@mcp.tool()
+@guarded
+def check_and_save(lib: str, cell: str, view: str = "schematic",
+                   confirm: bool = False) -> str:
+    """Run schCheck and save the cellview."""
+    return _result(SESSION.skill.check_and_save(lib, cell, view, confirm=confirm))
+
+
+@mcp.tool()
+@guarded
+def run_ocean(script_path: str, log_file: str | None = None,
+              confirm: bool = False) -> str:
+    """Start an OCEAN simulation detached, so the CIW stays usable."""
+    return _result(SESSION.skill.run_ocean(script_path, log_file, confirm=confirm),
+                   note="poll the log with cat_file; it ends with AG_OCEAN_DONE")
+
+
+# ------------------------------------------------------------------ policy
+@mcp.tool()
+@guarded
+def set_write_libs(libs: list[str], confirm: bool = False) -> str:
+    """Replace the list of libraries that may be modified.
+
+    Widening this to a production or PDK library is a decision for the designer,
+    not for you.
+    """
+    SESSION.guard.vet_confirm(confirm, "changing the write allowlist")
+    SESSION.cfg.safety.write_libs = list(libs)
+    SESSION.cfg.save()
+    SESSION.journal.record("write_libs", libs=list(libs))
+    expr = "ag_setWriteLibs(list(" + " ".join(f'"{lib}"' for lib in libs) + "))"
+    note = "allowlist updated locally"
+    try:
+        SESSION.ciw.run(expr)
+        note = "allowlist updated locally and in Virtuoso"
+    except VVError as exc:
+        note = f"updated locally; Virtuoso not updated ({exc})"
+    return _dump({"write_libs": SESSION.cfg.safety.write_libs, "note": note})
+
+
+# -- node migration ---------------------------------------------------------
+@mcp.tool()
+@guarded
+def register_migration_hook(name: str, command: str,
+                            description: str = "") -> str:
+    """Register the porting command this company already uses.
+
+    Most teams that port between nodes have scripts written over years
+    against their own kits and conventions. Those are not the problem worth
+    solving and replacing them would be a bad trade -- a new porting tool has
+    to earn trust the existing one already has.
+
+    So give the command, with placeholders, and this runs it and checks what
+    it did. Placeholders: {src_lib} {src_cell} {src_view} {dst_lib}
+    {dst_cell} {dst_view} {src_pdk} {dst_pdk} {workdir}. Every value is
+    quoted when substituted. A placeholder this tool does not fill is
+    refused rather than expanded to nothing, which is how a script ends up
+    running against the wrong library.
+    """
+    hook = migrate_mod.Hook(name=name, template=command, description=description)
+    try:
+        hook.validate()
+    except migrate_mod.MigrationError as exc:
+        return _dump({"registered": False, "reason": str(exc)})
+    SESSION.hooks[name] = hook
+    return _dump({"registered": True, **hook.as_dict(),
+                  "note": "nothing is assumed about what this does. It is the "
+                          "designer's flow; this observes it."})
+
+
+@mcp.tool()
+def list_migration_hooks() -> str:
+    """The porting commands registered in this session."""
+    return _dump({"hooks": [h.as_dict() for h in SESSION.hooks.values()]})
+
+
+@mcp.tool()
+@guarded
+def migrate_cell(hook: str, src_lib: str, src_cell: str, dst_lib: str,
+                 dst_cell: str = "", src_view: str = "schematic",
+                 dst_view: str = "schematic", src_pdk: str = "",
+                 dst_pdk: str = "", workdir: str = "",
+                 confirm: bool = False) -> str:
+    """Run the registered porting hook, then check the circuit survived it.
+
+    Device **sizes** are expected to change -- that is what porting is. What
+    is not expected to change is the structure: the same devices, pairs that
+    are still matched pairs, mirrors with the ratios they were designed to
+    have. Widths snap to a grid on a new node, and a 1:4 mirror built from
+    unit devices can come back as 1:3.97, which matches far worse than the
+    number suggests.
+
+    The report ends with what still has to be done. A port is not finished
+    when the schematic exists on the new node: the ledger for the target
+    starts empty, and correctly so, because evidence gathered on one process
+    says nothing about another.
+    """
+    registered = SESSION.hooks.get(hook)
+    if registered is None:
+        return _dump({"migrated": False,
+                      "reason": f"no hook named {hook!r}",
+                      "known": sorted(SESSION.hooks)})
+
+    source, _ = SESSION.read_circuit(src_lib, src_cell, src_view)
+    before = migrate_mod.fingerprint(source)
+
+    try:
+        command = registered.render(
+            src_lib=src_lib, src_cell=src_cell, src_view=src_view,
+            dst_lib=dst_lib, dst_cell=dst_cell or src_cell, dst_view=dst_view,
+            src_pdk=src_pdk, dst_pdk=dst_pdk,
+            workdir=workdir or SESSION.cfg.remote.home)
+    except migrate_mod.MigrationError as exc:
+        return _dump({"migrated": False, "reason": str(exc)})
+
+    SESSION.guard.vet_confirm(confirm, f"running the porting hook {hook!r}")
+    run = SESSION.run_command(command, confirm=True, timeout_s=1800.0)
+
+    ported, _ = SESSION.read_circuit(dst_lib, dst_cell or src_cell, dst_view)
+    after = migrate_mod.fingerprint(ported)
+    target = f"{dst_lib}/{dst_cell or src_cell}"
+
+    return _dump({
+        "migrated": run.exit_code == 0,
+        "hook": hook,
+        "command": command,
+        "exit_code": run.exit_code,
+        "output": run.stdout[:4000],
+        **migrate_mod.compare(before, after),
+        "still_to_do": migrate_mod.whats_next(target),
+    })
+
+
+# -- regression testing -----------------------------------------------------
+@mcp.tool()
+@guarded
+def save_baseline(block: str, measurements: dict, label: str = "golden",
+                  spec: dict | None = None, bench: str = "",
+                  note: str = "") -> str:
+    """Remember what a block measured, so a later run can be compared with it.
+
+    Take one when a block is verified and you are happy with it. The design
+    it was measured on is recorded alongside the numbers, which is what later
+    lets a comparison say *which device change* caused a metric to move
+    rather than only that it moved.
+
+    Software teams would not work a day without this. Analog teams find out
+    three weeks later that the fix which bought 6 dB of gain cost 8 degrees
+    of phase margin.
+    """
+    design = {}
+    if "/" in block:
+        lib, cell = block.split("/", 1)
+        try:
+            design = regression_mod_design(lib, cell)
+        except VVError as exc:
+            note = (note + " " if note else "") + f"(design not captured: {exc})"
+
+    regression_mod.record(SESSION.journal, regression_mod.Baseline(
+        block=block, label=label, measurements=measurements,
+        spec=spec or {}, design=design, bench=bench,
+        when=regression_mod.now(), note=note))
+    return _dump({
+        "saved": True, "block": block, "label": label,
+        "metrics": sorted(measurements), "devices_recorded": len(design),
+        "note": ("the design was recorded with the numbers, so a later "
+                 "comparison can name the change that moved them"),
+    })
+
+
+@mcp.tool()
+def list_baselines(block: str | None = None) -> str:
+    """Which baselines exist, for which blocks, taken when."""
+    found = regression_mod.baselines_from_journal(SESSION.journal)
+    if block:
+        found = [b for b in found if b.block == block]
+    return _dump({"baselines": [
+        {"block": b.block, "label": b.label, "when": b.when,
+         "metrics": sorted(b.measurements), "note": b.note} for b in found]})
+
+
+@mcp.tool()
+def check_regression(block: str, measurements: dict, label: str = "",
+                     spec: dict | None = None,
+                     noise_pct: float = 0.5) -> str:
+    """Compare a run against its baseline and say what moved, and why.
+
+    Separates the handful of changes that matter from three things that do
+    not: simulator noise below `noise_pct`, problems that were already
+    outside spec in the baseline, and improvements.
+
+    A metric that degraded but is **still inside spec** is reported, and is
+    usually the most valuable line in the report: that is margin being spent
+    quietly, which is exactly what nobody notices until tape-out.
+
+    A metric the baseline measured and this run did not is treated as a
+    failure, not a pass. A measure that errored leaves a run looking clean.
+    """
+    baselines = regression_mod.baselines_from_journal(SESSION.journal)
+    baseline = regression_mod.latest(baselines, block, label)
+    if baseline is None:
+        return _dump({
+            "compared": False,
+            "reason": f"no baseline for {block}"
+                      + (f" with label {label!r}" if label else "")
+                      + ". Take one with save_baseline when the block is "
+                        "verified and you are happy with it.",
+            "known": sorted({b.block for b in baselines}),
+        })
+
+    design_now = {}
+    if "/" in block:
+        lib, cell = block.split("/", 1)
+        try:
+            design_now = regression_mod_design(lib, cell)
+        except VVError:
+            design_now = {}
+
+    return _dump(regression_mod.compare(
+        baseline, measurements, design_now=design_now or None,
+        noise=max(0.0, noise_pct) / 100.0, spec=spec))
+
+
+def regression_mod_design(lib: str, cell: str) -> dict:
+    """Every instance's parameters, as the fingerprint of a design state."""
+    result = SESSION.skill.get_schematic(lib, cell)
+    data = result.data if hasattr(result, "data") else None
+    if not isinstance(data, dict):
+        return {}
+    out = {}
+    for inst in data.get("instances", []) or []:
+        name = inst.get("name")
+        if name:
+            out[name] = {k: v for k, v in (inst.get("params") or {}).items()}
+    return out
+
+
+# -- SOS version control ----------------------------------------------------
+def _sos_state(path: str):
+    """Read one object's state back from SOS. Returns None if it cannot."""
+    probe = SESSION.run_command(sos_mod.status_command(
+        SESSION.cfg.sos.command, path), timeout_s=120.0)
+    found = sos_mod.parse_status(probe.stdout)
+    return next((s for s in found if s.path.endswith(path.split("/")[-1])),
+                found[0] if found else None)
+
+
+@mcp.tool()
+def sos_status(path: str, recursive: bool = False) -> str:
+    """What SOS says about an object: checked out, up to date, stale, by whom.
+
+    Read this before editing anything under version control. Editing a
+    cellview that somebody else holds is work that will have to be redone,
+    and the only moment it is cheap to find out is before starting.
+    """
+    probe = SESSION.run_command(
+        sos_mod.status_command(SESSION.cfg.sos.command, path, recursive),
+        timeout_s=180.0)
+    found = sos_mod.parse_status(probe.stdout)
+    if not found and probe.exit_code != 0:
+        return _dump({
+            "available": False,
+            "note": ("sos did not run"
+                     + (f": {probe.stdout.strip()[:200]}" if probe.stdout.strip()
+                        else "")
+                     + ". Set sos.command if this site wraps it in a script."),
+        })
+    return _dump({
+        "available": True,
+        "objects": [s.as_dict() for s in found],
+        "raw_lines": len(probe.stdout.splitlines()),
+    })
+
+
+@mcp.tool()
+@guarded
+def sos_checkout(path: str, comment: str = "", confirm: bool = False,
+                 dry_run: bool = True) -> str:
+    """Check an object out of SOS, then read back whether it really happened.
+
+    Dry run by default: `-dryrun` is passed to SOS itself, so what comes back
+    is what SOS says it would do rather than a guess made here.
+
+    **The exit code is not the state.** `sos co` can return zero having done
+    nothing useful -- already held by somebody else, a stale cache, a link
+    present without the lock behind it. So the state is re-read afterwards
+    and this reports what is true, not what the command claimed.
+    """
+    before = _sos_state(path)
+    if before and before.checked_out and before.holder:
+        return _dump({
+            "checked_out": False, "before": before.as_dict(),
+            "reason": f"already held by {before.holder}. Ask them before "
+                      "taking it; two people editing one cellview is work "
+                      "that gets thrown away.",
+        })
+
+    if not dry_run:
+        SESSION.guard.vet_confirm(confirm, f"checking out {path}")
+    result = SESSION.run_command(
+        sos_mod.checkout_command(SESSION.cfg.sos.command, path,
+                                 dry_run=dry_run, comment=comment),
+        confirm=True, timeout_s=300.0)
+    if dry_run:
+        return _dump({"dry_run": True, "sos_says": result.stdout[:4000],
+                      "before": before.as_dict() if before else None})
+
+    after = _sos_state(path)
+    ok, note = sos_mod.confirm_transition(before, after, "checked_out")
+    return _dump({
+        "checked_out": ok, "verified": ok, "note": note,
+        "before": before.as_dict() if before else None,
+        "after": after.as_dict() if after else None,
+        "exit_code": result.exit_code,
+    })
+
+
+@mcp.tool()
+@guarded
+def sos_checkin(path: str, comment: str, confirm: bool = False,
+                dry_run: bool = True) -> str:
+    """Check an object back in. Never automatic, and never without a comment.
+
+    Checking in says the work is finished. That is the designer's statement
+    to make, so this needs explicit confirmation and a comment that means
+    something -- "wip" is refused. Six months on, the history is the only
+    record of why a device changed.
+
+    As with checkout, the state is read back afterwards rather than trusted.
+    """
+    if SESSION.cfg.sos.require_real_comments:
+        try:
+            sos_mod.vet_comment(comment)
+        except ValueError as exc:
+            return _dump({"checked_in": False, "reason": str(exc)})
+
+    before = _sos_state(path)
+    if before and before.state not in sos_mod.CHECKINABLE:
+        return _dump({
+            "checked_in": False, "before": before.as_dict(),
+            "reason": f"{path} is {before.state.replace('_', ' ')}; there is "
+                      "nothing checked out to check in.",
+        })
+
+    if not dry_run:
+        SESSION.guard.vet_confirm(confirm, f"checking in {path}")
+    result = SESSION.run_command(
+        sos_mod.checkin_command(SESSION.cfg.sos.command, path, comment,
+                                dry_run=dry_run),
+        confirm=True, timeout_s=300.0)
+    if dry_run:
+        return _dump({"dry_run": True, "sos_says": result.stdout[:4000],
+                      "before": before.as_dict() if before else None})
+
+    after = _sos_state(path)
+    ok, note = sos_mod.confirm_transition(before, after, "up_to_date")
+    return _dump({
+        "checked_in": ok, "verified": ok, "note": note,
+        "comment": comment,
+        "after": after.as_dict() if after else None,
+        "exit_code": result.exit_code,
+    })
+
+
+@mcp.tool()
+def transport_status() -> str:
+    """Which channels this session has, and which one serves what.
+
+    The capabilities are the same on every transport -- run a command, read a
+    file, write a file -- and so are the guarantees: writes are verified by
+    reading them back, reads pass the PDK boundary, the stop flag and rate
+    limit apply. Only the speed differs.
+
+    This reports what has been measured. It does not probe; call
+    probe_transports for that.
+    """
+    return _dump(SESSION.transports.report())
+
+
+@mcp.tool()
+@guarded
+def probe_transports() -> str:
+    """Measure what this site actually allows, and use what works.
+
+    Tries SSH if a host is configured, and tests whether the VNC server
+    forwards clipboard cut text by copying a nonce on the far side and seeing
+    whether it arrives intact. Both are measured rather than assumed: a site
+    can disable paste into a session and leave copy out of it alone, and the
+    only way to know is to try.
+
+    Worth running once after connecting, and again if reads become slow --
+    a policy can change under a running session.
+    """
+    return _dump(SESSION.probe_transports())
+
+
+@mcp.tool()
+@guarded
+def configure_ssh(host: str, user: str = "", port: int = 22,
+                  key_file: str = "", known_hosts: str = "",
+                  trust_on_first_use: bool = False) -> str:
+    """Point the fast transport at a machine, then probe it.
+
+    Key files and the SSH agent are the way in. **No password is accepted
+    here and none is stored**, so nothing secret reaches the config file or
+    the audit record.
+
+    Unknown hosts are refused unless `trust_on_first_use` is set, and a host
+    whose key has *changed* is refused either way -- that is the case worth
+    refusing, because an agent that accepts whatever key it is offered can be
+    handed a different machine, and this account can reach design data.
+
+    Nothing is required: the VNC channel works with none of this opened.
+    """
+    s = SESSION.cfg.ssh
+    s.host, s.user, s.port = host, user, int(port)
+    s.key_file, s.known_hosts = key_file, known_hosts
+    s.trust_on_first_use = bool(trust_on_first_use)
+    SESSION.cfg.save()
+    SESSION.transports.unbench("ssh")
+    return _dump({
+        "configured": {"host": host, "user": user, "port": int(port),
+                       "key_file": key_file or "agent or default identities",
+                       "trust_on_first_use": bool(trust_on_first_use)},
+        "probe": SESSION.probe_transports(),
+    })
+
+
+@mcp.tool()
+@guarded
+def pin_transport(capability: str, transport: str | None = None) -> str:
+    """Force one capability onto one channel, or release it back to automatic.
+
+    capability is "exec", "read" or "write". Pass no transport to unpin.
+
+    A pin that cannot be honoured raises rather than quietly falling back,
+    because somebody chose it deliberately and a silent downgrade would hide
+    that their choice is not in effect.
+    """
+    try:
+        SESSION.transports.pin(capability, transport)
+    except (ValueError, transport_mod.TransportError) as exc:
+        return _dump({"pinned": False, "reason": str(exc)})
+    return _dump({"pinned": True, "report": SESSION.transports.report()})
+
+
+@mcp.tool()
+def license_status(feature: str | None = None, runs: int = 1,
+                   command: str | None = None) -> str:
+    """How many simulator licences are free, and who is holding the rest.
+
+    Check this **before** launching anything that takes several at once --
+    corners, Monte Carlo, an optimiser sweep. Simulator tokens are shared and
+    finite, and an agent that starts twenty-seven corner runs without looking
+    can take a team's afternoon.
+
+    With a feature name it answers the only question that matters at that
+    moment: can `runs` simultaneous runs start right now, or would they queue?
+    A queued simulator produces no output and no error, which is
+    indistinguishable from a hung run -- so knowing beforehand is worth more
+    than diagnosing it afterwards.
+
+    The lmstat command differs between sites; pass `command` if the default
+    is not right, and ask the CAD team rather than guessing a licence path.
+    Nothing here checks out or releases anything.
+    """
+    cmd = command or "lmstat -a"
+    probe = SESSION.shell.run(cmd, timeout_s=90.0)
+    if probe.exit_code != 0 and not probe.stdout.strip():
+        return _dump({
+            "available": False,
+            "command": cmd,
+            "note": (
+                "lmstat did not run"
+                + (f": {probe.stdout.strip()[:200]}" if probe.stdout.strip() else "")
+                + ". It usually lives in the Cadence or Flexera install and "
+                  "may need LM_LICENSE_FILE set. Ask the CAD team for the "
+                  "command they use."
+            ),
+        })
+
+    features = licenses_mod.parse_lmstat(probe.stdout)
+    payload = {
+        "available": True,
+        "command": cmd,
+        "summary": licenses_mod.summarise(features),
+        "features": [f.as_dict() for f in features],
+    }
+    if feature:
+        payload["request"] = licenses_mod.advise(features, feature, runs)
+    return _dump(payload)
+
+
+@mcp.tool()
+def list_dialogs() -> str:
+    """What dialogs are open on the remote desktop, with exact geometry.
+
+    Call this the moment a SKILL call times out, and before a long run. A
+    modal Virtuoso form blocks the CIW completely, and over VNC that is
+    indistinguishable from a slow machine -- the agent keeps typing into a
+    window that is not listening.
+
+    This asks X what windows exist rather than reading the screen, so the
+    titles and coordinates are facts. It works while the CIW is frozen,
+    because a Virtuoso form is application-modal and the xterm behind the
+    shell is a different application.
+
+    Nothing is dismissed. Dialogs whose title mentions saving, replacing or
+    discarding are marked `destructive`: both answers change what happens to
+    the designer's work, so show it to them rather than answering it.
+    """
+    return _dump(SESSION.find_dialogs())
+
+
+@mcp.tool()
+@guarded
+def close_dialog(window_id: str, confirm: bool = False) -> str:
+    """Ask one dialog to close, the way its own title-bar button would.
+
+    This sends the window manager's close request. For an ordinary form that
+    is the same as pressing Cancel: it abandons the dialog and commits
+    nothing. It does not choose between a dialog's buttons and does not
+    pretend to -- there is no safe way to guess which button means what.
+
+    Refused outright when the dialog's title mentions saving, replacing or
+    discarding. "Save changes before closing?" has no safe automatic answer:
+    cancelling discards the work as surely as answering No does. Show the
+    designer `list_dialogs` output and let them decide.
+
+    For anything else, list_dialogs gives exact geometry, so a deliberate
+    vnc_click lands on the button it was aimed at rather than where a
+    screenshot suggested.
+    """
+    found = SESSION.find_dialogs()
+    if not found.get("available"):
+        return _dump({"closed": False, "reason": found.get("note")})
+
+    wanted = window_id.strip().lower()
+    match = next(
+        (d for d in found["dialogs"] if d["id"].lower() == wanted
+         or d["title"].strip().lower() == wanted),
+        None,
+    )
+    if match is None:
+        return _dump({
+            "closed": False,
+            "reason": f"no open dialog with id or title {window_id!r}",
+            "open": [d["id"] + " " + d["title"] for d in found["dialogs"]],
+        })
+
+    allowed, why = dialogs_mod.button_safety(
+        "close", destructive=bool(match["destructive"]))
+    if not allowed:
+        return _dump({
+            "closed": False, "dialog": match, "reason": why,
+            "next": "show the designer this dialog and ask what it should be",
+        })
+
+    SESSION.guard.vet_confirm(confirm, f"closing the dialog {match['title']!r}")
+    result = SESSION.shell.run(f"wmctrl -i -c {match['id']}",
+                               confirm=True, timeout_s=45.0)
+    if result.exit_code != 0:
+        return _dump({
+            "closed": False, "dialog": match,
+            "reason": (
+                "wmctrl could not close it"
+                + (f": {result.stdout.strip()[:200]}" if result.stdout.strip() else "")
+                + ". If wmctrl is not installed, use the geometry above with "
+                  "vnc_click, after showing the designer what the dialog says."
+            ),
+        })
+    after = SESSION.find_dialogs()
+    still = any(d["id"].lower() == match["id"].lower()
+                for d in after.get("dialogs", []))
+    return _dump({
+        "closed": not still,
+        "dialog": match,
+        "verified": not still,
+        "remaining": after.get("summary"),
+        "note": ("the window list was read again afterwards, so this says what "
+                 "happened rather than what was asked for"),
+    })
+
+
+@mcp.tool()
+@guarded
+def declare_pdk(roots: list[str], why: str = "") -> str:
+    """Declare where the PDK lives, so this tool refuses to read inside it.
+
+    One rule follows from this and only one: the **contents** of a file under
+    one of these roots are never returned to the session. Everything else is
+    unchanged. Attach a model file or a rule deck to any tool that needs it
+    and use what that run produces -- a gm/ID table, an operating point, a DRC
+    report -- with no restriction. Those come from the simulation, not from
+    the PDK, and they are ordinary results.
+
+    Give the directories the foundry kit is installed in. The designer is the
+    only one who knows; never guess, and never write a PDK path into the
+    repository. Declaring is cumulative and cannot be undone in a session.
+
+    This stops an agent from reading inside the PDK -- by accident, through a
+    confused instruction, or because a plausible path turned up in a log. It
+    is not a replacement for filesystem permissions and must not be described
+    as one to a foundry.
+    """
+    added = SESSION.guard.pdk.declare(*roots, why=why)
+    SESSION.cfg.save()
+    return _dump({
+        "declared": added,
+        "roots": list(SESSION.guard.pdk.roots),
+        "effect": "contents under these roots are never read back; paths may "
+                  "still be attached to simulators, and what those runs "
+                  "produce carries no restriction",
+    })
+
+
+@mcp.tool()
+def pdk_report() -> str:
+    """What the PDK boundary did: paths passed along, and reads refused.
+
+    Show this in a design review or to a foundry. `referenced_not_read` is
+    every PDK path this session handed to a simulator without opening;
+    `refused` is every attempt to read inside the box that was stopped.
+    """
+    return _dump(SESSION.guard.pdk.report())
+
+
+@mcp.tool()
+@guarded
+def set_dry_run(enabled: bool) -> str:
+    """Make every write report what it would do instead of doing it."""
+    SESSION.cfg.safety.dry_run = bool(enabled)
+    SESSION.cfg.save()
+    note = "dry run set locally"
+    try:
+        SESSION.ciw.run(f"ag_setDryRun({'t' if enabled else 'nil'})")
+        note = "dry run set locally and in Virtuoso"
+    except VVError as exc:
+        note = f"set locally; Virtuoso not updated ({exc})"
+    return _dump({"dry_run": SESSION.cfg.safety.dry_run, "note": note})
+
+
+@mcp.tool()
+@guarded
+def journal_tail(lines: int = 40) -> str:
+    """The last entries of this session's local journal: every command typed,
+    every file uploaded and every result read, with timestamps."""
+    return "\n".join(SESSION.journal.tail(lines)) or "journal is empty"
+
+
+def main() -> None:
+    logging.basicConfig(
+        level=os.environ.get("VIRTUOSO_VNC_LOG", "INFO").upper(),
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    log.info("bifrost-mcp %s starting", __version__)
+    mcp.run()
+
+
+if __name__ == "__main__":
+    main()
+
+
+# ------------------------------------------------- circuit understanding
+@mcp.tool()
+@guarded
+def analyse_circuit(lib: str, cell: str, view: str = "schematic") -> str:
+    """Read a schematic and return it as a circuit, not a device list.
+
+    Identifies differential pairs, current mirrors (with their ratios),
+    cascodes, bias nets, supplies and output devices, so you can reason about
+    the topology instead of re-deriving it from the netlist every time.
+    Costs one read; all the analysis happens locally.
+    """
+    circuit, result = SESSION.read_circuit(lib, cell, view)
+    payload = circuit.summary()
+    payload["read_via"] = result.source
+    payload["exact"] = result.exact
+    return _dump(payload)
+
+
+def _record_tier(block: str | None, tier: str, check: str, status: str,
+                 evidence: str, detail: str = "") -> dict | None:
+    """Put a tool's own result in the verification ledger, if a block is named."""
+    if not block:
+        return None
+    result = ledger.record(SESSION.journal, ledger.make_result(
+        block, tier, check, status, evidence=evidence, detail=detail))
+    return {"block": result.block, "tier": tier, "check": check,
+            "status": status, "see": "verification_status"}
+
+
+def _findings_status(counts: dict) -> str:
+    """Findings are not verdicts: any high or medium one is the designer's call."""
+    return "open" if counts.get("high") or counts.get("medium") else "pass"
+
+
+@mcp.tool()
+@guarded
+def review_schematic(lib: str, cell: str, view: str = "schematic",
+                     min_length: float | None = None,
+                     block: str | None = None) -> str:
+    """Review a schematic for the mistakes that cost silicon.
+
+    Checks matching on differential pairs, how current-mirror ratios are
+    built, minimum-length devices in analog roles, floating gates, open
+    terminals, bulk ties and asymmetric loading. Findings are ranked and each
+    says why it matters -- none of them is a verdict, since a deliberate
+    asymmetry is a normal thing to find.
+
+    Pass min_length (in metres, e.g. 1.5e-07) to use the real process minimum
+    rather than inferring it from the design. Name the block (its lib/cell)
+    to record the result as its "checks" tier; high or medium findings leave
+    it open until fixed, or accepted by the designer with record_tier.
+    """
+    circuit, result = SESSION.read_circuit(lib, cell, view)
+    options = ReviewOptions(min_length=min_length) if min_length else ReviewOptions()
+    payload = summarise(run_review(circuit, options))
+    payload["cell"] = f"{lib}/{cell}/{view}"
+    payload["description"] = circuit.summary()["description"]
+    payload["exact"] = result.exact
+    if not result.exact:
+        payload["warning"] = (
+            "this review is based on an OCR read, so the numbers in it are not "
+            "guaranteed. Calibrate the pixel channel before acting on it."
+        )
+    recorded = _record_tier(
+        block, "checks", "review",
+        _findings_status(payload["counts"]) if result.exact else "incomplete",
+        f"{lib}/{cell}/{view}", payload["headline"])
+    if recorded:
+        payload["recorded"] = recorded
+    return _dump(payload)
+
+
+# ------------------------------------------------------ transactional edits
+@mcp.tool()
+@guarded
+def tx_begin(name: str, lib: str, cell: str, view: str = "schematic") -> str:
+    """Open an all-or-nothing edit on a cell, snapshotting it first.
+
+    Changes staged against this transaction land together or not at all: if
+    any one of them fails its readback, every change already applied is put
+    back. That is what stops a dropped link leaving one half of a differential
+    pair resized.
+    """
+    return _dump(SESSION.transaction(name, lib, cell, view).begin())
+
+
+@mcp.tool()
+@guarded
+def tx_stage(name: str, instance: str, param: str, value: str) -> str:
+    """Queue one parameter change on an open transaction. Writes nothing."""
+    return _dump(SESSION.transactions.get(name).stage(instance, param, value))
+
+
+@mcp.tool()
+@guarded
+def tx_diff(name: str) -> str:
+    """The before/after table for a transaction, for a human to read."""
+    return _dump(SESSION.transactions.get(name).diff())
+
+
+@mcp.tool()
+@guarded
+def tx_commit(name: str, confirm: bool = False) -> str:
+    """Apply every staged change, verifying each, or roll them all back.
+
+    Show the designer tx_diff first. If the result says clean=false, stop and
+    tell them: the cell is in a mixed state that needs a person.
+    """
+    return _dump(SESSION.transactions.get(name).commit(confirm=confirm))
+
+
+@mcp.tool()
+@guarded
+def tx_revert(name: str, confirm: bool = False) -> str:
+    """Undo a committed transaction, putting every value back."""
+    return _dump(SESSION.transactions.get(name).revert(confirm=confirm))
+
+
+@mcp.tool()
+@guarded
+def tx_list() -> str:
+    """Every transaction in this session and what state it is in."""
+    return _dump(SESSION.transactions.list())
+
+
+# ------------------------------------------------------------- simulation
+@mcp.tool()
+@guarded
+def psf_summary(path: str) -> str:
+    """Read a PSF ASCII result file and report its sweep and trace names.
+
+    Look at this before measuring anything: it tells you what the traces are
+    actually called, which varies with how the testbench was built.
+    """
+    read = SESSION.pixel.read_file(path)
+    data = parse_psf_ascii(read.text)
+    payload = data.summary()
+    payload["bytes"] = len(read.data)
+    payload["frames"] = read.frames
+    return _dump(payload)
+
+
+@mcp.tool()
+@guarded
+def measure_ac(path: str, trace: str, label: str | None = None,
+               spec: dict | None = None) -> str:
+    """Measure gain, bandwidth and stability margins from an AC result.
+
+    Give a label to keep the result so compare_measurements can use it later.
+    Give a spec as {"metric": {"min": x, "max": y}} to get a pass/fail against
+    it. Metrics are dc_gain_db, ugbw_hz, phase_margin_deg, gain_margin_db and
+    bandwidth_3db_hz.
+    """
+    read = SESSION.pixel.read_file(path)
+    data = parse_psf_ascii(read.text)
+    measured = measure_ac_trace(data, trace)
+    payload = {"path": path, "trace": trace, "points": data.points,
+               "measurements": measured.as_dict()}
+    if label:
+        SESSION.measurements[label] = measured.as_dict()
+        payload["stored_as"] = label
+    if spec:
+        payload["spec"] = check_spec(measured.as_dict(), spec)
+    return _dump(payload)
+
+
+@mcp.tool()
+@guarded
+def compare_measurements(before: str, after: str, spec: dict | None = None) -> str:
+    """Did the change help? Compare two stored measurement sets, metric by metric.
+
+    This is what makes a design loop closed: schCheck says a schematic is
+    wired up, and this says whether the circuit still does its job.
+    """
+    known = ", ".join(sorted(SESSION.measurements)) or "none"
+    for label in (before, after):
+        if label not in SESSION.measurements:
+            return f"[not_found] no measurements stored as {label!r}; have: {known}"
+    return _dump(compare_runs(SESSION.measurements[before],
+                              SESSION.measurements[after], spec))
+
+
+# ---------------------------------------------------------- the remote shell
+@mcp.tool()
+@guarded
+def shell_run(command: str, confirm: bool = False, timeout_s: float = 120.0,
+              workdir: str | None = None, max_bytes: int = 60000) -> str:
+    """Run a shell command on the EDA box and get its output back exactly.
+
+    stdout, stderr and the exit status all come back byte-exact through the
+    pixel channel -- this is not an OCR read. Use it for everything that is a
+    command rather than a SKILL call: SOS check-in and check-out, GDS
+    streaming, reading simulation logs, running existing scripts, inspecting
+    files.
+
+    Commands that plainly only read (ls, cat, grep, find, md5sum and friends,
+    with no redirection or chaining) run straight away. Anything else needs
+    confirm=true, and you should say what it will change first. A short list
+    of commands is refused outright.
+
+    For something slow or very chatty, use shell_capture instead.
+    """
+    return _dump(SESSION.run_command(command, confirm=confirm,
+                                   timeout_s=timeout_s, workdir=workdir,
+                                   max_bytes=max_bytes).as_dict())
+
+
+@mcp.tool()
+@guarded
+def shell_capture(command: str, remote_path: str, confirm: bool = False) -> str:
+    """Start a long command in the background, writing its output to a file.
+
+    The right shape for a stream-out, a regression run, or anything that
+    produces more than a screenful. Returns at once; the file ends with an
+    AGRC= line when the command has finished. Read it with read_remote_file.
+    """
+    return _dump(SESSION.shell.capture(command, remote_path,
+                                       confirm=confirm).as_dict())
+
+
+# ------------------------------------------------- hierarchy, layout, symbol
+@mcp.tool()
+@guarded
+def get_hierarchy(lib: str, cell: str, view: str = "schematic",
+                  max_depth: int = 6, max_nodes: int = 400) -> str:
+    """Walk a design hierarchy and return it as an indented tree.
+
+    Both depth and node count are capped, because a full custom hierarchy can
+    run to tens of thousands of instances and the only way out of this machine
+    is a screenshot. If a cap is hit the reply says so rather than quietly
+    truncating. Cells from basic and analogLib are left out.
+    """
+    return _result(SESSION.skill.get_hierarchy(lib, cell, view, max_depth,
+                                               max_nodes))
+
+
+@mcp.tool()
+@guarded
+def get_layout(lib: str, cell: str, view: str = "layout") -> str:
+    """Layout instances, the cell boundary, and a shape count per layer.
+
+    Every shape individually would be far too much to read back over this
+    channel. For real geometry, stream GDS out with shell_capture and work on
+    the file.
+    """
+    return _result(SESSION.skill.get_layout(lib, cell, view))
+
+
+@mcp.tool()
+@guarded
+def get_symbol(lib: str, cell: str, view: str = "symbol") -> str:
+    """A symbol's pins and their directions: what a parent sees of this cell."""
+    return _result(SESSION.skill.get_symbol(lib, cell, view))
+
+
+@mcp.tool()
+@guarded
+def get_cell_properties(lib: str, cell: str, view: str = "schematic") -> str:
+    """Every property on a cellview, where site and PDK metadata tends to live."""
+    return _result(SESSION.skill.get_properties(lib, cell, view))
+
+
+@mcp.tool()
+@guarded
+def virtuoso_version() -> str:
+    """Which Virtuoso this is, and which agent.il is loaded.
+
+    Worth recording early: several SKILL calls have changed signature between
+    releases, and knowing the version turns a mystery into a known issue.
+    """
+    return _result(SESSION.skill.version_info())
+
+
+# -------------------------------------------------------- machine profiles
+@mcp.tool()
+@guarded
+def profile_save(name: str) -> str:
+    """Save the current machine's calibration under a name.
+
+    Calibration is specific to one desktop and one window layout, so somebody
+    with two design servers needs two of everything. Save one per machine and
+    switch with profile_use.
+    """
+    out = SESSION.cfg.save_profile(name)
+    SESSION.cfg.save()
+    return _dump(out)
+
+
+@mcp.tool()
+@guarded
+def profile_use(name: str) -> str:
+    """Switch to a saved machine profile. Reconnect afterwards."""
+    out = SESSION.cfg.use_profile(name)
+    SESSION.cfg.save()
+    SESSION.terminal.state.prepared = False
+    SESSION.bootstrapped = False
+    return _dump(out)
+
+
+@mcp.tool()
+@guarded
+def profile_list() -> str:
+    """Every saved machine profile, and which one is active."""
+    return _dump(SESSION.cfg.list_profiles())
+
+
+@mcp.tool()
+@guarded
+def profile_delete(name: str, confirm: bool = False) -> str:
+    """Forget a saved machine profile."""
+    SESSION.guard.vet_confirm(confirm, f"deleting profile {name!r}")
+    out = SESSION.cfg.delete_profile(name)
+    SESSION.cfg.save()
+    return _dump(out)
+
+
+# ------------------------------------- design-down / verify-up: the flow
+@mcp.tool()
+@guarded
+def topology_options(spec: dict, vdd: float, clocked: bool = False,
+                     assumptions: dict | None = None, count: int = 3) -> str:
+    """Two or three ranked topologies for a block spec, each with its reasons (H3).
+
+    spec uses the check_spec form, {"dc_gain_db": {"min": 60}, ...}, and reads
+    dc_gain_db, output_swing_v, input_cm_v ({"min": lo, "max": hi} in volts),
+    ugbw_hz, input_noise_v_rthz, offset_v and power_w. vdd is the supply in
+    volts; clocked says whether the block is sampled (it decides auto-zero
+    versus chopper for a tight offset). assumptions overrides the generic
+    first-order values: {"intrinsic_gain": gm/gds, "vov": V, "vth": V}.
+
+    Every structure that cannot meet a hard limit is listed under rejected,
+    with the reason. The topology is the designer's decision: show them the
+    candidates, then record what they pick with choose_topology. Needs no
+    connection; nothing is read or written.
+    """
+    return _dump(rank_topologies(dict(spec), float(vdd), clocked=clocked,
+                                 assumptions=assumptions, count=count))
+
+
+@mcp.tool()
+@guarded
+def choose_topology(block: str, topology: str, reason: str,
+                    alternatives: list[str] | None = None) -> str:
+    """Record the designer's topology choice for a block, with their reason.
+
+    topology may be one of the candidates from topology_options or one the
+    designer adds. The choice and its reason go into the session record, so
+    audit_report shows each decision with why it was made (H1). Record only
+    what the designer decided; do not choose for them.
+    """
+    if not reason.strip():
+        return "[bad_input] give the designer's reason; a choice without one cannot be audited"
+    entry = {"block": block, "topology": topology, "reason": reason.strip(),
+             "alternatives": list(alternatives or [])}
+    SESSION.topology_choices[block] = entry
+    SESSION.journal.record("design_decision", step="topology",
+                           what=f"{block}: {topology}", reason=entry["reason"],
+                           evidence=("chosen over " + ", ".join(entry["alternatives"])
+                                     if entry["alternatives"] else ""))
+    return _dump({"recorded": entry,
+                  "next": "size it with propose_sizing, then verify upward"})
+
+
+@mcp.tool()
+@guarded
+def propose_sizing(lib: str, cell: str, goal: str, view: str = "schematic",
+                   factor: float = 2.0) -> str:
+    """Concrete device changes for a stated goal, with the trade-off named.
+
+    goal is one of: gain, bandwidth, noise, matching, headroom, power, fix.
+    "fix" turns the review's findings into changes. Every proposal's changes
+    go straight into a transaction, so this is a plan you can execute, not
+    advice.
+
+    These are first-order scalings and they are sublinear at short channel
+    lengths. Show the designer the trade-off, apply in a transaction, and
+    simulate.
+    """
+    circuit, _ = SESSION.read_circuit(lib, cell, view)
+    findings = run_review(circuit) if goal == "fix" else None
+    proposals = make_proposals(circuit, goal, factor=factor, findings=findings)
+    return _dump(summarise_proposals(proposals, goal))
+
+
+@mcp.tool()
+@guarded
+def plan_sweep(lib: str, cell: str, instances: list[str], parameter: str,
+               multipliers: list[float], view: str = "schematic") -> str:
+    """Build a set of candidate sizings by scaling one parameter.
+
+    Changing one thing, simulating, and changing it again is a slow bisection
+    done by hand. Generate the candidates, run them, and compare the set --
+    which is also the only honest way to show a trade-off.
+    """
+    circuit, _ = SESSION.read_circuit(lib, cell, view)
+    plan = build_sweep(circuit, instances, parameter, multipliers)
+    return _dump({
+        "parameter": parameter, "instances": instances,
+        "candidates": [c.as_dict() for c in plan],
+        "next": "apply each in its own transaction, simulate, then pareto_rank "
+                "the measured results",
+    })
+
+
+@mcp.tool()
+@guarded
+def pareto_rank(candidates: list[dict], objectives: dict) -> str:
+    """Which candidates are real choices, given what you are optimising.
+
+    candidates: [{"label": "lx2", "metrics": {"dc_gain_db": 54, ...}}, ...]
+    objectives: {"dc_gain_db": "max", "ugbw_hz": "max", "area_um2": "min"}
+
+    Returns the non-dominated set. Show the designer the front; do not pick
+    from it yourself.
+    """
+    parsed = [
+        SizingCandidate(label=str(c.get("label", f"candidate {i}")),
+                        changes=[], metrics=dict(c.get("metrics") or {}))
+        for i, c in enumerate(candidates)
+    ]
+    return _dump(rank_pareto(parsed, dict(objectives)))
+
+
+@mcp.tool()
+@guarded
+def check_operating_point(path: str, lib: str | None = None,
+                          cell: str | None = None, view: str = "schematic",
+                          plan: dict | None = None,
+                          block: str | None = None) -> str:
+    """Are the devices where the sizing said they would be?
+
+    Reads the table written by examples/ocean/oppoint.ocn and checks every
+    device's region, its gm/ID against the role it plays, and whether it has
+    any headroom left. Give lib/cell so roles can be worked out from the
+    topology, and a plan like {"M1": {"gm_id": 16}} to check against what the
+    sizing actually intended.
+
+    Run this before reading any AC result. A pair in triode makes every
+    number above it fiction. Name the block to record the result as its
+    "operating_point" tier.
+    """
+    read = SESSION.pixel.read_file(path)
+    points = parse_op_table(read.text)
+    circuit = None
+    if lib and cell:
+        circuit, _ = SESSION.read_circuit(lib, cell, view)
+    findings = opcheck_devices(points, circuit, plan)
+    if circuit is not None:
+        findings = findings + check_h4_rules(circuit, points)
+    payload = opcheck_summary(points, findings)
+    payload["source"] = path
+    recorded = _record_tier(
+        block, "operating_point", "operating_point",
+        _findings_status(payload["counts"]) if points else "incomplete",
+        path, payload["headline"])
+    if recorded:
+        payload["recorded"] = recorded
+    return _dump(payload)
+
+
+@mcp.tool()
+@guarded
+def check_sim_log(path: str) -> str:
+    """Alive, converged, settled? Ask before reading any result.
+
+    A number taken from a run that did not converge is worse than no number:
+    it is plausible, and it will be defended in a review.
+    """
+    read = SESSION.pixel.read_file(path)
+    return _dump(check_run_log(read.text).as_dict())
+
+
+# ------------------------------------------------------- testbenches (H2)
+@mcp.tool()
+@guarded
+def plan_testbench(dut_lib: str, dut_cell: str, roles: dict, tier: str = "ideal",
+                   bench_cell: str | None = None, bench_lib: str = "agent_scratch",
+                   real: list[dict] | None = None,
+                   pins: list[str] | None = None) -> str:
+    """Plan a testbench for a block (H2). Writes nothing; show the plan first.
+
+    Tier "ideal" drives the block from ideal analogLib sources, so a failure is
+    the block's own. Tier "real" adds the chip's real cells (load, bias,
+    clock) listed in real: [{"name": "XLOAD", "lib": ..., "cell": ...,
+    "connect": {terminal: net}}]. Verify against ideal sources first.
+
+    roles maps EVERY pin on the DUT's symbol to one role, with values from the
+    spec -- nothing is assumed:
+      {"supply": 0.9}  {"ground": true}  {"bias_voltage": 0.45}
+      {"bias_current": 20e-6, "into_dut": true}
+      {"input": {"dc": 0.45, "ac": 0.5}}   (ac -0.5 for the other half)
+      {"input": {"dc": 0.45, "sine": {"amplitude": 0.1, "frequency": 1e6}}}
+      {"clock": {"low": 0, "high": 0.9, "period": 1e-9, "rise": 20e-12}}
+      {"output": true, "load_cap": 1e-12}
+    Any role may add "net": "name". The pins are read from the symbol unless
+    given. Next: show the designer the plan, then build_testbench.
+    """
+    if pins is None:
+        result = SESSION.ciw.read_all_pages(SESSION.skill.get_symbol(dut_lib, dut_cell))
+        if not result.ok:
+            return f"[not_found] could not read the symbol of {dut_lib}/{dut_cell}:\n{result.text}"
+        pins = symbol_pins(result.lines)
+    try:
+        bench = plan_bench(dut_lib=dut_lib, dut_cell=dut_cell, pins=list(pins),
+                           roles=dict(roles), tier=tier, bench_lib=bench_lib,
+                           bench_cell=bench_cell, real=real)
+    except BenchError as exc:
+        return f"[bad_input] {exc}"
+    SESSION.benches[bench.cell] = bench
+    payload = bench.review()
+    if tier == "real" and not any(
+            b.tier == "ideal" and b.dut.cell == dut_cell for b in SESSION.benches.values()):
+        payload["notes"].append("no ideal-tier bench for this block in this session; "
+                                "verify it against ideal sources first")
+    payload["next"] = (f"show this to the designer, then build_testbench("
+                       f"{bench.cell!r}, confirm=true)")
+    return _dump(payload)
+
+
+@mcp.tool()
+@guarded
+def build_testbench(bench_cell: str, confirm: bool = False) -> str:
+    """Build a planned testbench in the scratch library, then verify it.
+
+    Types the plan onto the box as a data file, has agent.il build the
+    schematic from it (instances, parameters, and each terminal connected by a
+    wire stub and a net label), then reads the bench back and compares every
+    connection with the plan. An existing cellview is never overwritten.
+    """
+    bench = SESSION.benches.get(bench_cell)
+    if bench is None:
+        known = ", ".join(sorted(SESSION.benches)) or "none"
+        return f"[not_found] no planned bench {bench_cell!r}; planned: {known}"
+    SESSION.guard.vet_write_lib(bench.lib)
+    SESSION.guard.vet_confirm(confirm, f"building testbench {bench.lib}/{bench.cell}")
+    path = f"{SESSION.cfg.remote.home}/bench/{bench.cell}.txt"
+    upload = SESSION.terminal.upload(bench.file_text().encode("ascii"), path)
+    built = SESSION.ciw.read_all_pages(SESSION.skill.make_bench(path, bench.lib,
+                                                                confirm=True))
+    payload = {"bench": f"{bench.lib}/{bench.cell}", "tier": bench.tier,
+               "upload_verified": bool(upload.get("verified", True)),
+               "build": built.lines, "status": built.status}
+    if built.status == "DRYRUN":
+        payload["note"] = "dry run: nothing was built"
+        return _dump(payload)
+    if built.status not in ("OK", "ERR"):
+        payload["note"] = "the build did not run; nothing to verify"
+        return _dump(payload)
+    circuit, _ = SESSION.read_circuit(bench.lib, bench.cell)
+    check = verify_bench(bench, circuit)
+    payload["verification"] = check
+    SESSION.journal.record(
+        "design_decision", step="testbench",
+        what=f"built {bench.lib}/{bench.cell} ({bench.tier} tier) for "
+             f"{bench.dut.lib}/{bench.dut.cell}",
+        reason="planned with plan_testbench and reviewed",
+        evidence=f"{check['connections_checked']} connections read back",
+        outcome="verified" if check["verified"] else "mismatch")
+    payload["next"] = ("open it in Virtuoso for the designer to review, then "
+                       "testbench_script" if check["verified"] else
+                       "stop and show the designer the problems")
+    return _dump(payload)
+
+
+def _bench_measures(bench, measures: list[dict], analyses: dict):
+    """A bench's measure requests, the currents to save, and the supply map.
+
+    power_w expands to one supply-current measure per supply; each is saved
+    explicitly, since terminal currents are not saved by default, and the
+    table header says which design variable is behind each, so power is
+    worked out with that run's own supply voltage.
+    """
+    requests, saves = [], []
+    wants_power = False
+    for req in measures:
+        if req.get("metric") == "power_w":
+            wants_power = True
+            for source in bench.supplies:
+                requests.append({"metric": "supply_current_a", "source": source,
+                                 "name": f"i_{source}"})
+        else:
+            requests.append(req)
+    for req in requests:
+        if req.get("metric") == "supply_current_a":
+            saves.append(f"/{req.get('source')}/PLUS")
+    built = build_measures(requests, analyses, ac_drive=bench.ac_drive or 1.0)
+    supplies = ({f"i_{k}": bench.supply_vars[k] for k in bench.supplies}
+                if wants_power else None)
+    return built, saves, supplies
+
+
+def _reference_pdk(paths, why: str, tool: str) -> None:
+    """Record PDK paths handed to a simulator without being opened.
+
+    The designer's model files and rule decks go *into* Spectre and Calibre,
+    which read them where they belong. Nothing comes back here but results.
+    Recording the hand-off is what lets an audit show which PDK files the tool
+    passed along and that it never opened one itself.
+    """
+    for entry in paths or []:
+        path = entry[0] if isinstance(entry, (list, tuple)) and entry else entry
+        if isinstance(path, str) and path:
+            SESSION.guard.pdk.reference(path, why=why, tool=tool)
+
+
+def _put_script(script: str, path: str, table: str, built, **extra) -> str:
+    upload = SESSION.terminal.upload(script.encode("ascii"), path)
+    return _dump({"script": path, "results_table": table,
+                  "measures": [m.as_dict() for m in built], **extra,
+                  "upload_verified": bool(upload.get("verified", True))})
+
+
+@mcp.tool()
+@guarded
+def testbench_script(bench_cell: str, analyses: dict, measures: list[dict],
+                     label: str = "nominal", temp: float | None = None,
+                     model_files: list[list[str]] | None = None) -> str:
+    """Write the OCEAN for one run of a bench and put it on the box.
+
+    analyses: {"dc": {"saveOppoint": true}, "ac": {"start": 1, "stop": 1e10,
+    "dec": 20}, "tran": {"stop": 1e-6}} -- any OCEAN analysis and options.
+    measures: built-ins {"metric": m, "net": "out"} (add "ref": "outn" for a
+    differential output) where m is dc_gain_db, ugbw_hz, phase_margin_deg,
+    gain_margin_db, bandwidth_3db_hz, final_value_v (a settled read: give
+    "tolerance", default 1e-3) or supply_current_a ({"source": "VS_VDD"}); or
+    {"metric": "power_w"} for every supply; or the designer's own
+    {"name": n, "expr": "<OCEAN expression>"}. model_files: [[path, section]].
+    Transient: slew_rate_v_per_s, settling_time_s (needs "percent"),
+    overshoot_pct, each with "window": [t1, t2] (slew: "levels", default
+    [10, 90]); thd_pct with "window" holding whole periods and "fundamental".
+    Noise (needs a "noise" analysis with "p" and "n"): noise_out_vrms with
+    "band": [f1, f2]; noise_in_v_per_rthz with "net" and "freq" (needs "ac").
+
+    Gains are normalised by the bench's AC drive. The script writes a results
+    table; run it with run_ocean, then check_sim_log, then read_sim_table.
+    Use label "confirm" for the one confirming run after a choice is made.
+    """
+    _reference_pdk(model_files, "the simulator reads these models for the bench run", "testbench_script")
+    bench = SESSION.benches.get(bench_cell)
+    if bench is None:
+        return f"[not_found] no planned bench {bench_cell!r}"
+    base = f"{SESSION.cfg.remote.home}/sim/{bench.cell}"
+    table = f"{base}/{label}.txt"
+    try:
+        built, saves, supplies = _bench_measures(bench, measures, analyses)
+        script = render_script(
+            lib=bench.lib, cell=bench.cell, analyses=analyses, measures=built,
+            runs=[Run(label, temp=temp,
+                      model_files=[tuple(m) for m in (model_files or [])],
+                      desvars=bench.supply_variables,
+                      fixed=bench.fixed_variables)],
+            results_dir=f"{base}/{label}", table_path=table, saves=saves,
+            title=f"{bench.tier}-tier bench {bench.lib}/{bench.cell}, run {label}",
+            supplies=supplies)
+    except OceanError as exc:
+        return f"[bad_input] {exc}"
+    path = f"{base}/{label}.ocn"
+    return _put_script(script, path, table, built,
+                       next=f"run_ocean({path!r}, confirm=true), poll check_sim_log, "
+                            f"then read_sim_table({table!r})")
+
+
+@mcp.tool()
+@guarded
+def rejection_script(bench_cell: str, ac: dict, net: str, ref: str | None = None,
+                     freq: float | None = None, label: str = "rejection",
+                     temp: float | None = None,
+                     model_files: list[list[str]] | None = None) -> str:
+    """Write the OCEAN that measures CMRR and PSRR of a bench, as one script.
+
+    The bench's AC magnitudes are design variables, so the same bench runs
+    differentially (as planned), in common mode (every AC input 1 V, 0 deg)
+    and from each supply in turn (inputs off, that supply 1 V). ac: the AC
+    analysis options, {"start": 1, "stop": 1e9, "dec": 20}. The gain of each
+    run is read at freq (default: the start of the sweep, i.e. at DC). net and
+    ref: the output, ref for a differential one. Then summarise_rejection.
+    A single-ended bench (one AC input) gets PSRR but no CMRR.
+    """
+    _reference_pdk(model_files, "the simulator reads these models for the rejection runs", "rejection_script")
+    bench = SESSION.benches.get(bench_cell)
+    if bench is None:
+        return f"[not_found] no planned bench {bench_cell!r}"
+    base = f"{SESSION.cfg.remote.home}/sim/{bench.cell}"
+    table = f"{base}/{label}.txt"
+    try:
+        start = float((ac or {}).get("start", 0) or 0)
+        at = float(freq) if freq is not None else start
+        runs = rejection.rejection_runs(
+            bench, label, temp=temp,
+            model_files=[tuple(m) for m in (model_files or [])])
+        measure = rejection.gain_measure(net, ref, at)
+        script = render_script(
+            lib=bench.lib, cell=bench.cell, analyses={"ac": dict(ac or {})},
+            measures=[measure], runs=runs, results_dir=f"{base}/{label}",
+            table_path=table,
+            title=f"{bench.tier}-tier bench {bench.lib}/{bench.cell}, "
+                  f"CMRR and PSRR at {fmt(at)} Hz")
+    except OceanError as exc:
+        return f"[bad_input] {exc}"
+    path = f"{base}/{label}.ocn"
+    return _put_script(script, path, table, [measure],
+                       runs={r.label: r.tags["mode"] for r in runs},
+                       at_hz=at,
+                       next=f"run_ocean({path!r}, confirm=true), poll check_sim_log, "
+                            f"then summarise_rejection({table!r}, spec)")
+
+
+@mcp.tool()
+@guarded
+def summarise_rejection(path: str, spec: dict | None = None,
+                        block: str | None = None) -> str:
+    """CMRR and PSRR from a rejection table, with the gain behind each.
+
+    spec: {"cmrr_db": {"min": 60}, "psrr_db": {"min": 50}}; PSRR is judged on
+    the worst supply. Name the block to record it in the ledger as the
+    "rejection" check of its block_alone tier (block_in_context on a
+    real-tier bench).
+    """
+    table = parse_table(SESSION.pixel.read_file(path).text)
+    try:
+        payload = rejection.summarise(table, spec)
+    except OceanError as exc:
+        return f"[bad_input] {exc}"
+    payload.update(path=path, bench=table.bench)
+    if spec and block:
+        bench_tier = _bench_tier(table.bench)
+        recorded = _record_tier(
+            block, "block_in_context" if bench_tier == "real" else "block_alone",
+            "rejection", "pass" if payload.get("pass") else
+            ("fail" if payload.get("failed") else "incomplete"),
+            path, f"bench_tier={bench_tier}; {payload['headline']}")
+        payload["recorded"] = recorded
+    return _dump(payload)
+
+
+# -- physical verification ------------------------------------------------------
+def _virtuoso_workdir() -> str | None:
+    """Where Virtuoso was started, which is where its cds.lib usually is."""
+    try:
+        text = SESSION.ciw.run("getWorkingDir()").text.strip().strip('"')
+    except VVError:
+        return None
+    return text if text.startswith("/") and physver.PATH_RE.match(text) else None
+
+
+def _pv_run(kind: str, lib: str, cell: str, rules: str, workdir: str | None,
+            label: str | None, confirm: bool, **options) -> str:
+    SESSION.guard.vet_confirm(
+        confirm, f"running {kind.upper()}: strmout"
+        + (", si" if kind == "lvs" and not options.get("cdl") else "")
+        + " and calibre on the EDA machine, writing only in the run directory")
+    label = label or f"{lib}_{cell}_{kind}"
+    if not re.match(r"^[A-Za-z0-9_.+-]+$", label):
+        return "[bad_input] label must be one plain word"
+    workdir = workdir or _virtuoso_workdir()
+    if not workdir:
+        return ("[bad_input] give workdir: the directory Virtuoso was started in, "
+                "with the cds.lib it uses (getWorkingDir() did not say)")
+    run_dir = f"{SESSION.cfg.remote.home}/pv/{label}"
+    try:
+        run = physver.plan_run(kind, lib=lib, cell=cell, rules=rules,
+                               workdir=workdir, run_dir=run_dir, **options)
+    except physver.PvError as exc:
+        return f"[bad_input] {exc}"
+    up = SESSION.terminal.upload(run.script.encode("ascii"), run.script_path)
+    SESSION.shell.capture(f"sh {remote_paths.sh_path(run.script_path)}", run.log,
+                          confirm=True)
+    SESSION.journal.record("pv_run", check=kind, lib=lib, cell=cell,
+                           run_dir=run_dir, workdir=workdir)
+    return _dump({"kind": kind, "run_dir": run_dir, "script": run.script_path,
+                  "log": run.log, "workdir": workdir,
+                  "upload_verified": bool(up.get("verified", True)),
+                  "next": f"read_{kind}({run_dir!r}) once it has finished; it "
+                          "says so if it has not"})
+
+
+@mcp.tool()
+@guarded
+def drc_run(lib: str, cell: str, rules: str, workdir: str | None = None,
+            view: str = "layout", layer_map: str | None = None,
+            defines: list[str] | None = None,
+            variables: dict[str, str] | None = None, turbo: int = 4,
+            label: str | None = None, confirm: bool = False) -> str:
+    """Run Calibre DRC on a layout, in the background, with the designer's deck.
+
+    rules: the Calibre DRC deck on the EDA machine (the designer's; never
+    guess it). workdir: where Virtuoso runs, with its cds.lib (asked of
+    Virtuoso if omitted). layer_map: for strmout, if the site needs one.
+    defines: the deck's #DEFINE switches; variables: its VARIABLE settings.
+    Streams the layout out, writes the control file and runs calibre -drc
+    -hier, all in ~/.bifrost/pv/<label>; reads the library and writes nothing in
+    it. confirm=true: it runs programs. Then read_drc(run_dir).
+    """
+    _reference_pdk([rules], "Calibre reads this DRC deck", "drc_run")
+    return _pv_run("drc", lib, cell, rules, workdir, label, confirm, view=view,
+                   layer_map=layer_map, defines=defines, variables=variables,
+                   turbo=turbo)
+
+
+@mcp.tool()
+@guarded
+def lvs_run(lib: str, cell: str, rules: str, workdir: str | None = None,
+            view: str = "layout", source_view: str = "schematic",
+            cdl: str | None = None, cdl_include: str | None = None,
+            layer_map: str | None = None, defines: list[str] | None = None,
+            variables: dict[str, str] | None = None, turbo: int = 4,
+            label: str | None = None, confirm: bool = False) -> str:
+    """Run Calibre LVS of a layout against its schematic, in the background.
+
+    As drc_run, with the LVS deck. The source netlist is exported from
+    source_view with si (auCdl, as Virtuoso's CDL export does); cdl_include
+    is the PDK's CDL include file if the site uses one. Or give cdl, a CDL
+    netlist that already exists. confirm=true: it runs programs. Then
+    read_lvs(run_dir).
+    """
+    _reference_pdk([rules], "Calibre reads this LVS deck", "lvs_run")
+    return _pv_run("lvs", lib, cell, rules, workdir, label, confirm, view=view,
+                   source_view=source_view, cdl=cdl, cdl_include=cdl_include,
+                   layer_map=layer_map, defines=defines, variables=variables,
+                   turbo=turbo)
+
+
+def _pv_read(kind: str, run_dir: str, sections: int) -> tuple[list[str], physver.RunState]:
+    text = SESSION.shell.run(physver.read_command(kind, run_dir), timeout_s=120).stdout
+    parts = physver.split_sections(text, sections)
+    return parts, physver.parse_run_log(parts[0])
+
+
+@mcp.tool()
+@guarded
+def read_drc(run_dir: str, block: str | None = None) -> str:
+    """The DRC result: every rule with violations, most first, and the total.
+
+    Says so if the run has not finished, or if calibre stopped (a deck that
+    did not compile is not a clean layout). Name the block to record it as
+    the "drc" check of its layout tier.
+    """
+    if not physver.PATH_RE.match(run_dir or ""):
+        return "[bad_input] run_dir: the path drc_run returned"
+    (log, summary, errors), state = _pv_read("drc", run_dir, 3)
+    out: dict = {"run_dir": run_dir, "finished": state.finished,
+                 "stages": state.stages, "problems": list(state.problems)}
+    if not state.finished:
+        out["note"] = "not finished (or never started): read again later"
+        return _dump(out)
+    if errors.strip():
+        out["calibre_log_errors"] = errors.splitlines()[:20]
+    out.update(physver.parse_drc(summary))
+    if state.ran and out["total"] is None:
+        out["problems"].append("calibre finished but wrote no DRC summary total")
+    if not state.ran or out["total"] is None:
+        status, headline = "incomplete", "DRC did not run to the end; no verdict"
+    elif out["total"] == 0:
+        status, headline = "pass", "DRC clean: no results"
+    else:
+        status = "fail"
+        top = ", ".join(f"{v['rule']} ({v['count']})" for v in out["violations"][:5])
+        headline = (f"{out['total']} DRC results in {out['rules_violated']} "
+                    f"rule(s); most: {top}")
+    out["status"], out["headline"] = status, headline
+    out["recorded"] = _record_tier(block, "layout", "drc", status, run_dir, headline)
+    return _dump(out)
+
+
+@mcp.tool()
+@guarded
+def read_lvs(run_dir: str, block: str | None = None) -> str:
+    """The LVS result: CORRECT or INCORRECT, object counts, the discrepancies.
+
+    Also the extraction report's errors and warnings (shorts and opens show
+    there). Name the block to record it as the "lvs" check of its layout
+    tier.
+    """
+    if not physver.PATH_RE.match(run_dir or ""):
+        return "[bad_input] run_dir: the path lvs_run returned"
+    (log, report, ext, errors), state = _pv_read("lvs", run_dir, 4)
+    out: dict = {"run_dir": run_dir, "finished": state.finished,
+                 "stages": state.stages, "problems": list(state.problems)}
+    if not state.finished:
+        out["note"] = "not finished (or never started): read again later"
+        return _dump(out)
+    if errors.strip():
+        out["calibre_log_errors"] = errors.splitlines()[:20]
+    out.update(physver.parse_lvs(report, ext))
+    result = out["result"]
+    if state.ran and result == "CORRECT":
+        status, headline = "pass", "LVS CORRECT"
+    elif result == "INCORRECT":
+        status = "fail"
+        headline = "LVS INCORRECT" + (
+            f": counts differ for {', '.join(out['mismatched_counts'])}"
+            if out.get("mismatched_counts") else "")
+    else:
+        status, headline = "incomplete", f"LVS gave no verdict ({result})"
+    out["status"], out["headline"] = status, headline
+    out["recorded"] = _record_tier(block, "layout", "lvs", status, run_dir, headline)
+    return _dump(out)
+
+
+# -- Maestro (ADE Assembler) ---------------------------------------------------
+@mcp.tool()
+@guarded
+def maestro_read(lib: str, cell: str, view: str = "maestro") -> str:
+    """What a Maestro (ADE Assembler) view holds, read without changing it.
+
+    Its tests with their enabled analyses and outputs, the global variables
+    and the corners. The view is opened read-only in the live CIW and closed
+    again. Anything this release does not answer is listed, not guessed.
+    """
+    base = f"{SESSION.cfg.remote.home}/mae/{lib}_{cell}_{view}"
+    try:
+        script = maestro.render_read(lib=lib, cell=cell, view=view,
+                                     out_path=f"{base}.txt")
+    except maestro.MaestroError as exc:
+        return f"[bad_input] {exc}"
+    SESSION.terminal.upload(script.encode("ascii"), f"{base}_read.il")
+    SESSION.ciw.run(f'load(simplifyFilename("{base}_read.il"))', timeout_s=120.0)
+    text = SESSION.pixel.read_file(f"{base}.txt").text
+    return _dump({"view": f"{lib}/{cell}/{view}", **maestro.parse_read(text)})
+
+
+@mcp.tool()
+@guarded
+def maestro_run(lib: str, cell: str, view: str = "maestro",
+                workdir: str | None = None, label: str | None = None,
+                confirm: bool = False) -> str:
+    """Run a Maestro setup in a batch Virtuoso and export its Outputs view.
+
+    A run saves a history into the maestro view, so the library must be on
+    the write allowlist: copy the cell to the scratch library first. It runs
+    in the background (virtuoso -nograph), leaving the CIW and the designer's
+    windows alone. workdir: where Virtuoso runs, with its cds.lib (asked of
+    Virtuoso if omitted). confirm=true. Then maestro_results(run_dir).
+    """
+    SESSION.guard.vet_write_lib(lib)
+    SESSION.guard.vet_confirm(confirm, "running Maestro, which saves a history "
+                              "into the maestro view")
+    label = label or f"{lib}_{cell}_{view}"
+    if not re.match(r"^[A-Za-z0-9_.+-]+$", label):
+        return "[bad_input] label must be one plain word"
+    workdir = workdir or _virtuoso_workdir()
+    if not workdir or not maestro.PATH_RE.match(workdir):
+        return ("[bad_input] give workdir: the directory Virtuoso was started in, "
+                "with the cds.lib it uses")
+    try:
+        run = maestro.plan_run(lib=lib, cell=cell, view=view,
+                               run_dir=f"{SESSION.cfg.remote.home}/mae/{label}")
+    except maestro.MaestroError as exc:
+        return f"[bad_input] {exc}"
+    up = SESSION.terminal.upload(run.script.encode("ascii"), run.script_path)
+    SESSION.shell.capture(run.command(workdir), run.log, confirm=True)
+    SESSION.journal.record("maestro_run", lib=lib, cell=cell, view=view,
+                           run_dir=run.run_dir)
+    return _dump({"run_dir": run.run_dir, "script": run.script_path,
+                  "log": run.log, "workdir": workdir,
+                  "upload_verified": bool(up.get("verified", True)),
+                  "next": f"maestro_results({run.run_dir!r}) once it has "
+                          "finished; it says so if it has not"})
+
+
+@mcp.tool()
+@guarded
+def maestro_results(run_dir: str, spec: dict | None = None,
+                    block: str | None = None) -> str:
+    """The results of a maestro_run: every output at every corner.
+
+    Gives each output's values per corner, its lowest and highest corner,
+    Maestro's own spec and pass/fail, and with spec ({output: {"min": x}})
+    the corners outside the designer's limits. A corner with no value is
+    named, never a pass. Name the block to record it as the "maestro" check
+    of its block_in_context tier.
+    """
+    if not maestro.PATH_RE.match(run_dir or ""):
+        return "[bad_input] run_dir: the path maestro_run returned"
+    if spec:
+        try:
+            vet_spec(spec)
+        except ValueError as exc:
+            return f"[bad_input] {exc}"
+    d = remote_paths.sh_path(run_dir)
+    sep = physver.SEP
+    text = SESSION.shell.run(
+        f"tail -5 {d}/run.log 2>/dev/null; echo {sep}; cat {d}/status.txt "
+        f"2>/dev/null; echo {sep}; head -c 60000 {d}/results.csv 2>/dev/null",
+        timeout_s=120).stdout
+    log, status_text, csv_text = physver.split_sections(text, 3)
+    state = maestro.parse_status(status_text)
+    out: dict = {"run_dir": run_dir, "finished": "AGRC=" in log, **state}
+    if not out["finished"]:
+        out["note"] = "not finished (or never started): read again later"
+        return _dump(out)
+    outputs, problems = maestro.parse_csv(csv_text)
+    out["problems"] = problems
+    out.update(maestro.summarise(outputs, spec))
+    if state.get("failed_stages") or not state["ended"] or problems:
+        status = "incomplete"
+        out["pass"] = False
+    else:
+        status = "pass" if out["pass"] else ("fail" if out["failing"] else "incomplete")
+    out["status"] = status
+    out["recorded"] = _record_tier(
+        block, "block_in_context", "maestro", status, run_dir,
+        f"{len(outputs)} outputs; failing: {', '.join(out['failing']) or 'none'}")
+    return _dump(out)
+
+
+# -- the optimiser ----------------------------------------------------------------
+def _optimise_round(entry: dict) -> str:
+    opt, bench = entry["opt"], entry["bench"]
+    cands = opt.next_round()
+    if not cands:
+        return _dump({**opt.result(), "next": _OPT_DONE})
+    base = f"{SESSION.cfg.remote.home}/sim/{bench.cell}"
+    label = f"opt_{opt.name}_{opt.round}"
+    table = f"{base}/{label}.txt"
+    runs = [Run(c.label, temp=entry["temp"], model_files=entry["model_files"],
+                desvars={**bench.supply_variables, **c.values},
+                fixed=bench.fixed_variables) for c in cands]
+    script = render_script(
+        lib=bench.lib, cell=bench.cell, analyses=entry["analyses"],
+        measures=entry["built"], runs=runs, results_dir=f"{base}/{label}",
+        table_path=table, saves=entry["saves"], supplies=entry["supplies"],
+        title=f"optimisation {opt.name}, round {opt.round}")
+    entry["table"] = table
+    path = f"{base}/{label}.ocn"
+    return _put_script(script, path, table, entry["built"],
+                       round=opt.round, step=opt.step,
+                       candidates={c.label: c.values for c in cands},
+                       next=f"run_ocean({path!r}, confirm=true), poll check_sim_log, "
+                            f"then optimise_step({opt.name!r})")
+
+
+_OPT_DONE = ("this is a proposal, not a change: show the designer the start and "
+             "the best point. If they accept it, apply the values, run "
+             "testbench_script(label='confirm'), check_operating_point, then the "
+             "corners and Monte Carlo again")
+
+
+@mcp.tool()
+@guarded
+def optimise_start(name: str, bench_cell: str, analyses: dict,
+                   measures: list[dict], variables: dict, spec: dict, block: str,
+                   objective: dict | None = None, max_rounds: int = 20,
+                   temp: float | None = None,
+                   model_files: list[list[str]] | None = None) -> str:
+    """Fine-tune a block that already works by moving design variables.
+
+    Refused unless the ledger has the block cleared through block_alone: an
+    optimiser on an unverified circuit finds modelling artefacts. variables:
+    {"w_in": {"min": 1e-6, "max": 8e-6, "start": 2e-6, "scale": "log"}}, the
+    designer's bounds, at most 6; the DUT uses them as parameter values. spec:
+    {metric: {"min"/"max"}}, every metric measured by measures. objective:
+    {"metric": "power_w", "goal": "min"}; without one, it centres the design
+    (the largest smallest margin). Each round is one OCEAN script: run it,
+    then optimise_step(name). Nothing is written to the design.
+    """
+    _reference_pdk(model_files, "the simulator reads these models each optimiser round", "optimise_start")
+    if not re.match(r"^[A-Za-z0-9_]+$", name or ""):
+        return "[bad_input] name must be one plain word"
+    bench = SESSION.benches.get(bench_cell)
+    if bench is None:
+        return f"[not_found] no planned bench {bench_cell!r}"
+    status = ledger.block_status(ledger.results_from_journal(SESSION.journal), block)
+    reached = status["verified_up_to"]
+    if reached not in ledger.TIERS or (ledger.TIERS.index(reached)
+                                       < ledger.TIERS.index("block_alone")):
+        return (f"[refused] {block} is verified up to {reached}; the optimiser "
+                "is for fine-tuning a block that works, so clear its operating "
+                "point and block-alone tiers first (verification_status)")
+    try:
+        vet_spec(spec)
+        variables_ = optimiser.make_variables(variables)
+        goal = optimiser.vet_objective(objective)
+        clash = [v.name for v in variables_
+                 if v.name in bench.supply_variables or v.name in bench.fixed_variables]
+        if clash:
+            return f"[bad_input] {', '.join(clash)} already belong to the bench"
+        built, saves, supplies = _bench_measures(bench, measures, analyses)
+    except (ValueError, OceanError) as exc:
+        return f"[bad_input] {exc}"
+    measured = {m.name for m in built} | ({"power_w"} if supplies else set())
+    unmeasured = [m for m in [*spec, *([goal["metric"]] if goal else [])]
+                  if m not in measured]
+    if unmeasured:
+        return f"[bad_input] not measured by measures: {', '.join(unmeasured)}"
+    opt = optimiser.Optimisation(name=name, bench=bench_cell, variables=variables_,
+                                 spec=dict(spec), objective=goal,
+                                 max_rounds=max(1, min(int(max_rounds), 40)))
+    SESSION.optimisations[name] = {
+        "opt": opt, "bench": bench, "analyses": dict(analyses), "built": built,
+        "saves": saves, "supplies": supplies, "temp": temp, "block": block,
+        "model_files": [tuple(m) for m in (model_files or [])]}
+    SESSION.journal.record("optimise_start", name=name, bench=bench_cell,
+                           block=block, variables=variables, spec=spec,
+                           objective=goal)
+    return _optimise_round(SESSION.optimisations[name])
+
+
+@mcp.tool()
+@guarded
+def optimise_step(name: str, path: str | None = None) -> str:
+    """Read a round's results, move to the best neighbour or halve the step.
+
+    Writes the next round's script, or, when it has converged or used its
+    rounds, returns the start and the best point as a proposal for the
+    designer. Nothing is written to the design.
+    """
+    entry = SESSION.optimisations.get(name)
+    if entry is None:
+        return f"[not_found] no optimisation {name!r}"
+    opt = entry["opt"]
+    if opt.done:
+        return _dump({**opt.result(), "next": _OPT_DONE})
+    table = parse_table(SESSION.pixel.read_file(path or entry["table"]).text,
+                        entry["built"])
+    try:
+        info = opt.take(table)
+    except optimiser.OptimiseError as exc:
+        return f"[bad_input] {exc}"
+    SESSION.journal.record("optimise_round", name=name, round=info["round"],
+                           moved=info["moved"], step=info["step"],
+                           best=opt.best.values if opt.best else None)
+    if opt.done:
+        return _dump({**opt.result(), "problems": table.problems,
+                      "next": _OPT_DONE})
+    out = json.loads(_optimise_round(entry))
+    out.update(moved=info["moved"], best_so_far=opt.best.as_dict() if opt.best else None,
+               problems=table.problems)
+    return _dump(out)
+
+
+@mcp.tool()
+@guarded
+def optimise_status(name: str) -> str:
+    """Where an optimisation stands: start, best so far, every round."""
+    entry = SESSION.optimisations.get(name)
+    if entry is None:
+        return f"[not_found] no optimisation {name!r}"
+    opt = entry["opt"]
+    return _dump({**opt.result(), "history": [
+        {"round": h["round"], "moved": h["moved"], "step": h["step"],
+         "candidates": len(h["candidates"])} for h in opt.history]})
+
+
+# -- gm/ID ------------------------------------------------------------------------
+@mcp.tool()
+@guarded
+def gmid_characterise(model: str, polarity: str, lengths: list[float], vdd: float,
+                      model_files: list[list[str]], width: float = 1e-6,
+                      vds: list[float] | float | None = None,
+                      vsb: list[float] | float = 0.0, step: float = 0.01,
+                      temp: float = 27.0,
+                      extra_params: dict[str, float] | None = None,
+                      op_path: str = "M0",
+                      op_names: dict[str, list[str]] | None = None,
+                      label: str | None = None) -> str:
+    """Write a one-device netlist and the OCEAN that characterises it for gm/ID.
+
+    model: the device's model or subcircuit name in the designer's PDK;
+    polarity "n" or "p". VGS is swept from 0 to vdd in steps of step at every
+    combination of lengths (m), vds (default vdd/2) and vsb (default 0), all
+    magnitudes. model_files: [[path, section]], the designer's; never guess.
+    extra_params: other instance parameters, e.g. {"nf": 1}. op_path: where
+    the operating point lives (M0; for a subcircuit model the device inside
+    it, e.g. M0.main). op_names: other names for id, gm, gds, cgg, vth, vdsat.
+    Run it with run_ocean, check_sim_log, then load_gmid_table. The table
+    stays on the EDA machine and in this session; it is never saved locally.
+    """
+    _reference_pdk(model_files, "the simulator characterises the device on these models", "gmid_characterise")
+    label = label or f"{model}_{polarity}"
+    if not re.match(r"^[A-Za-z0-9_.+-]+$", label or ""):
+        return "[bad_input] label must be one plain word"
+    base = f"{SESSION.cfg.remote.home}/gmid/{label}"
+    net_path = f"{base}/netlist/netlist"
+    table = f"{base}.txt"
+    try:
+        sweep = gmid.make_sweep(lengths=lengths, vdd=vdd, vds=vds, vsb=vsb,
+                                step=step)
+        text = gmid.netlist(model, polarity, extra=extra_params, op_path=op_path)
+        script = gmid.render_characterisation(
+            netlist_path=net_path, results_dir=f"{base}/results",
+            table_path=table, model=model, polarity=polarity, width=width,
+            sweep=sweep, model_files=[tuple(m) for m in (model_files or [])],
+            temp=temp, op_path=op_path, op_names=op_names)
+    except OceanError as exc:
+        return f"[bad_input] {exc}"
+    net_up = SESSION.terminal.upload(text.encode("ascii"), net_path)
+    path = f"{base}.ocn"
+    up = SESSION.terminal.upload(script.encode("ascii"), path)
+    return _dump({
+        "netlist": net_path, "script": path, "results_table": table,
+        "sweeps": len(sweep.runs()), "points_per_sweep": sweep.points,
+        "upload_verified": bool(net_up.get("verified", True)
+                                and up.get("verified", True)),
+        "next": (f"run_ocean({path!r}, confirm=true), poll check_sim_log, then "
+                 f"load_gmid_table({table!r})")})
+
+
+def _gmid_table(name: str):
+    table = SESSION.gmid.get(name)
+    if table is None:
+        known = ", ".join(SESSION.gmid) or "none yet"
+        raise KeyError(f"no gm/ID table {name!r} in this session ({known}); "
+                       "load_gmid_table first")
+    return table
+
+
+@mcp.tool()
+@guarded
+def load_gmid_table(path: str, name: str | None = None) -> str:
+    """Read a gm/ID table into this session, and say what it covers.
+
+    name defaults to the device's model name. Only the summary is returned:
+    each curve's length, VDS, VSB and the gm/ID range it reaches. Then
+    gmid_explore for the trade-offs and gmid_size for a device.
+    """
+    try:
+        table = gmid.parse(SESSION.pixel.read_file(path).text, source=path)
+    except OceanError as exc:
+        return f"[bad_input] {exc}"
+    name = name or table.device
+    SESSION.gmid[name] = table
+    SESSION.journal.record("gmid_table", name=name, path=path,
+                           device=table.device, curves=len(table.curves))
+    return _dump({"name": name, **gmid.summary(table)})
+
+
+@mcp.tool()
+@guarded
+def gmid_explore(table: str, gm_ids: list[float] | None = None,
+                 lengths: list[float] | None = None, vds: float | None = None,
+                 vsb: float | None = None) -> str:
+    """The trade-off for choosing a device's gm/ID and length.
+
+    Per characterised length and per gm/ID (default 5 to 22/V): current
+    density (uA/um), intrinsic gain gm/gds, fT, VDSAT and VGS. Choosing is
+    the designer's: noise and efficiency want high gm/ID, speed and matching
+    of mirrors want it low, gain wants long L.
+    """
+    try:
+        return _dump(gmid.explore(_gmid_table(table), gm_ids=gm_ids,
+                                  lengths=lengths, vds=vds, vsb=vsb))
+    except KeyError as exc:
+        return f"[not_found] {exc.args[0]}"
+    except OceanError as exc:
+        return f"[bad_input] {exc}"
+
+
+@mcp.tool()
+@guarded
+def gmid_size(table: str, l: float, gm_id: float, gm: float | None = None,
+              id: float | None = None, vds: float | None = None,
+              vsb: float | None = None, instance: str | None = None) -> str:
+    """Width and operating point for a device that needs gm (or id) at a gm/ID.
+
+    l must be a characterised length. Gives W, ID, gm, gds and ro, Cgg, fT,
+    gm/gds, VGS and VDSAT, read from the table at that gm/ID (interpolated
+    within the curve, never across lengths). With instance, also the plan
+    entry for check_operating_point, so the built circuit is checked against
+    this choice.
+    """
+    try:
+        out = gmid.size(_gmid_table(table), l=l, gm_id=gm_id, gm=gm, id=id,
+                        vds=vds, vsb=vsb)
+    except KeyError as exc:
+        return f"[not_found] {exc.args[0]}"
+    except OceanError as exc:
+        return f"[bad_input] {exc}"
+    if instance:
+        out["plan"] = {instance: out["plan"]}
+    return _dump(out)
+
+
+@mcp.tool()
+@guarded
+def pvt_script(bench_cell: str, analyses: dict, measures: list[dict],
+               processes: dict[str, list[list[str]]], temps: list[float],
+               supply_tolerance: float | None = None,
+               supply_values: dict[str, list[float]] | None = None,
+               max_runs: int = 100, label: str = "pvt") -> str:
+    """Write the OCEAN for every PVT corner of a bench, as one script.
+
+    processes: {"tt": [[model file, "tt"]], "ss": [[model file, "ss"]], ...},
+    the designer's own model files and sections, which stay on their box.
+    temps: e.g. [-40, 27, 125]. The supply moves with supply_tolerance (0.1
+    runs every supply at -10 %, nominal and +10 %) or through supply_values
+    ({"v_VDD": [0.81, 0.99]}); every supply is a design variable of the bench.
+    Every combination is one run, refused beyond max_runs. Measures as for
+    testbench_script, except settled transient reads are per corner too.
+
+    One results table, one ROW per corner, each saying which corner it was.
+    Run it with run_ocean, then summarise_corners for the worst case.
+    """
+    for _corner, _files in (processes or {}).items():
+        _reference_pdk(_files, f"the simulator reads these models at the {_corner} corner",
+                       "pvt_script")
+    bench = SESSION.benches.get(bench_cell)
+    if bench is None:
+        return f"[not_found] no planned bench {bench_cell!r}"
+    base = f"{SESSION.cfg.remote.home}/sim/{bench.cell}"
+    table = f"{base}/{label}.txt"
+    try:
+        runs = expand_pvt(processes=processes, temps=temps,
+                          variables=bench.supply_variables,
+                          supply_tolerance=supply_tolerance,
+                          supply_values=supply_values, max_runs=max_runs)
+        for run in runs:
+            run.fixed = bench.fixed_variables
+        built, saves, supplies = _bench_measures(bench, measures, analyses)
+        script = render_script(
+            lib=bench.lib, cell=bench.cell, analyses=analyses, measures=built,
+            runs=runs, results_dir=f"{base}/{label}", table_path=table,
+            saves=saves, supplies=supplies,
+            title=f"{bench.tier}-tier bench {bench.lib}/{bench.cell}, "
+                  f"{len(runs)} PVT corners")
+    except OceanError as exc:
+        return f"[bad_input] {exc}"
+    path = f"{base}/{label}.ocn"
+    return _put_script(script, path, table, built,
+                       corners=[r.label for r in runs],
+                       next=f"run_ocean({path!r}, confirm=true), poll check_sim_log "
+                            f"(this is {len(runs)} simulations), then "
+                            f"summarise_corners({table!r}, spec)")
+
+
+@mcp.tool()
+@guarded
+def monte_carlo_script(bench_cell: str, analyses: dict, measures: list[dict],
+                       iterations: int = 200, variation: str = "mismatch",
+                       model_files: list[list[str]] | None = None,
+                       temp: float | None = None, label: str = "mc") -> str:
+    """Write the OCEAN for a Monte Carlo run of a bench.
+
+    variation: "mismatch", "process" or "processAndMismatch". model_files:
+    the designer's statistical model files and sections ([[path, section]]),
+    which stay on their box. Measures as for testbench_script but scalar
+    only: a settled transient read is per run and is refused here.
+
+    Writes one ROW per iteration; an iteration that produced no value is
+    status=error, never interpolated. OCEAN's Monte Carlo options vary
+    between releases, so check the first run's log. Then
+    summarise_monte_carlo for the distribution and the yield.
+    """
+    _reference_pdk(model_files, "the simulator reads these models and the Monte Carlo section", "monte_carlo_script")
+    bench = SESSION.benches.get(bench_cell)
+    if bench is None:
+        return f"[not_found] no planned bench {bench_cell!r}"
+    base = f"{SESSION.cfg.remote.home}/sim/{bench.cell}"
+    table = f"{base}/{label}.txt"
+    try:
+        built, saves, supplies = _bench_measures(bench, measures, analyses)
+        script = render_monte_carlo(
+            lib=bench.lib, cell=bench.cell, analyses=analyses, measures=built,
+            iterations=iterations, variation=variation,
+            results_dir=f"{base}/{label}", table_path=table,
+            model_files=[tuple(m) for m in (model_files or [])], temp=temp,
+            desvars=bench.supply_variables, fixed=bench.fixed_variables,
+            saves=saves, supplies=supplies)
+    except OceanError as exc:
+        return f"[bad_input] {exc}"
+    path = f"{base}/{label}.ocn"
+    return _put_script(script, path, table, built,
+                       iterations=iterations, variation=variation,
+                       next=f"run_ocean({path!r}, confirm=true), poll check_sim_log, "
+                            f"then summarise_monte_carlo({table!r}, spec)")
+
+
+@mcp.tool()
+@guarded
+def read_sim_table(path: str, spec: dict | None = None,
+                   label: str | None = None, block: str | None = None) -> str:
+    """Read a results table written by a generated OCEAN script, exactly.
+
+    Each row is one run. A failed run says status=error and is never counted
+    as passing; a measurement that raised reads as missing; a settling read
+    whose waveform was still moving is withheld. With spec, every row is
+    checked against it. With label, the first good row is stored for
+    compare_measurements -- e.g. "confirm" against what a sweep predicted.
+    With spec and block, the result is recorded in the ledger: "block_alone"
+    for an ideal bench, "block_in_context" (check "nominal_real") for a real
+    one.
+    """
+    read = SESSION.pixel.read_file(path)
+    table = parse_table(read.text)
+    rows = []
+    for row in table.rows:
+        entry = row.as_dict()
+        if spec and row.ok:
+            entry["spec"] = check_spec(row.metrics, spec)
+        rows.append(entry)
+    good = [r for r in table.rows if r.ok]
+    payload = {"path": path, "bench": table.bench, "complete": table.complete,
+               "rows": rows, "problems": table.problems}
+    if spec:
+        failing = [r["run"] for r in rows if "spec" in r and not r["spec"]["pass"]]
+        payload["headline"] = (
+            "every completed run meets the spec" if good and not failing
+            and not table.problems else
+            f"{len(failing)} run(s) fail the spec" if failing else
+            "nothing to judge: no run completed cleanly")
+    if label and good:
+        SESSION.measurements[label] = {k: v for k, v in good[0].metrics.items()
+                                       if v is not None}
+        payload["stored_as"] = label
+    if spec and block:
+        bench_tier = _bench_tier(table.bench)
+        status = ("fail" if failing else
+                  "pass" if good and not table.problems else "incomplete")
+        recorded = _record_tier(
+            block, "block_in_context" if bench_tier == "real" else "block_alone",
+            "nominal_real" if bench_tier == "real" else (label or "nominal"),
+            status, path, f"bench_tier={bench_tier}; {payload['headline']}")
+        payload["recorded"] = recorded
+    return _dump(payload)
+
+
+def _bench_tier(bench: str) -> str:
+    """The tier of a bench named in a table header, if this session planned it."""
+    planned = SESSION.benches.get(bench.rsplit("/", 1)[-1])
+    return planned.tier if planned is not None else "unknown"
+
+
+@mcp.tool()
+@guarded
+def summarise_corners(path: str, spec: dict, block: str | None = None) -> str:
+    """The worst case of each spec metric across the PVT corners of a table.
+
+    spec: {"dc_gain_db": {"min": 50}, "power_w": {"max": 1e-4}}. For each
+    metric: the worst value, the corner it came from, its margin, and every
+    failing corner. A corner that did not complete makes the result not a
+    pass, whatever the others say. Name the block to record it as the "pvt"
+    check of its "block_in_context" tier (run on the real-tier bench).
+    """
+    table = parse_table(SESSION.pixel.read_file(path).text)
+    if table.kind == "mc":
+        return ("[bad_input] this is a Monte Carlo table; use "
+                "summarise_monte_carlo")
+    try:
+        payload = corner_summary(table, spec)
+    except ValueError as exc:
+        return f"[bad_input] {exc}"
+    payload["path"] = path
+    payload["bench"] = table.bench
+    status = ("pass" if payload["pass"] else
+              "fail" if any(m.get("status") == "fail"
+                            for m in payload["metrics"].values()) else "incomplete")
+    recorded = _record_tier(block, "block_in_context", "pvt", status, path,
+                            f"bench_tier={_bench_tier(table.bench)}; "
+                            f"{payload['headline']}")
+    if recorded:
+        payload["recorded"] = recorded
+    return _dump(payload)
+
+
+@mcp.tool()
+@guarded
+def summarise_monte_carlo(path: str, spec: dict | None = None,
+                          confidence: float = 0.95,
+                          min_yield: float | None = None,
+                          block: str | None = None) -> str:
+    """Distribution, sigma to each limit, and yield of a Monte Carlo table.
+
+    For each metric: mean, sample standard deviation, min, max and mean
+    +/- 3 sigma; with spec, the sigmas to the nearest limit and the yield,
+    per metric and jointly. The yield carries a one-sided Clopper-Pearson
+    lower bound at the given confidence: 200 of 200 passing supports about
+    98.5 % at 95 %, not 100 %. Quote the bound, not the raw fraction.
+
+    min_yield is the designer's target (e.g. 0.99): the lower bound is judged
+    against it. Name the block to record the result as the "monte_carlo"
+    check of its "block_in_context" tier; without min_yield it stays open
+    for the designer to judge.
+    """
+    table = parse_table(SESSION.pixel.read_file(path).text)
+    try:
+        payload = mc_summary(table, spec or {}, confidence)
+    except ValueError as exc:
+        return f"[bad_input] {exc}"
+    if table.kind != "mc":
+        payload["warnings"].insert(0, "this table was not written by a Monte "
+                                      "Carlo script; its rows are not samples")
+    payload.update(path=path, bench=table.bench, **table.meta)
+    joint = payload["joint"]
+    if joint is None:
+        status = "incomplete"
+    elif min_yield is None:
+        status = "open"
+    else:
+        status = "pass" if joint["yield_lower_bound"] >= min_yield else "fail"
+        payload["min_yield"] = min_yield
+        payload["meets_min_yield"] = status == "pass"
+    if status == "pass" and payload["failed_iterations"]:
+        status = "open"     # the failed iterations need explaining first
+    recorded = _record_tier(block, "block_in_context", "monte_carlo", status,
+                            path, f"bench_tier={_bench_tier(table.bench)}; "
+                                  f"{payload['headline']}")
+    if recorded:
+        payload["recorded"] = recorded
+    return _dump(payload)
+
+
+# -- corners across several machines ------------------------------------------
+#: Refusals and stops pass straight through a probe or a launch: a host that
+#: trips the PDK boundary or the stop flag is not a host that "did not answer".
+_FARM_PASS = (StoppedByUser, RateLimited, PolicyViolation)
+
+
+def _farm_inventory(names: list[str] | None = None):
+    hosts, problems = farm_mod.load_hosts(SESSION.cfg.farm.hosts)
+    if names:
+        unknown = sorted(set(names) - {h.name for h in hosts})
+        if unknown:
+            raise farm_mod.FarmError(f"no host named {unknown}; farm_hosts lists them")
+        hosts = [h for h in hosts if h.name in names]
+    return hosts, problems
+
+
+def _farm_probe(hosts) -> None:
+    """Ask each host what it has, over its own route, and keep the answer."""
+    if not hosts:
+        return
+    folder = f"{SESSION.cfg.remote.home}/sim/.farm"
+    token = farm_mod.nonce()
+    stem = f"{folder}/probe-{token[:10]}"
+    SESSION.run_command(f"mkdir -p {remote_paths.sh_path(folder)}", confirm=True)
+    SESSION.put_remote(f"{token}\n".encode(), f"{stem}.nonce")
+    for host in hosts:
+        ack, ack_path = farm_mod.nonce(), f"{stem}-{host.name}.ack"
+        how = host.where()
+        try:
+            result, how = farm_mod.run_on(
+                SESSION, host, farm_mod.probe_script(host, f"{stem}.nonce", ack_path, ack))
+            text, ran = result.stdout, True
+        except _FARM_PASS:
+            raise
+        except (VVError, OSError, subprocess.TimeoutExpired) as exc:
+            text, ran = f"{type(exc).__name__}: {exc}", False
+        ack_seen = False
+        if ran and f"{farm_mod.MARK} wrote ok" in text:
+            try:
+                back = SESSION.read_remote(ack_path, max_bytes=200)
+                ack_seen = back.data.decode("utf-8", "replace").strip() == ack
+            except _FARM_PASS:
+                raise
+            except (VVError, OSError):
+                ack_seen = False
+        SESSION.farm_states[host.name] = farm_mod.parse_probe(
+            host, text, ran=ran, nonce=token, ack_seen=ack_seen, how=how)
+
+
+def _farm_licences(feature: str) -> tuple[int | None, dict]:
+    """Free tokens of one feature, read from the licence server now."""
+    command = SESSION.cfg.farm.licence_command or "lmstat -a"
+    probe = SESSION.run_command(command, timeout_s=90.0)
+    info: dict = {"command": command, "feature": feature}
+    if probe.exit_code != 0 and not probe.stdout.strip():
+        info["error"] = ("lmstat did not run. Set farm.licence_command to the "
+                         "command the CAD team uses")
+        return None, info
+    found = licenses_mod.find(licenses_mod.parse_lmstat(probe.stdout), feature)
+    if found is None or found.error:
+        info["error"] = (found.error if found is not None else
+                         f"the licence server reported no feature matching {feature!r}")
+        return None, info
+    info.update(feature=found.name, free=found.free, issued=found.issued,
+                held_by=found.users[:6])
+    return found.free, info
+
+
+def _farm_plan(plan: str):
+    found = SESSION.farm_plans.get(plan)
+    if found is None:
+        raise farm_mod.FarmError(
+            f"no plan {plan!r} in this session; plans: {sorted(SESSION.farm_plans) or 'none'}")
+    return found
+
+
+@mcp.tool()
+@guarded
+def farm_hosts(probe: bool = False) -> str:
+    """The machines corner runs may be split across, and which can be used.
+
+    With probe=true each host is asked, over its own route, for the
+    simulator on its PATH, its cores and load, and whether it shares the
+    design server's simulation directory both ways: it must read a file
+    written here, and a file it writes must be read back here. A host that
+    fails any of these is listed with the reason and never planned onto.
+    Without probe, the last answer is shown.
+    """
+    hosts, problems = _farm_inventory()
+    if probe:
+        _farm_probe(hosts)
+    rows, slots = [], 0
+    for host in hosts:
+        state = SESSION.farm_states.get(host.name)
+        if state is None or state.host != host:
+            rows.append({**host.as_dict(), "where": host.where(), "probed": False})
+            continue
+        row = state.as_dict()
+        row["probed_s_ago"] = round(time.time() - state.probed_at)
+        rows.append(row)
+        slots += state.slots if state.usable else 0
+    farm = SESSION.cfg.farm
+    payload = {
+        "hosts": rows,
+        "usable": sum(1 for r in rows if r.get("usable")),
+        "slots": slots,
+        "leave_free": farm.leave_free,
+        "max_parallel": farm.max_parallel,
+        "licence_feature": farm.licence_feature or "not set",
+    }
+    if problems:
+        payload["config_problems"] = problems
+    if not hosts:
+        payload["note"] = ("no machines yet. farm_add_host adds one; the design "
+                           "server itself is route='primary'")
+    elif not probe:
+        payload["note"] = "farm_hosts(probe=true) asks each machine again"
+    return _dump(payload)
+
+
+@mcp.tool()
+@guarded
+def farm_add_host(name: str, route: str = "via_primary", host: str = "",
+                  user: str = "", port: int = 22, slots: int = 1,
+                  workdir: str = "", ocean: str = "ocean", setup: str = "",
+                  key_file: str = "", known_hosts: str = "",
+                  trust_on_first_use: bool = False, confirm: bool = False) -> str:
+    """Add (or replace) a machine that corner runs may be started on.
+
+    route: "primary" is the design server itself; "via_primary" runs ssh on
+    the design server to reach another machine, which needs nothing opened
+    from outside; "ssh" connects from this computer. slots: runs at once on
+    it, each holding a simulator licence. workdir: where its OCEAN starts,
+    the directory whose cds.lib knows the bench's library (empty: where
+    Virtuoso was started). ocean: the command or its full path. setup: an
+    sh file sourced first, e.g. the site's module loads.
+
+    Starting simulations on a machine is the designer's decision, so this
+    needs confirm=true. Saved to the config; probe it with farm_hosts.
+    """
+    new = farm_mod.Host(
+        name=name, route=route, host=host, user=user, port=int(port),
+        key_file=key_file, known_hosts=known_hosts,
+        trust_on_first_use=bool(trust_on_first_use), slots=int(slots),
+        workdir=workdir, ocean=ocean, setup=setup)
+    new.validate()
+    if not confirm:
+        raise PolicyViolation(
+            f"adding {new.where()} lets simulations be started there; re-issue "
+            "with confirm=true once the designer has said this machine may be used")
+    kept = [h for h in SESSION.cfg.farm.hosts if h.get("name") != name]
+    replaced = len(kept) != len(SESSION.cfg.farm.hosts)
+    SESSION.cfg.farm.hosts = [*kept, new.as_dict()]
+    SESSION.cfg.save()
+    SESSION.farm_states.pop(name, None)
+    SESSION.journal.record("farm_add_host", **new.as_dict())
+    return _dump({"added": name, "replaced": replaced, "where": new.where(),
+                  "next": "farm_hosts(probe=true)"})
+
+
+@mcp.tool()
+@guarded
+def farm_remove_host(name: str) -> str:
+    """Take a machine out of the inventory. Runs already started there go on.
+
+    Removing only narrows where new plans may go, so it needs no
+    confirmation. A plan made earlier keeps its own copy of the host, so its
+    status and results can still be read.
+    """
+    kept = [h for h in SESSION.cfg.farm.hosts if h.get("name") != name]
+    if len(kept) == len(SESSION.cfg.farm.hosts):
+        return f"[not_found] no host named {name!r}"
+    SESSION.cfg.farm.hosts = kept
+    SESSION.cfg.save()
+    SESSION.farm_states.pop(name, None)
+    SESSION.journal.record("farm_remove_host", name=name)
+    return _dump({"removed": name, "hosts": [h.get("name") for h in kept]})
+
+
+@mcp.tool()
+@guarded
+def farm_plan(bench_cell: str, analyses: dict, measures: list[dict],
+              processes: dict[str, list[list[str]]], temps: list[float],
+              supply_tolerance: float | None = None,
+              supply_values: dict[str, list[float]] | None = None,
+              max_runs: int = 100, label: str = "pvt",
+              licence_feature: str | None = None,
+              free_licences: int | None = None, tokens_per_run: int = 1,
+              hosts: list[str] | None = None) -> str:
+    """Split a bench's PVT corners across the farm, sized by free licences.
+
+    The corners are the same as pvt_script's (same arguments). How many run
+    at once is the smallest of: the licences free now less farm.leave_free,
+    divided by tokens_per_run; the usable hosts' slots; farm.max_parallel;
+    and the number of corners. The licence count is read with lmstat for
+    licence_feature (or farm.licence_feature); free_licences is only for a
+    number the designer has given you when lmstat cannot be run, and the
+    plan says it was stated, not measured. No licences to spare: refused.
+
+    Each shard is one OCEAN script on one host, with its corners dealt
+    round-robin so no shard gets all the slow ones; scripts go in one new
+    directory under the bench's sim directory. Nothing starts here: show the
+    plan, then farm_run.
+    """
+    for _corner, _files in (processes or {}).items():
+        _reference_pdk(_files, f"the simulator reads these models at the {_corner} corner",
+                       "farm_plan")
+    bench = SESSION.benches.get(bench_cell)
+    if bench is None:
+        return f"[not_found] no planned bench {bench_cell!r}"
+    if not re.match(r"^[A-Za-z0-9_.+-]+$", label):
+        return "[bad_input] label must be one plain word"
+    farm = SESSION.cfg.farm
+    feature = licence_feature or farm.licence_feature
+    if free_licences is not None:
+        free, licence = int(free_licences), {"free": int(free_licences)}
+        source = "stated by the designer, not read from the licence server"
+    elif not feature:
+        return ("[bad_input] name the simulator licence feature (licence_feature, "
+                "or farm.licence_feature in the config) so the plan is sized from "
+                "what is free. Fanning out without looking is not done")
+    else:
+        free, licence = _farm_licences(feature)
+        if free is None:
+            return _dump({"planned": False, "licence": licence,
+                          "reason": "the free licence count is unknown, so nothing "
+                                    "is planned. Fix the lmstat command, or give "
+                                    "free_licences if the designer knows it"})
+        source = f"read now with {licence['command']}"
+
+    chosen, problems = _farm_inventory(hosts)
+    stale = [h for h in chosen
+             if (s := SESSION.farm_states.get(h.name)) is None or s.host != h
+             or time.time() - s.probed_at > farm_mod.PROBE_FRESH_S]
+    _farm_probe(stale)
+    states = [SESSION.farm_states[h.name] for h in chosen if h.name in SESSION.farm_states]
+    usable = [s for s in states if s.usable]
+    unusable = {s.host.name: s.problems or ["not usable"] for s in states if not s.usable}
+
+    try:
+        runs = expand_pvt(processes=processes, temps=temps,
+                          variables=bench.supply_variables,
+                          supply_tolerance=supply_tolerance,
+                          supply_values=supply_values, max_runs=max_runs)
+    except OceanError as exc:
+        return f"[bad_input] {exc}"
+    for run in runs:
+        run.fixed = bench.fixed_variables
+    budget = farm_mod.budget(
+        free=free, leave_free=farm.leave_free,
+        slots=sum(s.slots for s in usable), max_parallel=farm.max_parallel,
+        runs=len(runs), tokens_per_run=tokens_per_run, source=source)
+    budget.licence.update(licence)
+    if budget.parallel < 1:
+        return _dump({"planned": False, "corners": len(runs),
+                      "budget": budget.as_dict(), "unusable_hosts": unusable,
+                      "config_problems": problems})
+
+    plan_id = secrets.token_hex(3)
+    base = f"{SESSION.cfg.remote.home}/sim/{bench.cell}"
+    try:
+        built, saves, supplies = _bench_measures(bench, measures, analyses)
+        pieces = farm_mod.split(runs, usable, budget.parallel, base=base,
+                                label=label, plan_id=plan_id)
+        scripts = [render_script(
+            lib=bench.lib, cell=bench.cell, analyses=analyses, measures=built,
+            runs=group, results_dir=shard.results_dir, table_path=shard.table,
+            saves=saves, supplies=supplies,
+            title=(f"{bench.tier}-tier bench {bench.lib}/{bench.cell}, shard "
+                   f"{shard.index} of {len(pieces)} on {shard.host}, "
+                   f"{len(group)} PVT corners")) for shard, group in pieces]
+    except OceanError as exc:
+        return f"[bad_input] {exc}"
+    folder = f"{base}/{label}-{plan_id}"
+    SESSION.run_command(f"mkdir -p {remote_paths.sh_path(folder)}", confirm=True)
+    written = []
+    for (shard, _group), script in zip(pieces, scripts):
+        upload = SESSION.put_remote(script.encode("ascii"), shard.script)
+        written.append({"shard": shard.index, "verified": bool(upload.get("verified", True)),
+                        "over": upload.get("transport", "vnc")})
+    plan = farm_mod.Plan(
+        id=plan_id, label=label, bench=f"{bench.lib}/{bench.cell}", dir=folder,
+        runs=[r.label for r in runs], shards=[s for s, _ in pieces], budget=budget,
+        hosts={s.host.name: s.host for s in usable},
+        stated=free_licences is not None, feature=feature or "",
+        tokens_per_run=max(1, int(tokens_per_run)))
+    SESSION.farm_plans[plan_id] = plan
+    SESSION.journal.record("farm_plan", plan=plan_id, bench=plan.bench,
+                           corners=len(runs), shards=len(pieces),
+                           budget=budget.as_dict())
+    payload = plan.as_dict()
+    payload.update(written=written, measures=[m.as_dict() for m in built],
+                   next=f"farm_run({plan_id!r}, confirm=true) starts "
+                        f"{len(pieces)} simulator(s) at once")
+    if unusable:
+        payload["unusable_hosts"] = unusable
+    if problems:
+        payload["config_problems"] = problems
+    return _dump(payload)
+
+
+@mcp.tool()
+@guarded
+def farm_run(plan: str, confirm: bool = False, dry_run: bool = False) -> str:
+    """Start a plan's shards, as many as the licences free right now allow.
+
+    The licence server is read again first; shards that would queue are
+    left pending rather than started, and calling this again later starts
+    them. Each shard starts detached on its host with its own log, which
+    ends with AG_OCEAN_DONE as a run_ocean log does. dry_run shows the exact
+    command for each host and starts nothing. Needs confirm=true: these are
+    simulator licences the rest of the team shares.
+    """
+    p = _farm_plan(plan)
+    pending = p.pending()
+    if not pending:
+        return _dump({"launched": [], "note": "every shard has been started; "
+                                              f"farm_status({plan!r})"})
+    workdir_default = None
+    commands = []
+    for shard in pending:
+        host = p.hosts[shard.host]
+        workdir = host.workdir
+        if not workdir:
+            workdir_default = workdir_default or _virtuoso_workdir()
+            workdir = workdir_default
+        if not workdir:
+            return (f"[bad_input] host {host.name!r} has no workdir and the "
+                    "directory Virtuoso was started in could not be read. "
+                    "farm_add_host again with workdir")
+        script = farm_mod.launch_script(host, workdir=workdir, script=shard.script,
+                                        log=shard.log)
+        commands.append((shard, host, script))
+    if dry_run or SESSION.guard.dry_run:
+        return _dump({"dry_run": True, "would_start": [
+            {"shard": s.index, "host": h.name, "where": h.where(),
+             "command": farm_mod.wrap(h, script)} for s, h, script in commands]})
+    if not confirm:
+        raise PolicyViolation(
+            f"this starts up to {len(pending)} simulator run(s) at once on "
+            f"{', '.join(sorted({h.name for _, h, _ in commands}))}; re-issue with "
+            "confirm=true once the designer has agreed")
+
+    if p.stated:
+        allowed, licence = len(pending), {"source": "stated by the designer at plan time"}
+    else:
+        free, licence = _farm_licences(p.feature)
+        if free is None:
+            return _dump({"launched": [], "licence": licence,
+                          "reason": "the licence server could not be read, so "
+                                    "nothing was started"})
+        spare = max(0, free - SESSION.cfg.farm.leave_free)
+        allowed = spare // p.tokens_per_run
+    launched, failed = [], []
+    for shard, host, script in commands[:allowed]:
+        try:
+            result, how = farm_mod.run_on(SESSION, host, script)
+        except _FARM_PASS:
+            raise
+        except (VVError, OSError, subprocess.TimeoutExpired) as exc:
+            failed.append({"shard": shard.index, "host": host.name,
+                           "error": f"{type(exc).__name__}: {exc}"})
+            continue
+        if result.exit_code != 0:
+            failed.append({"shard": shard.index, "host": host.name,
+                           "error": result.stdout.strip()[:300] or f"exit {result.exit_code}"})
+            continue
+        shard.state, shard.launched_at = "launched", time.time()
+        shard.command = farm_mod.wrap(host, script)
+        launched.append({"shard": shard.index, "host": host.name, "over": how,
+                         "corners": len(shard.runs), "log": shard.log})
+    SESSION.journal.record("farm_run", plan=plan, launched=launched, failed=failed,
+                           licence=licence)
+    held = [s.index for s in p.pending()]
+    payload = {"launched": launched, "licence": licence}
+    if failed:
+        payload["failed_to_start"] = failed
+    if held:
+        payload["pending"] = held
+        payload["note"] = (
+            f"{len(held)} shard(s) held back"
+            + (" because starting them now would take licences the team needs"
+               if allowed < len(pending) else "")
+            + f". Call farm_run({plan!r}, confirm=true) again once others finish")
+    payload["next"] = f"farm_status({plan!r}) until every shard has finished"
+    return _dump(payload)
+
+
+@mcp.tool()
+@guarded
+def farm_status(plan: str) -> str:
+    """How each shard of a plan is doing, read from its log.
+
+    Each started shard's log is read and judged as check_sim_log does:
+    finished, still running, or queued for a licence (not hung: do not kill
+    it and do not start another). Shards not started yet are listed as
+    pending.
+    """
+    p = _farm_plan(plan)
+    shards, counts = [], {"finished": 0, "running": 0, "queued": 0, "pending": 0,
+                          "unusable": 0}
+    for shard in p.shards:
+        entry = {"shard": shard.index, "host": shard.host, "corners": len(shard.runs)}
+        if shard.state != "launched":
+            entry["state"] = "pending"
+            counts["pending"] += 1
+            shards.append(entry)
+            continue
+        try:
+            read = SESSION.read_remote(shard.log)
+        except _FARM_PASS:
+            raise
+        except (VVError, OSError) as exc:
+            entry.update(state="no log yet", detail=str(exc)[:200])
+            counts["running"] += 1
+            shards.append(entry)
+            continue
+        health = check_run_log(read.text)
+        entry.update(read_over=read.transport, verdict=health.verdict)
+        if health.finished:
+            entry["state"] = "finished" if health.usable else "finished with problems"
+            counts["finished" if health.usable else "unusable"] += 1
+        elif health.waiting_for_licence:
+            entry["state"] = "queued for a licence"
+            counts["queued"] += 1
+        else:
+            entry["state"] = "running"
+            counts["running"] += 1
+        if health.findings and not health.usable:
+            entry["findings"] = [f.as_dict() for f in health.findings[:3]]
+        shards.append(entry)
+    done = counts["finished"] + counts["unusable"]
+    payload = {"plan": plan, "bench": p.bench, "counts": counts, "shards": shards}
+    if counts["pending"] and done:
+        payload["next"] = f"farm_run({plan!r}, confirm=true) starts the pending shards"
+    elif done == len(p.shards):
+        payload["next"] = f"farm_collect({plan!r}, spec)"
+    return _dump(payload)
+
+
+@mcp.tool()
+@guarded
+def farm_collect(plan: str, spec: dict, block: str | None = None) -> str:
+    """The worst case across every corner of a plan, each naming its host.
+
+    Reads every shard's results table, merges them, and summarises as
+    summarise_corners does. Every row carries the host that ran it and the
+    channel its table was read over; a planned corner with no result is
+    status=missing and makes the result not a pass. Name the block to
+    record it as the "pvt" check of its "block_in_context" tier.
+    """
+    p = _farm_plan(plan)
+    tables, read_over = {}, {}
+    for shard in p.shards:
+        if shard.state != "launched":
+            continue
+        try:
+            read = SESSION.read_remote(shard.table)
+        except _FARM_PASS:
+            raise
+        except (VVError, OSError):
+            continue
+        tables[shard.index] = parse_table(read.text)
+        read_over[shard.index] = read.transport
+    merged = farm_mod.collate(p, tables, read_over)
+    try:
+        payload = corner_summary(merged, spec)
+    except ValueError as exc:
+        return f"[bad_input] {exc}"
+    payload.update(plan=plan, bench=p.bench, dir=p.dir,
+                   per_host=farm_mod.per_host(merged),
+                   hosts={name: host.where() for name, host in p.hosts.items()})
+    status = ("pass" if payload["pass"] else
+              "fail" if any(m.get("status") == "fail"
+                            for m in payload["metrics"].values()) else "incomplete")
+    recorded = _record_tier(block, "block_in_context", "pvt", status, p.dir,
+                            f"bench_tier={_bench_tier(p.bench)}; split across "
+                            f"{len(p.hosts)} host(s); {payload['headline']}")
+    if recorded:
+        payload["recorded"] = recorded
+    return _dump(payload)
+
+
+@mcp.tool()
+@guarded
+def verification_status(block: str | None = None) -> str:
+    """How far each block is verified, tier by tier, and what to run next.
+
+    Tiers, cheapest first: checks, operating_point, block_alone,
+    block_in_context (PVT and Monte Carlo on the real-tier bench),
+    integration. A block is verified up to the highest tier with every tier
+    below it cleared. A result above an uncleared tier is flagged: it stands
+    on nothing checked. Results come from the tools given block=..., or from
+    the designer through record_tier; the record is the session journal.
+    """
+    results = ledger.results_from_journal(SESSION.journal)
+    if block:
+        return _dump(ledger.block_status(results, block))
+    blocks = ledger.all_blocks(results)
+    if not blocks:
+        return _dump({"blocks": [], "note": "nothing recorded yet: pass block=... "
+                      "to review_schematic, check_operating_point, read_sim_table, "
+                      "summarise_corners or summarise_monte_carlo"})
+    return _dump({"blocks": [
+        {k: v for k, v in ledger.block_status(results, b).items() if k != "tiers"}
+        for b in blocks]})
+
+
+@mcp.tool()
+@guarded
+def record_tier(block: str, tier: str, check: str, status: str, reason: str,
+                evidence: str = "") -> str:
+    """Record the designer's own statement about a check, with their reason.
+
+    For two things only: accepting an open finding as deliberate
+    (status "accepted"), and a check the designer ran by hand outside this
+    tool ("pass" or "fail", with evidence saying where). Record only what the
+    designer has told you, in their words; never your own judgement. It is
+    marked as the designer's in the ledger and the audit report.
+    """
+    if status not in ledger.DESIGNER_STATUSES:
+        return f"[bad_input] status must be one of {ledger.DESIGNER_STATUSES}"
+    if not reason.strip():
+        return "[bad_input] give the designer's reason; it goes in the audit record"
+    try:
+        result = ledger.make_result(block, tier, check, status, evidence=evidence,
+                                    detail=reason.strip(), source="designer")
+    except ledger.TierError as exc:
+        return f"[bad_input] {exc}"
+    ledger.record(SESSION.journal, result)
+    return _dump({"recorded": result.as_dict(), "block": result.block,
+                  "tier": tier, "see": "verification_status"})
+
+
+@mcp.tool()
+@guarded
+def compare_to_model(model: dict, path: str | None = None,
+                     label: str | None = None, run: str | None = None,
+                     system: str | None = None,
+                     blocks: list[str] | None = None) -> str:
+    """Integration: the assembled system's numbers against its system model.
+
+    model: {metric: {"expected": x, "tolerance": abs}} or "tolerance_pct";
+    the numbers come from the designer's own system model (their behavioural
+    model or budget) and none is assumed. The measured numbers come from a
+    results table (path, optionally the run label) or a stored measurement
+    set (label). Name the system to record its "integration" tier, and its
+    blocks so a difference can be located: blocks not yet verified in
+    context are the first suspects; if all are, the interfaces are.
+    """
+    if (path is None) == (label is None):
+        return "[bad_input] give the results table (path) or a stored label, one of them"
+    if path is not None:
+        table = parse_table(SESSION.pixel.read_file(path).text)
+        rows = [r for r in table.rows if r.ok and (run is None or r.run == run)]
+        if not rows:
+            return (f"[not_found] no completed run{' ' + run if run else ''} in "
+                    f"{path}; {'; '.join(table.problems) or 'check the log'}")
+        measured, evidence = rows[0].metrics, f"{path}:{rows[0].run}"
+    else:
+        if label not in SESSION.measurements:
+            return f"[not_found] no stored measurements {label!r}"
+        measured, evidence = SESSION.measurements[label], f"measurements:{label}"
+    try:
+        payload = ledger.compare_to_model(measured, model)
+    except ledger.TierError as exc:
+        return f"[bad_input] {exc}"
+    results = ledger.results_from_journal(SESSION.journal)
+    statuses = {b: ledger.block_status(results, b) for b in (blocks or [])}
+    payload["evidence"] = evidence
+    payload["blocks"] = {b: st["verified_up_to"] for b, st in statuses.items()}
+    unverified = [b for b, st in statuses.items()
+                  if st["verified_up_to"] not in ("block_in_context", "integration")]
+    if unverified:
+        payload["warning"] = (
+            f"{', '.join(unverified)} not verified in context: an integration "
+            "pass over them is luck, and a failure cannot be located")
+    payload["locate"] = ledger.locate(payload["outside"], statuses)
+    recorded = _record_tier(system, "integration", "system_model",
+                            payload["status"], evidence,
+                            f"blocks={','.join(blocks or [])}")
+    if recorded:
+        payload["recorded"] = recorded
+    return _dump(payload)
+
+
+@mcp.tool()
+@guarded
+def audit_report() -> str:
+    """What this session did, why, and on what evidence.
+
+    Each decision with its reason, numbers attributed to the file they came
+    from, and a digest over the whole record. Show this to the designer
+    rather than a transcript.
+    """
+    report = build_audit(SESSION.journal)
+    payload = report.as_dict()
+    payload["markdown"] = report.summary()
+    return _dump(payload)
+
+
+@mcp.tool()
+@guarded
+def audit_export(directory: str = "~/.bifrost/audit") -> str:
+    """Write the session record, its data and a replayable SKILL script.
+
+    The replay script is the same changes as plain SKILL, one call per line,
+    with each parameter's previous value in a comment -- so the work can be
+    reviewed, reproduced, or undone by someone without this tool.
+    """
+    return _dump(write_audit(build_audit(SESSION.journal), directory))

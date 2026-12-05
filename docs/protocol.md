@@ -1,0 +1,145 @@
+# Wire protocols
+
+Three protocols run over the one channel. All of them assume keystrokes can go
+missing and that a screenshot can catch a window mid-repaint.
+
+## 1. The SKILL call
+
+The client types exactly one line into the CIW:
+
+```
+ag_rq("<token>" <adler_a> <adler_b> "<escaped expression>")
+```
+
+- **token** — 4 hex characters, fresh per call. It appears in the reply header,
+  so an answer can be told apart from the previous one still on screen.
+- **adler_a / adler_b** — the low and high halves of `zlib.adler32(expression)`.
+  `agent.il` recomputes them with `ag_adler` before evaluating anything.
+- **expression** — escaped as a SKILL string (`\` → `\\`, `"` → `\"`). The
+  checksum covers the *unescaped* text, which is what `ag_rq` receives.
+
+If the checksums disagree the expression is **reported and not evaluated**. This
+matters more than it first appears: an expression that lost one character can
+still be valid SKILL and mean something different. `ag_setParam(... "1.2u")`
+missing its `.` is `12u`, which parses, runs, and silently sizes a device ten
+times too wide.
+
+`ag_adler` uses only addition and comparison — no modulo, no bit operations —
+because SKILL's integer division and modulo behaviour has varied across
+releases. Since `a < 65521` and the largest character code is 126, a single
+conditional subtraction is provably enough. A test transliterates the SKILL and
+checks it against `zlib` over several hundred strings.
+
+Character codes come from `ag_ascii`, a constant string of ASCII 32–126, indexed
+with `index()` and `strlen()`. `charToInt` is not available in every release.
+
+## 2. The result file
+
+`ag_emit` writes the current page to `/tmp/ag_out_$USER.txt`:
+
+```
+<<AG v=1.0.0 tok=a1b2 st=OK page=1/3 lines=40 of=95>>
+I M1 pdk_lib/nmos_lvt w=1.2u l=150n nf=4 | D=outn G=inp S=tail B=VSS
+...
+<<END tok=a1b2 page=1/3>>
+```
+
+`st` is `OK`, `ERR` (SKILL raised), `ERRCK` (checksum mismatch), `ERRPOLICY`
+(refused by the allowlist) or `DRYRUN`. The footer is what makes a half-written
+file detectable: a reader that sees a header with no footer waits rather than
+parsing a partial page.
+
+Pages are 40 lines by default. `ag_page(n)` republishes page *n* — and sets the
+"already emitted" flag, without which `ag_rq` would immediately overwrite the
+page with its own return value.
+
+## 3. The pixel channel
+
+The exact read-back. `ag_px.sh` paints a grid of coloured character cells;
+`colorchan.py` decodes them from the framebuffer.
+
+### Why it is exact
+
+vncdotool requests the RAW encoding, so pixels arrive byte-identical to what
+the X server drew — no JPEG, no chroma subsampling. A cell is a solid block of
+one colour, sampled at its centre over a 3×3 median, matched against a palette
+*learned from this desktop*. Then a POSIX `cksum` over the frame proves the
+whole thing.
+
+The remote side computes that checksum with `cksum(1)` rather than in awk,
+because awk has no portable bit operators and `cksum` is on every Unix.
+
+### Frame layout
+
+```
+row 0        sync ramp: cell j carries symbol j mod 2^bits
+col 0        clock track: alternates two symbols down the rows
+rest         data cells, row-major
+bottom line  NOT painted — reserved for the shell prompt
+```
+
+The sync row re-proves the palette and horizontal pitch on *every* frame, so a
+moved, resized or re-fonted window is detected rather than silently mis-decoded.
+Reserving the bottom line matters because the shell prints its prompt and echoes
+the next command somewhere, and anywhere else would be on top of data. Auto-wrap
+is disabled (`ESC[?7l`) so an over-long command overwrites that line instead of
+scrolling the grid, and the cursor is hidden (`ESC[?25l`) so it cannot occupy a
+data cell.
+
+### Frame bytes
+
+```
+cksum32(4, big endian) || body
+body = magic(2) ver(1) seq(2) index(1) total(1) length(2) || payload
+```
+
+`seq` is random per read, so a frame left over from the previous call is
+rejected rather than returned. `index`/`total` make multi-frame transfers
+self-describing: the client asks for frame 0 and learns from the header how many
+there are.
+
+Symbol sizes are 1, 2 or 4 bits — the ones that divide a byte. Three bits would
+straddle byte boundaries and need a bit-level packer in awk. Capacity on a
+200×51 grid at 4 bits is about 4.9 kB per frame.
+
+### Signal bars
+
+A smaller, self-locating variant used before any calibration exists:
+
+```
+[red][green][blue][white] [data cells...] [checksum cell] [magenta][magenta]
+```
+
+The reader scans every other row of a screenshot for that prefix, derives the
+cell pitch from it, and samples forward. No geometry needs to be known, which is
+what makes it usable during bootstrap — the first checksum of the session is
+read exactly, rather than asking OCR to get 32 hex characters right.
+
+The pitch is measured on the **green and blue** cells only. The red cell can
+fuse with whatever was on screen to its left, and the white cell fuses with the
+first data cell whenever that cell is also white — which, with sixteen data
+colours, is one bar in sixteen. Measuring the two cells whose neighbours are
+always a different colour is immune to both. (This was a real intermittent bug;
+there is a regression test for all sixteen cases.)
+
+## 4. File upload
+
+No clipboard, so a file arrives by being typed:
+
+1. `: > file.b64` — start a staging file.
+2. For each chunk: `cat >> file.b64 << 'AGEOF'`, 40 lines of 76 base64
+   characters, `AGEOF`.
+3. Read back the staging file's checksum through a signal bar and compare it
+   with the local checksum of what should be there.
+4. On mismatch: `head -c <last good length>` to roll back, then retype that
+   chunk only. A lost keystroke costs one chunk, not the file.
+5. `base64 -d < file.b64 | gunzip > target && rm -f file.b64`.
+6. Checksum the decoded file and compare with the original.
+
+gzip first where available: `agent.il` is 26 kB of SKILL, 4.9 kB gzipped, which
+is the difference between four minutes of typing and one.
+
+A mangled `AGEOF` would leave the shell inside the heredoc, silently swallowing
+every later command. That shows up as no signal bar arriving; the client sends
+Ctrl-C, rolls back and retries. There is a test that eats a terminator on
+purpose.

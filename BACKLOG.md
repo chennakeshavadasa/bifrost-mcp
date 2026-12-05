@@ -1,0 +1,78 @@
+# Backlog
+
+Every request made in conversation, with its honest status. This file exists
+because things were asked for once, agreed to, and then not done — and that
+is not visible from a commit log, which only records what *was* built.
+
+Nothing is removed from this file. Items that will not be built are marked
+`WON'T` with the reason, so a decision is never silently re-made as a
+forgetting.
+
+Status: **DONE** · **OPEN** — agreed, not started · **PART** — partly built ·
+**BLOCKED** — needs the owner · **WON'T** — decided against, with a reason.
+
+---
+
+## Blocked on the owner
+
+| # | What | Status | Note |
+|---|---|---|---|
+| 1 | ~~Make the repository public~~ | **DONE** | Public by 2026-12-05. The history was replaced with a single fresh commit the same day, at the owner's request, because earlier commits named the foundry, a process node and device models. |
+| 1b | ~~Rename the repository to `bifrost-mcp`~~ | **DONE** | Done by the owner, 2026-12-05. github.com/chennakeshavadasa/bifrost-mcp |
+| 2 | Validate against a real Virtuoso | **BLOCKED** | Needs the owner at the VNC desktop. 48 SKILL procedures and all generated OCEAN have never executed against a real CIW. `docs/manual-test-checklist.md` is the script. **Still the single most important open item.** |
+
+## Agreed and not yet built
+
+These were asked for explicitly, agreed to, and are outstanding. They are
+the reason this file exists.
+
+| # | What | Status | Asked |
+|---|---|---|---|
+| 3 | **Regression CI for analog** | **PART** | `regression.py`, `save_baseline` / `check_regression`, and the `analog-regression` skill are built. Scheduling the overnight run is not. |
+| 4 | ~~Node migration via the designer's own porting scripts~~ | **DONE** | `migrate.py`, `register_migration_hook` / `migrate_cell`, and the `node-migration` skill |
+| 5 | ~~Multi-server parallel runs, corners across a farm instead of serially on one box~~ | **DONE** | `farm.py`, `farm_hosts` / `farm_add_host` / `farm_remove_host` / `farm_plan` / `farm_run` / `farm_status` / `farm_collect`, `/bf-corners`. Sized by free licences less `farm.leave_free`; every row names its host. Monte Carlo is not split (seeds). |
+| 6 | ~~SOS version-control wrappers~~ | **DONE** | `sos.py`, `sos_status` / `sos_checkout` / `sos_checkin` |
+| 7 | **More transports** | **PART** | Shared filesystem added (`sharedfs.py`), making four. A bootstrapped TCP relay was considered and not built: it would open a listening service on the EDA box, which is the kind of thing a security scan finds and an account gets suspended for — and it would undercut the sanctioned-access conversation with the foundry. Say the word if you want it anyway. |
+
+| 29 | Name the project | **DONE** | **Bifrost**, chosen 2026-12-05. Renamed throughout: package `bifrost_mcp`, distribution `bifrost-mcp`, CLI `bifrost`, plugin `bifrost`, commands `/bf-*`, config `~/.bifrost`. Only the GitHub repo name is outstanding — see 1b. |
+
+## Done
+
+| # | What | Where |
+|---|---|---|
+| 8 | MCP server + Claude Code plugin driving Virtuoso over VNC only | the whole repo |
+| 9 | Byte-exact reads: bytes painted as coloured cells, CRC-verified | `colorchan.py`, `pixel.py` |
+| 10 | Rigorous testing | 1067 unit + 30 integration |
+| 11 | Compare against Zhang's virtuoso-bridge-lite, take what is worth taking | README comparison table |
+| 12 | Circuit recognition, design review, transactional edits, verification ledger, audit | `topology.py`, `review.py`, `transaction.py`, `tiers.py`, `audit.py` |
+| 13 | Topology options (H3), testbench tiers (H2), PVT and Monte Carlo | `options.py`, `testbench.py`, `corners.py` |
+| 14 | gm/ID characterisation and sizing on the designer's own models | `gmid.py` |
+| 15 | Calibre DRC and LVS | `physver.py` |
+| 16 | Maestro read and run | `maestro.py` |
+| 17 | Fenced optimiser, ending in a proposal | `optimiser.py` |
+| 18 | Plugin: 5 skills, 14 commands, with drift guards | `plugin/`, `tests/test_plugin.py` |
+| 19 | **PDK as a black box** — attached by path, contents never read | `pdk.py`, `tests/test_pdk.py` |
+| 20 | **Dialog and window robustness** — found from X, never answered blindly | `dialogs.py` |
+| 21 | **Licence state and queue awareness** — a queued run is not a hung run | `licenses.py` |
+| 22 | **SSH, SFTP and SCP transport** | `sshlink.py` |
+| 23 | **Clipboard transport** (RFB server cut text, read-only) | `clipboard.py` |
+| 24 | Architecture figure in the deck's style | `docs/make_architecture.py` |
+| 30 | Documentation website at nithinpuru.com/bifrost: overview, guide and tool reference, asked for 2026-12-05 | `docs/make_web.py` writes the reference page; the site lives in the owner's portfolio repo |
+
+## Decided against, with reasons
+
+| # | What | Why |
+|---|---|---|
+| 25 | SKILL API discovery (`skill-find`, `doc-search`) | The owner: "that will come in the complete design flow. That is not needed here. This is just for plugin." |
+| 26 | Schematic creation from a manifest | Explained on request; not taken up. `build_testbench` already does this for benches. Revisit if general cell creation is wanted. |
+| 27 | PVS / Pegasus DRC and LVS | Only Calibre's formats are written. A second physical-verification backend that has never run, for a tool the designer may not use, before the first has seen hardware. Build it if the designer says they use PVS. |
+| 28 | `export-visio` | Nothing needs it. |
+
+---
+
+## How this file is kept
+
+Add a row when something is asked for, in the same message it is asked in.
+Move it to Done with the file that implements it. Never delete a row: an item
+that was dropped should say so and say why, because the failure this file
+exists to prevent is an agreement quietly expiring.

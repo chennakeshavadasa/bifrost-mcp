@@ -1,0 +1,100 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  unit:
+    name: unit tests (py${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install "./server[dev,ocr]"
+      - name: Lint
+        run: |
+          python -m pyflakes server/src/bifrost_mcp/*.py tests/*.py
+          python -m ruff check server/src tests || true
+      - name: Shell syntax
+        run: |
+          sh -n skill/ag_px.sh
+          sh -n tests/integration/rig.sh
+      - name: SKILL static checks
+        run: |
+          python - <<'PY'
+          import sys
+          sys.path.insert(0, "server/src")
+          from bifrost_mcp.skillcheck import check
+          report = check(open("skill/agent.il").read())
+          print(report.render())
+          sys.exit(0 if report.ok else 1)
+          PY
+      - name: Unit tests
+        run: python -m pytest tests -q --ignore=tests/integration
+
+  integration:
+    name: integration (live Xvnc)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install system packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            tigervnc-standalone-server xterm xfonts-base fonts-dejavu-core \
+            tesseract-ocr
+      - name: Install
+        run: pip install "./server[dev,ocr]"
+      - name: Start the rig
+        run: tests/integration/rig.sh start
+      - name: Integration tests
+        env:
+          BIFROST_RIG: "1"
+        run: python -m pytest tests/integration -v --timeout=900
+      - name: Rig logs on failure
+        if: failure()
+        run: cat /tmp/bf-rig/*.log || true
+      - name: Stop the rig
+        if: always()
+        run: tests/integration/rig.sh stop || true
+
+  build:
+    name: build the wheel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install build
+      - run: python -m build server
+      - name: The SKILL assets must be in the wheel
+        run: |
+          python - <<'PY'
+          import glob, zipfile
+          wheel = glob.glob("server/dist/*.whl")[0]
+          names = zipfile.ZipFile(wheel).namelist()
+          for asset in ("bifrost_mcp/skill/agent.il",
+                        "bifrost_mcp/skill/ag_px.sh"):
+              assert asset in names, f"{asset} missing from {wheel}"
+          print("wheel contains the SKILL assets")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel
+          path: server/dist/*.whl

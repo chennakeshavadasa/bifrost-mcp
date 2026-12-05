@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.png
+!docs/*.png
+/tmp/
+config.json
+session.jsonl
+
+# copied in at build time by server/hatch_build.py
+server/src/bifrost_mcp/skill/
