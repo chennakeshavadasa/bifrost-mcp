@@ -126,65 +126,85 @@ Also 2026-12-05: learning the circuit (`surrogate.py`, `bayesopt.py`,
 (`benchmark/channels/bench.py --repo` for a baseline), high-sigma coverage.
 BACKLOG items 31 and 32 say what is left. For Channel v2 (session A): on the rig, 4-bit cells were faster than 8-bit for every payload measured (an 8-bit frame took about twice as long), yet calibration switches to 8 bits when it proves them; see `benchmark/REPORT.md` section 4.
 
-## In progress: the competitor comparison over SSH (session B, 2026-12-05)
+## In progress: the competitor comparison over SSH
 
-The owner wants measured numbers against virtuoso-bridge-lite and skillbridge
-over SSH (not the pixel channel), and the result on the website. Only the
-OTA design tasks are wanted: the LDO and comparator are dropped (owner,
-2026-12-05). State when the session ran out:
+**State at 2026-12-05 22:15. Branch claude/session-b-learning, pushed.**
 
-* **Built, not yet run to the end:** `benchmark/competitors/` with
-  `bench.py` (the timing harness), `standin.py` (plays Virtuoso's side of the
-  two daemons' pipe and answers each SKILL request at once) and `delay.py`
-  (a TCP forwarder that adds a fixed delay, for a 20 ms round-trip condition).
-  Each tool runs its own unmodified code: Bifrost `SshLink` (paramiko and the
-  ssh binary), virtuoso-bridge-lite `SSHRunner` (OpenSSH ControlMaster and
-  paramiko), its tunnel, daemon and `VirtuosoClient`, skillbridge's server and
-  `Workspace` through `ssh -N -L` in both socket modes. Every result is
-  checked (command output, SHA-256 of files, exact SKILL replies).
-* **Setup it needs** (the container is gone; redo it): a local sshd on
-  127.0.0.1:2222 for a user `eda` with an ed25519 key
-  (`~/.ssh/bench_key`), the stock host keys in `/etc/ssh`, sshd pinned with
-  `taskset -c 2,3`; checkouts of virtuoso-bridge-lite at 78a616f
-  (github.com/Arcadia-1/virtuoso-bridge-lite) and skillbridge 1.8.0 at
-  48f625c (github.com/unihd-cag/skillbridge) installed in one venv with
-  `server/` (editable) and paramiko. Then
-  `taskset -c 0,1 python benchmark/competitors/bench.py --vbl <checkout> --skillbridge <checkout>`
-  writes `benchmark/results/competitors.json`. Try `--cold 2 --repeats 3 --repeats-big 2` first.
-* **Smoke-run numbers (loopback, 2 to 3 repeats, not for publication):**
-  connect plus first command about 190 to 260 ms for all four SSH
-  configurations; a short command 5.6 ms (Bifrost paramiko), 16 ms
-  (virtuoso-bridge-lite ControlMaster), 53 ms (its paramiko), 238 ms
-  (Bifrost ssh binary: a new connection every call, no ControlMaster);
-  1 MB download 19 to 55 ms (Bifrost paramiko) against 23 to 26 ms; 100 kB
-  upload 108 to 111 ms (Bifrost paramiko, verified by an md5 read-back)
-  against 25 to 34 ms (not verified). Find where Bifrost's 100 kB SFTP upload
-  spends its time (likely unpipelined SFTP writes) before publishing.
-  virtuoso-bridge-lite's tunnel waits a fixed 1.5 s settle time
-  (`start_port_forward`), so its cold SKILL connect is about 1.6 s.
-* **Findings to keep:** skillbridge's server takes one client at a time with
-  a listen backlog of 0, so any probe connection through the tunnel just
-  before the client breaks the client (the harness now checks readiness from
-  `/proc/net/tcp` and `/proc/net/unix` instead of connecting). In its TCP
-  mode, every call after the first on a connection waited about 86 ms (its
-  length and body go out as two small writes; Nagle's algorithm holds the
-  second for the delayed ACK; measured with no SSH in between). The harness
-  measures both its Unix-socket mode (its default) and TCP mode.
-  virtuoso-bridge-lite's paramiko backend refuses `StrictHostKeyChecking yes`
-  (OpenSSH 9.6 reports it as `true`; the backend accepts only `yes` or `ask`),
-  so the harness's ssh config leaves that option at its default.
-* **The smoke run completed** (both conditions, 2 to 3 repeats, 0 errors,
-  not for publication). At a 20 ms round trip: a short command 51 ms
-  (Bifrost paramiko), 73 ms (virtuoso-bridge-lite ControlMaster), 118 ms (its
-  paramiko), 382 ms (Bifrost ssh binary); 1 MB download 250 ms against 273 to
-  302 ms; 100 kB upload 386 ms (Bifrost, verified) against 82 to 90 ms; a
-  short SKILL call 91 ms (virtuoso-bridge-lite), 22 ms (skillbridge Unix
-  socket), 65 ms (skillbridge TCP); a 1 MB SKILL reply 370, 46 and 91 ms.
-* **Next steps, in order:** (1) done; (2) the full run, both
-  conditions (`--rtt 0,20`, defaults 10 cold, 30 small, 10 big); (3) a
-  section 5 in `benchmark/summarise.py` (table of medians per operation and
-  tool, min and max, errors, the not-available cells with their reasons, the
-  notes above, and a chart), and stop `web_page()` excluding the "Against"
-  section so the website shows it; (4) the README throughput row with the
-  measured numbers; (5) BACKLOG row 32; (6) unit tests, preflight, site
-  checks, push both repositories.
+Done:
+- The setup is reproducible from the recipe below and was rebuilt from
+  scratch on a fresh container.
+- **Full run complete**, both conditions, 56 rows, no errors, in
+  `benchmark/results/competitors.json`. Numbers are in the commit message of
+  3982893 and in the raw file.
+- **Bifrost's upload was a real bug and is fixed** (commit 957fe5a). A
+  verified 100 kB upload went from 142 ms to 4 ms at loopback. Three causes,
+  each measured: unpipelined SFTP writes (88 ms against 1 ms with putfo),
+  a new SFTP channel per call (46 ms when it alternates with an exec), and
+  the checksum exec itself, which makes the next SFTP write pay about 43 ms
+  because paramiko runs one transport thread. Below a megabyte the file is
+  now read back over the same channel and hashed locally, which is both
+  faster and a stronger check than trusting the far side's md5sum.
+
+Not done, and it is the next thing:
+1. **summarise.py section 5.** Everything needed is in place: the data file,
+   `competitor_table()` for the how-it-works table, and the figure helpers
+   (`_svg_open`, `channel_figure` is the closest model). Write a table of
+   medians per operation and tool with min, max, errors and n; the
+   not-available cells with their reasons from `NOT_AVAILABLE` in bench.py;
+   the three findings below; a chart; and the conditions with their caveats.
+   - **State the upload caveat wherever that row appears.** Bifrost's upload
+     number includes verification and the others do not verify at all. The
+     harness records `parts.verify_ms` and `parts.transfer_ms` for it.
+   - Remove the status row `| Design tasks: LDO, comparator | not measured
+     yet | |` at line 782 and say dropped by the owner.
+   - Update the status row `| Against virtuoso-bridge-lite and skillbridge |
+     not measured |` to measured, with the stand-in caveat.
+   - In `web_page()` at line 1146, stop stripping the `Against` section;
+     keep stripping only `Channels`.
+2. README throughput row: it still says "not measured; no published figures".
+3. Portfolio repo: regenerate the benchmark page, push, confirm the deploy.
+
+**A caveat that must travel with these numbers.** This container has two
+cores, so the SSH server, the delay proxy and the client share them. The
+previous session's four-core run pinned them apart. Absolute times here run
+higher than they would on a machine with cores to spare; comparisons between
+tools are still like for like, because every tool ran under the same
+arrangement. bench.py records which arrangement actually ran, reading sshd's
+affinity from /proc rather than assuming it.
+
+### Findings to keep (measured)
+- skillbridge's server takes one client at a time with a listen backlog of 0.
+  Any probe connection through the tunnel breaks the next client, which is
+  why the harness checks readiness from /proc/net/tcp and /proc/net/unix.
+- skillbridge in TCP mode: every call after the first on a connection waited
+  about 86 ms even with no SSH. Length and body go out as two small writes,
+  and Nagle plus the delayed ACK hold the second one.
+- virtuoso-bridge-lite's paramiko backend refuses "StrictHostKeyChecking
+  yes", because OpenSSH 9.6 reports it as "true". The harness leaves that
+  option at its default.
+
+### Setup recipe (the container is not kept)
+```
+apt-get install -y openssh-server openssh-client
+useradd -m eda
+ssh-keygen -t ed25519 -N "" -f /root/.ssh/bench_key
+install -d -m700 -o eda -g eda /home/eda/.ssh
+install -m600 -o eda -g eda /root/.ssh/bench_key.pub /home/eda/.ssh/authorized_keys
+ssh-keygen -A && mkdir -p /run/sshd
+/usr/sbin/sshd -p 2222 -o ListenAddress=127.0.0.1 -o PasswordAuthentication=no \
+    -o PermitRootLogin=no -o AllowUsers=eda
+mkdir -p /opt/bench && cd /opt/bench
+git clone https://github.com/Arcadia-1/virtuoso-bridge-lite && git -C virtuoso-bridge-lite checkout 78a616f
+git clone https://github.com/unihd-cag/skillbridge && git -C skillbridge checkout 48f625c
+python3 -m venv venv && venv/bin/pip install -e ./skillbridge -e ./virtuoso-bridge-lite -e <bifrost>/server paramiko
+```
+Then, from the bifrost repo, on an otherwise idle machine (it is a timing
+run, so nothing else should be using the CPU):
+```
+/opt/bench/venv/bin/python benchmark/competitors/bench.py \
+    --vbl /opt/bench/virtuoso-bridge-lite --skillbridge /opt/bench/skillbridge \
+    --key /root/.ssh/bench_key
+```
+About 11 minutes. Add `--cold 2 --repeats 3 --repeats-big 2` for a smoke run.
+`--server-cores` defaults to 2,3 and is ignored with a note when the machine
+does not have them.
