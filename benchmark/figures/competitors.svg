@@ -1,0 +1,112 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='1000' height='728' viewBox='0 0 1000 728' font-family="system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size='13' role='img' aria-labelledby='fig-comp-t fig-comp-d'>
+<title id='fig-comp-t'>Bifrost, virtuoso-bridge-lite and skillbridge over SSH</title>
+<desc id='fig-comp-d'>For each operation, one row per tool on its default path: a blue dot for the median at loopback and an orange dot at a 20 ms round trip, milliseconds on a log scale, both values written at the right. Commands and files above (Bifrost and virtuoso-bridge-lite), SKILL calls below (virtuoso-bridge-lite and skillbridge).</desc>
+<rect width='1000' height='728' fill='white'/>
+<line x1='330.0' x2='330.0' y1='30' y2='644' stroke='#e3e3e3'/>
+<line x1='424.0' x2='424.0' y1='30' y2='644' stroke='#e3e3e3'/>
+<line x1='518.0' x2='518.0' y1='30' y2='644' stroke='#e3e3e3'/>
+<line x1='612.0' x2='612.0' y1='30' y2='644' stroke='#e3e3e3'/>
+<line x1='706.0' x2='706.0' y1='30' y2='644' stroke='#e3e3e3'/>
+<line x1='800.0' x2='800.0' y1='30' y2='644' stroke='#e3e3e3'/>
+<text x='20' y='52' font-weight='bold'>Commands and files</text>
+<text x='20' y='82' fill='#555555'>Connect and run a first command (cold)</text>
+<text x='318' y='101.0' text-anchor='end'>Bifrost (paramiko)</text>
+<line x1='621.6' x2='645.7' y1='97.0' y2='97.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='621.6' cy='97.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<circle cx='645.7' cy='97.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<text x='816' y='101.0' fill='#555555'>127 / 228 ms</text>
+<text x='318' y='123.0' text-anchor='end'>virtuoso-bridge-lite (OpenSSH)</text>
+<line x1='644.0' x2='666.4' y1='119.0' y2='119.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='644.0' cy='119.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<circle cx='666.4' cy='119.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<text x='816' y='123.0' fill='#555555'>219 / 379 ms</text>
+<text x='20' y='150' fill='#555555'>Run a short command (connected)</text>
+<text x='318' y='169.0' text-anchor='end'>Bifrost (paramiko)</text>
+<line x1='467.5' x2='579.3' y1='165.0' y2='165.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='467.5' cy='165.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<circle cx='579.3' cy='165.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<text x='816' y='169.0' fill='#555555'>2.90 / 44.9 ms</text>
+<text x='318' y='191.0' text-anchor='end'>virtuoso-bridge-lite (OpenSSH)</text>
+<line x1='516.4' x2='597.3' y1='187.0' y2='187.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='516.4' cy='187.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<circle cx='597.3' cy='187.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<text x='816' y='191.0' fill='#555555'>9.61 / 69.8 ms</text>
+<text x='20' y='218' fill='#555555'>Download a 1 MB file</text>
+<text x='318' y='237.0' text-anchor='end'>Bifrost (paramiko)</text>
+<line x1='581.6' x2='635.3' y1='233.0' y2='233.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='581.6' cy='233.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<circle cx='635.3' cy='233.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<text x='816' y='237.0' fill='#555555'>47.5 / 177 ms</text>
+<text x='318' y='259.0' text-anchor='end'>virtuoso-bridge-lite (OpenSSH)</text>
+<line x1='533.8' x2='655.5' y1='255.0' y2='255.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='533.8' cy='255.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<circle cx='655.5' cy='255.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<text x='816' y='259.0' fill='#555555'>14.7 / 290 ms</text>
+<text x='20' y='286' fill='#555555'>Upload a 100 kB file</text>
+<text x='318' y='305.0' text-anchor='end'>Bifrost (paramiko, checked)</text>
+<line x1='478.3' x2='639.0' y1='301.0' y2='301.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='478.3' cy='301.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<circle cx='639.0' cy='301.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<text x='816' y='305.0' fill='#555555'>3.78 / 194 ms</text>
+<text x='318' y='327.0' text-anchor='end'>virtuoso-bridge-lite (OpenSSH)</text>
+<line x1='549.7' x2='602.8' y1='323.0' y2='323.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='549.7' cy='323.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<circle cx='602.8' cy='323.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<text x='816' y='327.0' fill='#555555'>21.7 / 79.8 ms</text>
+<text x='20' y='358' font-weight='bold'>SKILL calls, answered by a stand-in</text>
+<text x='20' y='388' fill='#555555'>Open the SKILL path and make a first call (cold)</text>
+<text x='318' y='407.0' text-anchor='end'>virtuoso-bridge-lite (its tunnel and daemon)</text>
+<line x1='725.0' x2='727.1' y1='403.0' y2='403.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='725.0' cy='403.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<circle cx='727.1' cy='403.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<text x='816' y='407.0' fill='#555555'>1,593 / 1,678 ms</text>
+<text x='318' y='429.0' text-anchor='end'>skillbridge (Unix socket)</text>
+<line x1='644.1' x2='660.4' y1='425.0' y2='425.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='644.1' cy='425.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<circle cx='660.4' cy='425.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<text x='816' y='429.0' fill='#555555'>220 / 327 ms</text>
+<text x='20' y='456' fill='#555555'>A SKILL call with a short reply</text>
+<text x='318' y='475.0' text-anchor='end'>virtuoso-bridge-lite (its tunnel and daemon)</text>
+<line x1='578.3' x2='605.6' y1='471.0' y2='471.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='578.3' cy='471.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<circle cx='605.6' cy='471.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<text x='816' y='475.0' fill='#555555'>43.8 / 85.4 ms</text>
+<text x='318' y='497.0' text-anchor='end'>skillbridge (Unix socket)</text>
+<line x1='398.1' x2='549.1' y1='493.0' y2='493.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='398.1' cy='493.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<circle cx='549.1' cy='493.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<text x='816' y='497.0' fill='#555555'>0.53 / 21.4 ms</text>
+<text x='20' y='524' fill='#555555'>A SKILL call returning 100 kB</text>
+<text x='318' y='543.0' text-anchor='end'>virtuoso-bridge-lite (its tunnel and daemon)</text>
+<line x1='564.9' x2='600.7' y1='539.0' y2='539.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='564.9' cy='539.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<circle cx='600.7' cy='539.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<text x='816' y='543.0' fill='#555555'>31.6 / 75.8 ms</text>
+<text x='318' y='565.0' text-anchor='end'>skillbridge (Unix socket)</text>
+<line x1='438.3' x2='550.9' y1='561.0' y2='561.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='438.3' cy='561.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<circle cx='550.9' cy='561.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<text x='816' y='565.0' fill='#555555'>1.42 / 22.4 ms</text>
+<text x='20' y='592' fill='#555555'>A SKILL call returning 1 MB</text>
+<text x='318' y='611.0' text-anchor='end'>virtuoso-bridge-lite (its tunnel and daemon)</text>
+<line x1='658.2' x2='665.2' y1='607.0' y2='607.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='658.2' cy='607.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<circle cx='665.2' cy='607.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<text x='816' y='611.0' fill='#555555'>310 / 368 ms</text>
+<text x='318' y='633.0' text-anchor='end'>skillbridge (Unix socket)</text>
+<line x1='524.1' x2='586.8' y1='629.0' y2='629.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='524.1' cy='629.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<circle cx='586.8' cy='629.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<text x='816' y='633.0' fill='#555555'>11.6 / 54.0 ms</text>
+<text x='330.0' y='662' text-anchor='middle'>0.1</text>
+<text x='424.0' y='662' text-anchor='middle'>1</text>
+<text x='518.0' y='662' text-anchor='middle'>10</text>
+<text x='612.0' y='662' text-anchor='middle'>100</text>
+<text x='706.0' y='662' text-anchor='middle'>1000</text>
+<text x='800.0' y='662' text-anchor='middle'>10000</text>
+<text x='565.0' y='684' text-anchor='middle'>milliseconds, median of the attempts (log scale)</text>
+<circle cx='330' cy='706' r='5' fill='#2370cd'/>
+<text x='342' y='710'>loopback</text>
+<circle cx='550' cy='706' r='5' fill='#c8641f'/>
+<text x='562' y='710'>20 ms round trip, 10 ms each way</text>
+</svg>

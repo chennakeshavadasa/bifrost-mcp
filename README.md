@@ -337,13 +337,13 @@ most serious open attempt at agent-native Virtuoso control that we know of.
 
 | | bifrost-mcp | virtuoso-bridge-lite | skillbridge |
 |---|---|---|---|
-| Transport | RFB (VNC) only — keys in, pixels out | TCP + SSH tunnel, jump hosts, multi-profile | local IPC socket |
+| Transport | VNC as the floor (keys in, pixels out); SSH, a shared filesystem or the clipboard where a site allows them | TCP + SSH tunnel, jump hosts, multi-profile | local IPC socket |
 | Works with no SSH / no file copy | **yes** | no | no |
 | Remote shell | **yes — exact stdout, stderr, exit code** | yes, over SSH | no |
 | Scope | schematic, hierarchy, layout, symbol, OCEAN, **anything that is a shell command** | schematic, layout, Maestro, Spectre + PSF, SOS check-in/out, GDS | general SKILL RPC |
 | Machine profiles | yes | yes | — |
 | CLI | yes | yes | — |
-| Throughput | measured on a loopback rig: exact reads up to 41 kB/s, a shell round trip in about 6 s, typed uploads at 38 to 200 B/s ([benchmark](benchmark/REPORT.md)) | not measured; no published figures | not measured; no published figures |
+| Speed, measured ([benchmark](benchmark/REPORT.md); loopback / 20 ms round trip) | over SSH: a command 2.9 / 45 ms, 1 MB down 47 / 177 ms, a checked 100 kB upload 3.8 / 194 ms; SKILL goes through the CIW, not SSH. VNC alone, on a loopback rig: exact reads up to 41 kB/s | over SSH: a command 9.6 / 70 ms, 1 MB down 15 / 290 ms, an unchecked 100 kB upload 22 / 80 ms, a SKILL call 44 / 85 ms, its SKILL path opened in 1.6 / 1.7 s | SKILL only: a call 0.53 / 21 ms over its Unix socket, 44 / 65 ms over TCP |
 | Agent skills shipped | 8 skills + 17 commands | 4 (virtuoso, spectre, netlist, optimizer) | none |
 | Read integrity | CRC-checked pixels, byte-exact | native, the transport is reliable | native |
 | **Circuit recognition** | **pairs, mirrors, ratios, cascodes** | device list | device list |

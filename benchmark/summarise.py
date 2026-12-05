@@ -689,9 +689,10 @@ COMPETITORS = [
      "optimiser, Bayesian sizing, high-sigma yield",
      "Maestro, standalone Spectre with PSF parsing, an optimizer workflow [1, 2]",
      "none stated; it runs SKILL functions from Python [3, 4]"),
-    ("Throughput and round trip", "measured on a loopback rig (section 4)",
-     "not measured here; no published numbers found [1, 2]",
-     "not measured here; no published numbers found [3, 4]"),
+    ("Speed where SSH is open", "measured in this section: commands, files",
+     "measured in this section: commands, files, SKILL calls; no published numbers "
+     "found [1, 2]",
+     "measured in this section: SKILL calls; no published numbers found [3, 4]"),
     ("Design tasks, spec to verified design",
      "measured with ngspice on SKY130 (section 1); not on Virtuoso",
      "not measured here", "not measured here"),
@@ -704,6 +705,319 @@ def competitor_table() -> str:
         lines.append("| " + " | ".join(row) + " |")
     refs = "\n".join(f"[{k}] {u}" for k, u in SOURCES.items())
     return "\n".join(lines) + "\n\n" + refs.replace("\n", "  \n")
+
+
+# ----------------------------------------------- competitors: the measured run
+#: Each tool's default path, the one the figure shows; the table has them all.
+DEFAULT_PATHS = {("Bifrost", "paramiko"), ("virtuoso-bridge-lite", "OpenSSH, ControlMaster"),
+                 ("virtuoso-bridge-lite", "its tunnel and daemon"),
+                 ("skillbridge", "Unix socket (its default), through ssh -N -L")}
+SHORT_PATHS = {"OpenSSH, ControlMaster": "OpenSSH, ControlMaster",
+               "its tunnel and daemon": "its tunnel and daemon",
+               "Unix socket (its default), through ssh -N -L": "Unix socket, its default",
+               "TCP, through ssh -N -L": "TCP"}
+CONDITION_COLOURS = {0: COLOURS["bayesian"], 20: COLOURS["pattern_search"]}
+FILE_OPS = ("connect_shell", "shell", "download_1MB", "upload_100kB")
+SKILL_OPS = ("connect_skill", "skill_small", "skill_100kB", "skill_1MB")
+
+
+def _ms(x: float) -> str:
+    return f"{x:.2f}" if x < 10 else f"{x:.1f}" if x < 100 else f"{x:,.0f}"
+
+
+def _comp_row(comp: dict, rtt: int, op: str, tool: str, how: str) -> dict | None:
+    return next((r for r in comp["rows"] if r["rtt_ms"] == rtt and r["op"] == op
+                 and r["tool"] == tool and r["how"] == how), None)
+
+
+def _variants(comp: dict) -> list[tuple[str, str, str]]:
+    """(op, tool, path) in the harness's order, each once."""
+    seen, out = set(), []
+    for r in comp["rows"]:
+        key = (r["op"], r["tool"], r["how"])
+        if key not in seen:
+            seen.add(key)
+            out.append(key)
+    return out
+
+
+def competitor_rows(comp: dict) -> list[dict]:
+    rows = []
+    for r in comp["rows"]:
+        parts = r.get("parts", {})
+        opened = parts.get("open_ms")
+        rows.append({"rtt_ms": r["rtt_ms"], "op": r["op"], "operation": comp["ops"][r["op"]],
+                     "tool": r["tool"], "path": r["how"], "n": r["n"],
+                     "median_ms": r["median_ms"], "min_ms": r["min_ms"], "max_ms": r["max_ms"],
+                     "errors": r["errors"], "verify_ms": parts.get("verify_ms", ""),
+                     "transfer_ms": parts.get("transfer_ms", ""),
+                     "open_ms_median": round(st.median(opened), 2) if opened else ""})
+    return rows
+
+
+def competitor_measured_table(comp: dict) -> str:
+    rtts = [c["rtt_ms"] for c in comp["conditions"]]
+    best = {}
+    for op in comp["ops"]:
+        for rtt in rtts:
+            cands = [r for r in comp["rows"] if r["op"] == op and r["rtt_ms"] == rtt]
+            if cands:
+                best[(op, rtt)] = min(r["median_ms"] for r in cands)
+    head = ["Operation", "Tool", "Path"] + [
+        "Loopback, ms" if rtt == 0 else f"{rtt} ms round trip, ms" for rtt in rtts] + ["n", "Errors"]
+    lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    last_op = None
+    for op, tool, how in _variants(comp):
+        cells = []
+        n, errors = None, 0
+        for rtt in rtts:
+            r = _comp_row(comp, rtt, op, tool, how)
+            if r is None:
+                cells.append("-")
+                continue
+            n, errors = r["n"], errors + r["errors"]
+            med = _ms(r["median_ms"])
+            if best.get((op, rtt)) == r["median_ms"]:
+                med = f"**{med}**"
+            cells.append(f"{med} ({_ms(r['min_ms'])} to {_ms(r['max_ms'])})")
+        verified = any((_comp_row(comp, rtt, op, tool, how) or {}).get("parts", {}).get("verify_ms")
+                       for rtt in rtts)
+        path = SHORT_PATHS.get(how, how) + (", verified †" if verified else "")
+        name = comp["ops"][op] if op != last_op else ""
+        last_op = op
+        lines.append("| " + " | ".join([name, tool, path] + cells + [str(n), str(errors)]) + " |")
+    return "\n".join(lines)
+
+
+def competitor_figure(comp: dict, path: Path) -> None:
+    """Each tool's default path, loopback and 20 ms, on one log axis per operation."""
+    rtts = [c["rtt_ms"] for c in comp["conditions"]]
+    groups = []
+    for title, ops in (("Commands and files", FILE_OPS), ("SKILL calls, answered by a stand-in", SKILL_OPS)):
+        items = []
+        for op in ops:
+            rows = [(tool, how) for o, tool, how in _variants(comp)
+                    if o == op and (tool, how) in DEFAULT_PATHS]
+            items.append((op, rows))
+        groups.append((title, items))
+    values = [r["median_ms"] for r in comp["rows"]]
+    lo, hi = math.floor(math.log10(min(values))), math.ceil(math.log10(max(values)))
+    W, x0, pw, row, sub = 1000, 330, 470, 22, 24
+    nrows = sum(len(rows) for _, items in groups for _, rows in items)
+    nsubs = sum(len(items) for _, items in groups)
+    H = 30 + len(groups) * 34 + nsubs * sub + nrows * row + 86
+
+    def sx(v):
+        return x0 + pw * (math.log10(v) - lo) / (hi - lo)
+
+    out = _svg_open(W, H, "fig-comp", "Bifrost, virtuoso-bridge-lite and skillbridge over SSH",
+                    "For each operation, one row per tool on its default path: a blue dot for the "
+                    "median at loopback and an orange dot at a 20 ms round trip, milliseconds on "
+                    "a log scale, both values written at the right. Commands and files above "
+                    "(Bifrost and virtuoso-bridge-lite), SKILL calls below (virtuoso-bridge-lite "
+                    "and skillbridge).")
+    plot_top, y = 30, 30
+    marks = []
+    for title, items in groups:
+        y += 22
+        marks.append(f"<text x='20' y='{y}' font-weight='bold'>{title}</text>")
+        y += 12
+        for op, rows in items:
+            y += sub - 6
+            marks.append(f"<text x='20' y='{y}' fill='{MUTED}'>{html.escape(comp['ops'][op])}</text>")
+            y += 6
+            for tool, how in rows:
+                cy = y + row / 2 - 2
+                checked = any((_comp_row(comp, rtt, op, tool, how) or {}).get("parts", {})
+                              .get("verify_ms") for rtt in rtts)
+                label = (f"{tool} ({SHORT_PATHS.get(how, how).split(',')[0]}"
+                         + (", checked)" if checked else ")"))
+                marks.append(f"<text x='{x0 - 12}' y='{cy + 4:.1f}' text-anchor='end'>"
+                             f"{html.escape(label)}</text>")
+                pts = [(_comp_row(comp, rtt, op, tool, how) or {}).get("median_ms") for rtt in rtts]
+                pts = [(v, CONDITION_COLOURS[rtt]) for v, rtt in zip(pts, rtts) if v]
+                if len(pts) == 2:
+                    marks.append(f"<line x1='{sx(pts[0][0]):.1f}' x2='{sx(pts[1][0]):.1f}' "
+                                 f"y1='{cy:.1f}' y2='{cy:.1f}' stroke='#9a9a9a' stroke-width='2'/>")
+                for v, col in pts:
+                    marks.append(f"<circle cx='{sx(v):.1f}' cy='{cy:.1f}' r='5' fill='{col}' "
+                                 "stroke='white' stroke-width='2'/>")
+                marks.append(f"<text x='{x0 + pw + 16}' y='{cy + 4:.1f}' fill='{MUTED}'>"
+                             + " / ".join(_ms(v) for v, _ in pts) + " ms</text>")
+                y += row
+    bottom = y + 2
+    out += [f"<line x1='{sx(10 ** k):.1f}' x2='{sx(10 ** k):.1f}' y1='{plot_top}' "
+            f"y2='{bottom}' stroke='{GRID}'/>" for k in range(lo, hi + 1)]
+    out += marks
+    for k in range(lo, hi + 1):
+        out.append(f"<text x='{sx(10 ** k):.1f}' y='{bottom + 18}' text-anchor='middle'>"
+                   f"{10 ** k:g}</text>")
+    out.append(f"<text x='{x0 + pw / 2}' y='{bottom + 40}' text-anchor='middle'>"
+               "milliseconds, median of the attempts (log scale)</text>")
+    ly = bottom + 66
+    for k, (rtt, text) in enumerate(((0, "loopback"),
+                                     (20, "20 ms round trip, 10 ms each way"))):
+        x = x0 + k * 220
+        out.append(f"<circle cx='{x}' cy='{ly - 4}' r='5' fill='{CONDITION_COLOURS[rtt]}'/>")
+        out.append(f"<text x='{x + 12}' y='{ly}'>{text}</text>")
+    out.append("</svg>")
+    path.write_text("\n".join(out) + "\n")
+
+
+def competitor_section(comp: dict, n: int) -> str:
+    env, tools = comp["environment"], comp["tools"]
+    rtts = [c["rtt_ms"] for c in comp["conditions"]]
+    far = max(rtts)
+
+    def med(op, tool, how, rtt):
+        r = _comp_row(comp, rtt, op, tool, how)
+        return r["median_ms"] if r else None
+
+    def pair(op, tool, how):
+        return f"{_ms(med(op, tool, how, 0))} / {_ms(med(op, tool, how, far))} ms"
+
+    def lower_first(text):
+        return text[0].lower() + text[1:]
+
+    B, V, S = "Bifrost", "virtuoso-bridge-lite", "skillbridge"
+    bp, vcm, vpm = "paramiko", "OpenSSH, ControlMaster", "paramiko"
+    vd, su, stcp = ("its tunnel and daemon", "Unix socket (its default), through ssh -N -L",
+                    "TCP, through ssh -N -L")
+    up = {rtt: _comp_row(comp, rtt, "upload_100kB", B, bp)["parts"] for rtt in rtts}
+    total = sum(r["n"] for r in comp["rows"])
+    wrong = sum(r["errors"] for r in comp["rows"])
+    opened = {rtt: st.median(_comp_row(comp, rtt, "connect_skill", V, vd)["parts"]["open_ms"])
+              for rtt in rtts}
+    dl = {rtt: min((r for r in comp["rows"] if r["op"] == "download_1MB" and r["rtt_ms"] == rtt),
+                   key=lambda r: r["median_ms"]) for rtt in rtts}
+    unavailable = "\n".join(
+        f"- **{u['tool']}**, {', '.join(lower_first(comp['ops'][o]) for o in u['ops'])}: {u['why']}"
+        for u in comp["not_available"])
+    commits = ", ".join(f"{t} {v['commit'][:7]}" for t, v in tools.items())
+    skill_best = {(r["tool"], r["how"]) for op in SKILL_OPS for rtt in rtts
+                  for r in [min((x for x in comp["rows"] if x["op"] == op and x["rtt_ms"] == rtt),
+                                key=lambda x: x["median_ms"])]}
+    skill_lead = (f"{S} over its Unix socket was the fastest SKILL path for every call and "
+                  "both conditions" if skill_best == {(S, su)} else
+                  "No one SKILL path was fastest everywhere (the bold entries say which was)")
+    small_extra = med("skill_small", S, su, far) - med("skill_small", S, su, 0)
+    one_trip = ", about one round trip," if 0.8 * far <= small_extra <= 1.3 * far else ""
+    vbl_up = min(med("upload_100kB", V, h, far) for h in (vcm, vpm))
+    transfer_note = (f"Bifrost's transfer alone, {_ms(up[far]['transfer_ms'])} ms at {far} ms, is quicker "
+                     f"than either unchecked upload; reading the file back to check it costs the "
+                     "rest, which is the price of knowing it arrived."
+                     if up[far]["transfer_ms"] < vbl_up else
+                     "Reading the file back to check it is what costs Bifrost the difference.")
+    return f"""## {n}. Against virtuoso-bridge-lite and skillbridge, over SSH
+
+**Question.** Where a site allows SSH, how fast is each tool at the work it
+can do there: open a connection, run a command, move a file, call SKILL?
+
+**Setup.** Each tool ran through its own published code, unmodified
+({commits}), against one OpenSSH server on this machine, the same account
+and key. Two conditions: loopback, and a {far} ms round trip
+({comp['conditions'][1]['how']}), which every tool's traffic rides, tunnels
+included. There is no Virtuoso here: a
+stand-in plays Virtuoso's side of each tool's SKILL daemon and answers at
+once, so the SKILL rows time each tool's path to Virtuoso and back, not
+Virtuoso's evaluation. Every result was checked (the command's output, the
+SHA-256 of every file moved, the exact reply of every SKILL call), and a
+wrong answer counts as an error: {wrong} errors in {total:,} timed
+operations. Medians, with the fastest and slowest attempt; the fastest
+median of each operation is in bold.
+
+{competitor_measured_table(comp)}
+
+† Bifrost's upload reads the file back and compares its hash before it
+reports success; the others do not check what arrived. Of its
+{_ms(_comp_row(comp, 0, 'upload_100kB', B, bp)['median_ms'])} ms at loopback, {_ms(up[0]['transfer_ms'])} ms is the transfer and
+{_ms(up[0]['verify_ms'])} ms the check; at {far} ms, {_ms(up[far]['transfer_ms'])} ms and {_ms(up[far]['verify_ms'])} ms.
+
+Not measured, because the tool does not offer it:
+
+{unavailable}
+
+![Bifrost, virtuoso-bridge-lite and skillbridge over SSH](figures/competitors.svg)
+
+*Each tool on its default path: the median at loopback (blue) and at a
+{far} ms round trip (orange), milliseconds on a log scale, both written at
+the right. The table above has every path.*
+
+**Reading.** Each pair of times is loopback / {far} ms round trip.
+
+- **Commands.** Bifrost ran a short command in {pair('shell', B, bp)};
+  virtuoso-bridge-lite's default, OpenSSH with ControlMaster, in
+  {pair('shell', V, vcm)}. A first command on a cold connection: Bifrost
+  {pair('connect_shell', B, bp)}, virtuoso-bridge-lite {pair('connect_shell', V, vcm)}.
+  Bifrost's other path, the `ssh` binary it falls back to without paramiko,
+  opens a connection per command and pays for it every time
+  ({pair('shell', B, 'ssh binary')}).
+- **Files.** The fastest 1 MB download was {dl[0]['tool']} ({SHORT_PATHS.get(dl[0]['how'], dl[0]['how'])}, {_ms(dl[0]['median_ms'])} ms)
+  at loopback and {dl[far]['tool']} ({SHORT_PATHS.get(dl[far]['how'], dl[far]['how'])}, {_ms(dl[far]['median_ms'])} ms) at {far} ms. A
+  100 kB upload: Bifrost {pair('upload_100kB', B, bp)}, checked;
+  virtuoso-bridge-lite {pair('upload_100kB', V, vcm)}, unchecked.
+  {transfer_note}
+- **SKILL.** {skill_lead}: a short reply in {pair('skill_small', S, su)}{one_trip}
+  and a 1 MB reply in {pair('skill_1MB', S, su)}. virtuoso-bridge-lite took
+  {pair('skill_small', V, vd)} for a short reply and {pair('skill_1MB', V, vd)}
+  for 1 MB. Opening its SKILL path took {pair('connect_skill', V, vd)}, of
+  which starting its tunnel and daemon was a near-constant
+  {_ms(opened[0])} / {_ms(opened[far])} ms: a fixed cost, not the network. Bifrost has no
+  row here: its SKILL is typed into the CIW and read back from the screen.
+- **skillbridge over TCP.** A short call took {pair('skill_small', S, stcp)},
+  against {pair('skill_small', S, su)} over its Unix socket. Its client sends a
+  request's length and body as two small writes, and Nagle's algorithm with
+  the delayed acknowledgement holds the second.
+
+**Found while building the harness.**
+
+- skillbridge's server takes one client at a time, with a listen backlog
+  of 0: any connection that only checks the port breaks the next client.
+  The harness checks readiness from `/proc/net/tcp` and `/proc/net/unix`
+  instead of connecting.
+- virtuoso-bridge-lite's paramiko backend refuses
+  `StrictHostKeyChecking yes`, because OpenSSH 9.6 reports that setting as
+  `true`. The harness leaves the option at its default.
+- Bifrost's own verified upload was slow and is fixed: unpipelined SFTP
+  writes, a new SFTP channel per call, and a remote checksum that stalled
+  the next write. A file under a megabyte is now read back over the same
+  channel and hashed here, which is faster and a stronger check than
+  trusting the far side's `md5sum`.
+
+**What this does not show.** {env['machine']}. The {far} ms condition adds
+latency only, not limited bandwidth or loss. The SKILL rows leave out
+Virtuoso's own evaluation time, which a real call adds to every tool alike,
+and Bifrost's SKILL path, which needs a Virtuoso and was not measured. Python
+{env['python']}, paramiko {env['paramiko']}, {env['openssh'].split(',')[0]}.
+
+**How it was run.** The SSH server, as set up for this run:
+
+```
+apt-get install -y openssh-server openssh-client
+useradd -m eda
+ssh-keygen -t ed25519 -N "" -f /root/.ssh/bench_key
+install -d -m700 -o eda -g eda /home/eda/.ssh
+install -m600 -o eda -g eda /root/.ssh/bench_key.pub /home/eda/.ssh/authorized_keys
+ssh-keygen -A && mkdir -p /run/sshd
+/usr/sbin/sshd -p 2222 -o ListenAddress=127.0.0.1 -o PasswordAuthentication=no \\
+    -o PermitRootLogin=no -o AllowUsers=eda
+mkdir -p /opt/bench && cd /opt/bench
+git clone https://github.com/Arcadia-1/virtuoso-bridge-lite && git -C virtuoso-bridge-lite checkout {tools[V]['commit'][:7]}
+git clone https://github.com/unihd-cag/skillbridge && git -C skillbridge checkout {tools[S]['commit'][:7]}
+python3 -m venv venv && venv/bin/pip install -e ./skillbridge -e ./virtuoso-bridge-lite -e <bifrost>/server paramiko
+```
+
+Then, from the repository, on an otherwise idle machine (about 11 minutes):
+
+```
+/opt/bench/venv/bin/python benchmark/competitors/bench.py \\
+    --vbl /opt/bench/virtuoso-bridge-lite --skillbridge /opt/bench/skillbridge \\
+    --key /root/.ssh/bench_key
+```
+
+How each tool works, from its own pages:
+
+{competitor_table()}"""
 
 
 # ------------------------------------------------------------------ report
@@ -761,7 +1075,7 @@ def _sky_reading(sky: dict) -> str:
 
 
 def report(opt: dict, hs: dict, sky: dict | None, before: dict | None,
-           ch: dict | None) -> str:
+           ch: dict | None, comp: dict | None = None) -> str:
     opt_table, f = optimiser_table(opt)
     hs_table, _ = highsigma_table(hs)
     o5, b5 = f[("ota_5t", "pattern_search")], f[("ota_5t", "bayesian")]
@@ -779,7 +1093,8 @@ def report(opt: dict, hs: dict, sky: dict | None, before: dict | None,
         ("| Design tasks on a real PDK: 5T OTA, two-stage OTA | "
          + ("measured | ngspice simulations with SKY130 device models; every final design "
             "re-simulated independently |" if sky_done else "not measured yet | |")),
-        "| Design tasks: LDO, comparator | not measured yet | |",
+        ("| Design tasks: LDO, comparator | dropped | the owner's decision (2026-12-05): "
+         "the two OTAs are enough |"),
         ("| Sizing on formulas with a known optimum | measured | evaluations of analytic "
          "circuit models (square-law OTAs), not simulations |"),
         ("| High-sigma yield against exact failure rates | measured | full runs on formulas "
@@ -788,15 +1103,17 @@ def report(opt: dict, hs: dict, sky: dict | None, before: dict | None,
          + ("measured, loopback | the server's own channel code on a live Xvnc desktop, the VNC "
             "server and client on one machine, so no network latency |"
             if ch_done else "not measured yet | needs the live Xvnc rig |")),
-        ("| Against virtuoso-bridge-lite and skillbridge | not measured | needs a licensed "
-         "Virtuoso; how each works is cited from its own pages, and no number is quoted "
-         "for either |"),
+        ("| Against virtuoso-bridge-lite and skillbridge, over SSH | "
+         + ("measured, loopback and a 20 ms round trip | each tool's own code over one SSH "
+            "server; a stand-in answers for Virtuoso, so SKILL calls time each tool's path, "
+            "not Virtuoso's evaluation |" if comp else
+            "not measured | how each works is cited from its own pages |")),
     ]
     out = ["""# Bifrost benchmark: what is measured so far
 
 Generated by `benchmark/summarise.py` from `benchmark/results/*.json`; every
-number below is read from those files. Nothing here was run on Virtuoso or
-against a competitor: the table says what each part is.
+number below is read from those files. Nothing here was run on Virtuoso: the
+table says what each part is.
 
 """ + "\n".join(status)]
 
@@ -1100,19 +1417,15 @@ adds a round trip per frame and per batch of keystrokes, and a slower link
 lowers every number above. Only the channels the rig has are measured; SSH,
 a shared filesystem and a real desktop's clipboard are not.""")
         n += 1
-    out.append(f"""## {n}. Against virtuoso-bridge-lite and skillbridge
+    if comp:
+        out.append(competitor_section(comp, n))
+    else:
+        out.append(f"""## {n}. Against virtuoso-bridge-lite and skillbridge
 
-Both need a licensed Virtuoso to run, and this environment has none, so
-nothing was measured against them. Neither publishes throughput or latency
-figures that we could find, so none is quoted. What can be compared without
-running them is how each one works, from its own pages:
+Not measured: run `benchmark/competitors/bench.py`. How each works, from its
+own pages:
 
-{competitor_table()}
-
-The mechanisms differ in kind: the other two talk to Virtuoso over a socket,
-Bifrost over a VNC desktop. A socket does not depend on painting and reading
-the screen, as the pixel channel does, but how fast either tool is has not
-been measured here, and this report does not guess.""")
+{competitor_table()}""")
 
     out.append("""## Reproduce
 
@@ -1124,6 +1437,7 @@ PYTHONPATH=server/src python3 benchmark/yield/coverage.py 30
 tests/integration/rig.sh start
 PYTHONPATH=server/src python3 benchmark/channels/bench.py 3
 tests/integration/rig.sh stop
+/opt/bench/venv/bin/python benchmark/competitors/bench.py --vbl <dir> --skillbridge <dir> --key <key>
 python3 benchmark/summarise.py
 ```
 """)
@@ -1141,13 +1455,16 @@ def web_page(report_text: str) -> str:
     two cannot disagree."""
     body = report_text.split("\n", 1)[1]            # drop the report's own title
     first, rest = body.lstrip("\n").split("\n\n", 1)
-    # The site shows the design and learning results only; the channel and
-    # tool-comparison sections stay in REPORT.md (owner, 2026-12-05).
-    rest = re.sub(r"^## \d+\. (Channels|Against)[^\n]*\n.*?(?=^## )", "", rest,
-                  flags=re.M | re.S)
+    # The pixel-channel section stays in REPORT.md (owner, 2026-12-05: the
+    # pixel channel is too slow to be worth comparing); the comparison with
+    # the other tools over SSH is on the site. The sections are numbered again
+    # so the page has no gap.
+    rest = re.sub(r"^## \d+\. Channels[^\n]*\n.*?(?=^## )", "", rest, flags=re.M | re.S)
     rest = "\n".join(line for line in rest.split("\n")
-                     if not line.startswith(("| Channels", "| Against", "tests/integration/rig.sh",
+                     if not line.startswith(("| Channels", "tests/integration/rig.sh",
                                              "PYTHONPATH=server/src python3 benchmark/channels")))
+    counter = iter(range(1, 100))
+    rest = re.sub(r"^## \d+\. ", lambda m: f"## {next(counter)}. ", rest, flags=re.M)
 
     def figure(m):
         svg = (FIGURES / m.group(2)).read_text().strip()
@@ -1166,7 +1483,7 @@ def web_page(report_text: str) -> str:
     return f"""---
 layout: ../../layouts/BifrostLayout.astro
 title: "Benchmark - Bifrost"
-description: "Measured, not claimed: the optimisers on SKY130 circuits with ngspice, sizing on formulas with a known optimum, and high-sigma yield against exact answers."
+description: "Measured, not claimed: the optimisers on SKY130 circuits with ngspice, sizing on formulas with a known optimum, high-sigma yield against exact answers, and Bifrost against virtuoso-bridge-lite and skillbridge over SSH."
 sidebar: true
 sidebarTitle: "Benchmark"
 ---
@@ -1189,6 +1506,7 @@ def main() -> None:
     hs = json.loads((RESULTS / "highsigma.json").read_text())
     sky, ch = _load("design_sky130.json"), _load("channels.json")
     before = _load("channels_before_v2.json")
+    comp = _load("competitors.json")
     write_csv(RESULTS / "optimisers.csv", optimiser_rows(opt))
     write_csv(RESULTS / "highsigma.csv", highsigma_table(hs)[1])
     optimiser_figure(opt, FIGURES / "optimisers.svg")
@@ -1200,7 +1518,10 @@ def main() -> None:
     if ch and ch.get("complete"):
         write_csv(RESULTS / "channels.csv", channel_rows(before, ch))
         channel_figure(before, ch, FIGURES / "channels.svg")
-    text = report(opt, hs, sky, before, ch)
+    if comp:
+        write_csv(RESULTS / "competitors.csv", competitor_rows(comp))
+        competitor_figure(comp, FIGURES / "competitors.svg")
+    text = report(opt, hs, sky, before, ch, comp)
     (HERE / "REPORT.md").write_text(text)
     print("wrote REPORT.md, results/*.csv, figures/*.svg")
     if len(sys.argv) == 3 and sys.argv[1] == "--web":

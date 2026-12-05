@@ -126,51 +126,23 @@ Also 2026-12-05: learning the circuit (`surrogate.py`, `bayesopt.py`,
 (`benchmark/channels/bench.py --repo` for a baseline), high-sigma coverage.
 BACKLOG items 31 and 32 say what is left. For Channel v2 (session A): on the rig, 4-bit cells were faster than 8-bit for every payload measured (an 8-bit frame took about twice as long), yet calibration switches to 8 bits when it proves them; see `benchmark/REPORT.md` section 4.
 
-## In progress: the competitor comparison over SSH
+## Done: the competitor comparison over SSH
 
-**State at 2026-12-05 22:15. Branch claude/session-b-learning, pushed.**
+Measured 2026-12-05 (56 rows, both conditions, no errors, in
+`benchmark/results/competitors.json`) and written up as section 5 of
+`benchmark/REPORT.md` by `benchmark/summarise.py`: a table of every path with
+medians and ranges, a chart of each tool's default path, the findings and
+the caveats (the stand-in for Virtuoso, two shared cores, latency without
+bandwidth limits, and Bifrost's upload being the only one that checks what
+arrived). The website's benchmark page carries it as section 4; the pixel
+channel section stays in REPORT.md only. Rerun with the recipe below, then
+`python3 benchmark/summarise.py --web <portfolio>/src/pages/bifrost/benchmark.md`.
 
-Done:
-- The setup is reproducible from the recipe below and was rebuilt from
-  scratch on a fresh container.
-- **Full run complete**, both conditions, 56 rows, no errors, in
-  `benchmark/results/competitors.json`. Numbers are in the commit message of
-  3982893 and in the raw file.
-- **Bifrost's upload was a real bug and is fixed** (commit 957fe5a). A
-  verified 100 kB upload went from 142 ms to 4 ms at loopback. Three causes,
-  each measured: unpipelined SFTP writes (88 ms against 1 ms with putfo),
-  a new SFTP channel per call (46 ms when it alternates with an exec), and
-  the checksum exec itself, which makes the next SFTP write pay about 43 ms
-  because paramiko runs one transport thread. Below a megabyte the file is
-  now read back over the same channel and hashed locally, which is both
-  faster and a stronger check than trusting the far side's md5sum.
-
-Not done, and it is the next thing:
-1. **summarise.py section 5.** Everything needed is in place: the data file,
-   `competitor_table()` for the how-it-works table, and the figure helpers
-   (`_svg_open`, `channel_figure` is the closest model). Write a table of
-   medians per operation and tool with min, max, errors and n; the
-   not-available cells with their reasons from `NOT_AVAILABLE` in bench.py;
-   the three findings below; a chart; and the conditions with their caveats.
-   - **State the upload caveat wherever that row appears.** Bifrost's upload
-     number includes verification and the others do not verify at all. The
-     harness records `parts.verify_ms` and `parts.transfer_ms` for it.
-   - Remove the status row `| Design tasks: LDO, comparator | not measured
-     yet | |` at line 782 and say dropped by the owner.
-   - Update the status row `| Against virtuoso-bridge-lite and skillbridge |
-     not measured |` to measured, with the stand-in caveat.
-   - In `web_page()` at line 1146, stop stripping the `Against` section;
-     keep stripping only `Channels`.
-2. README throughput row: it still says "not measured; no published figures".
-3. Portfolio repo: regenerate the benchmark page, push, confirm the deploy.
-
-**A caveat that must travel with these numbers.** This container has two
-cores, so the SSH server, the delay proxy and the client share them. The
-previous session's four-core run pinned them apart. Absolute times here run
-higher than they would on a machine with cores to spare; comparisons between
-tools are still like for like, because every tool ran under the same
-arrangement. bench.py records which arrangement actually ran, reading sshd's
-affinity from /proc rather than assuming it.
+Next, found by the benchmark: on the rig, 4-bit cells read faster than
+8-bit for every payload, yet calibration switches to 8 bits when it proves
+them (REPORT.md section 4). An 8-bit frame prints the 256-colour palette and
+longer colour codes before its cells, which is the likely cost; measure
+before changing the default.
 
 ### Findings to keep (measured)
 - skillbridge's server takes one client at a time with a listen backlog of 0.
