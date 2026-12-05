@@ -343,7 +343,7 @@ most serious open attempt at agent-native Virtuoso control that we know of.
 | Scope | schematic, hierarchy, layout, symbol, OCEAN, **anything that is a shell command** | schematic, layout, Maestro, Spectre + PSF, SOS check-in/out, GDS | general SKILL RPC |
 | Machine profiles | yes | yes | — |
 | CLI | yes | yes | — |
-| Speed, measured ([benchmark](benchmark/REPORT.md); loopback / 20 ms round trip) | over SSH: a command 2.9 / 45 ms, 1 MB down 47 / 177 ms, a checked 100 kB upload 3.8 / 194 ms; SKILL goes through the CIW, not SSH. VNC alone, on a loopback rig: exact reads up to 41 kB/s | over SSH: a command 9.6 / 70 ms, 1 MB down 15 / 290 ms, an unchecked 100 kB upload 22 / 80 ms, a SKILL call 44 / 85 ms, its SKILL path opened in 1.6 / 1.7 s | SKILL only: a call 0.53 / 21 ms over its Unix socket, 44 / 65 ms over TCP |
+| Speed, measured ([benchmark](benchmark/REPORT.md); loopback / 20 ms round trip) | over SSH: a command 2.9 / 45 ms, 1 MB down 47 / 177 ms, a checked 100 kB upload 3.8 / 194 ms; SKILL goes through the CIW, not SSH. VNC alone, on a loopback rig: exact reads up to 41 kB/s | over SSH: a command 9.6 / 70 ms, 1 MB down 15 / 290 ms, an unchecked 100 kB upload 22 / 80 ms | carries SKILL only; SKILL calls are not compared, because Bifrost does not send SKILL over SSH |
 | Agent skills shipped | 8 skills + 17 commands | 4 (virtuoso, spectre, netlist, optimizer) | none |
 | Read integrity | CRC-checked pixels, byte-exact | native, the transport is reliable | native |
 | **Circuit recognition** | **pairs, mirrors, ratios, cascodes** | device list | device list |

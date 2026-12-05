@@ -130,11 +130,13 @@ BACKLOG items 31 and 32 say what is left. For Channel v2 (session A): on the rig
 
 Measured 2026-12-05 (56 rows, both conditions, no errors, in
 `benchmark/results/competitors.json`) and written up as section 5 of
-`benchmark/REPORT.md` by `benchmark/summarise.py`: a table of every path with
-medians and ranges, a chart of each tool's default path, the findings and
-the caveats (the stand-in for Virtuoso, two shared cores, latency without
-bandwidth limits, and Bifrost's upload being the only one that checks what
-arrived). The website's benchmark page carries it as section 4; the pixel
+`benchmark/REPORT.md` by `benchmark/summarise.py`, as pictures first: who is
+faster at each task (both conditions), then a bar panel per task, then the
+full table. It compares Bifrost with virtuoso-bridge-lite on commands and
+files only. SKILL calls are timed but not compared, by the owner's decision
+(2026-12-05): Bifrost does not send SKILL over SSH, so it is not in that
+race yet (BACKLOG 35). The pictures are drawn 700 px wide, the website's
+text column, so they show at full size there. The website's benchmark page carries it as section 4; the pixel
 channel section stays in REPORT.md only. Rerun with the recipe below, then
 `python3 benchmark/summarise.py --web <portfolio>/src/pages/bifrost/benchmark.md`.
 
