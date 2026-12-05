@@ -269,6 +269,55 @@ confirms one thing only.
       device (its operating point changes between runs), and ADE does not
       complain that the variable is undefined.
 
+### 7l. The faster channels (never run against a real site)
+
+Only the channels the site allows; skip the rest and say which.
+
+- [ ] `probe_transports()` reports each channel as available or not, with the
+      reason, and `transport_status()` names what serves exec, read and write.
+- [ ] Shared filesystem: the probe finds the mapping (the nonce in
+      `$HOME/fsprobe.txt` read locally); `read_remote_file` on a 20 kB file
+      comes back exactly, and names `sharedfs`.
+- [ ] SSH: with the host key already in `known_hosts`, `shell_run("uname -a")`
+      names `ssh`; with an unknown key, it is refused.
+- [ ] Clipboard: with cut-text forwarding on and `xclip` or `xsel` present, the
+      probe's nonce arrives and a read names `clipboard`.
+- [ ] `pin_transport("read", "vnc")`, then a read: it comes over the pixel
+      channel; unpin and it goes back to the fastest.
+
+### 7m. Several machines (never run on a real farm)
+
+Two machines that share the simulation directory are enough.
+
+- [ ] `farm_add_host(..., confirm=true)`, then `farm_hosts(probe=true)`: each
+      host is usable, or says exactly why not.
+- [ ] `farm_plan` sized from `lmstat`: the budget leaves `farm.leave_free`.
+- [ ] `farm_run(confirm=true)`, `farm_status`, `farm_collect`: every row names
+      its host, and the worst corner matches the same corner run by hand.
+- [ ] `farm_monte_carlo` with 40 iterations on two hosts: each shard's table
+      numbers its rows from its own `?startIter` block (1..20 and 21..40).
+      If they both number from 1, `farm_collect` says the run is incomplete:
+      record that, it means this release does not honour `?startIter`.
+- [ ] Its mean and standard deviation match one 40-iteration run on a single
+      machine with the same seed, and no `duplicated_samples` is reported.
+
+### 7n. The overnight regression run
+
+- [ ] `save_baseline(..., script=..., table=...)` on a verified scratch block.
+- [ ] `run_regressions(confirm=true)` with nothing changed: `quiet: true`.
+- [ ] Change one device in the scratch copy, run it again: the block is listed
+      as regressed, naming the device that moved.
+- [ ] `bifrost regress` from a terminal on the same machine prints nothing and
+      exits 0 when nothing regressed (`echo $?`), and prints the report and
+      exits 1 when something did. Then add it to the scheduler you use.
+
+### 7o. Another agent
+
+- [ ] Gemini CLI: `gemini extensions install ./gemini`, give the VNC password
+      when asked, then `/bf-status`: the tools answer, and `/skills` lists the
+      eight skills.
+- [ ] Any other MCP client you use: `status()` answers and names the next step.
+
 ### 8. Simulation
 
 - [ ] `run_ocean("<a short ocean script>", confirm=true)` returns immediately.
