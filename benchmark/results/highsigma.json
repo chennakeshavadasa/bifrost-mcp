@@ -1,0 +1,78 @@
+{
+ "what": "full high-sigma runs on formulas with exact failure rates; the plain Monte Carlo count is computed, not run",
+ "seeds": 30,
+ "cases": [
+  {
+   "case": "plane at 5 sigma",
+   "truth": 2.866515718791946e-07,
+   "truth_sigma": 4.999999999999999,
+   "interval_covers_truth": "29/30",
+   "error_mean_pct": -0.6392503461010928,
+   "error_rms_pct": 4.387253304190134,
+   "error_max_pct": 10.85898185160168,
+   "simulations_min": 2272,
+   "simulations_max": 2522,
+   "simulations_median": 2272.0,
+   "exploring_runs_median": 22.0,
+   "regions": [
+    1
+   ],
+   "plain_monte_carlo_for_10pct": 1340163207.0653043,
+   "seconds": 16.0
+  },
+  {
+   "case": "plane at 6 sigma",
+   "truth": 9.865876450377012e-10,
+   "truth_sigma": 5.999999999999998,
+   "interval_covers_truth": "28/30",
+   "error_mean_pct": -0.11555704874829228,
+   "error_rms_pct": 4.923773359177763,
+   "error_max_pct": 13.100938121632977,
+   "simulations_min": 2522,
+   "simulations_max": 3000,
+   "simulations_median": 2772.0,
+   "exploring_runs_median": 22.0,
+   "regions": [
+    1
+   ],
+   "plain_monte_carlo_for_10pct": 389382536415.5175,
+   "seconds": 16.1
+  },
+  {
+   "case": "slab, two regions at 5 sigma",
+   "truth": 5.733031437583892e-07,
+   "truth_sigma": 4.864648093129668,
+   "interval_covers_truth": "28/30",
+   "error_mean_pct": 0.334949601356318,
+   "error_rms_pct": 5.406195325072811,
+   "error_max_pct": 9.596169084564377,
+   "simulations_min": 2023,
+   "simulations_max": 2523,
+   "simulations_median": 2273.0,
+   "exploring_runs_median": 23.0,
+   "regions": [
+    2
+   ],
+   "plain_monte_carlo_for_10pct": 670081411.4526522,
+   "seconds": 17.0
+  },
+  {
+   "case": "curved, x0 + 0.1 x1^2 > 6",
+   "truth": 6.1782865084030204e-09,
+   "truth_sigma": 5.694732179002472,
+   "interval_covers_truth": "30/30",
+   "error_mean_pct": -0.2839324056385935,
+   "error_rms_pct": 5.211621865674788,
+   "error_max_pct": 9.871729967229758,
+   "simulations_min": 3000,
+   "simulations_max": 3000,
+   "simulations_median": 3000.0,
+   "exploring_runs_median": 36.0,
+   "regions": [
+    6
+   ],
+   "plain_monte_carlo_for_10pct": 62179051927.10916,
+   "seconds": 30.0
+  }
+ ]
+}
