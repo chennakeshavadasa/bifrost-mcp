@@ -98,9 +98,49 @@ def test_long_signatures_wrap_at_top_level_commas_only() -> None:
 
 
 def test_check_mode_scans_built_pages(tmp_path: Path, capsys) -> None:
-    (tmp_path / "ok.html").write_text("<p>demo_lib/ota_5t</p>")
-    assert make_web.check_built(tmp_path) == 0
+    known = {"tools": 124}
+    (tmp_path / "ok.html").write_text("<p>demo_lib/ota_5t, all 124 tools</p>")
+    assert make_web.check_built(tmp_path, known) == 0
     (tmp_path / "bad.html").write_text("<p>a 90 nm process</p>")
-    assert make_web.check_built(tmp_path) == 1
+    assert make_web.check_built(tmp_path, known) == 1
     assert "bad.html" in capsys.readouterr().out
-    assert make_web.check_built(tmp_path / "empty") == 1   # nothing built is not a pass
+    assert make_web.check_built(tmp_path / "empty", known) == 1   # nothing built is not a pass
+
+
+def test_a_number_the_code_has_outgrown_fails_the_check(tmp_path: Path, capsys) -> None:
+    known = {"tools": 124, "unit tests": 1321, "skills": 8, "commands": 15,
+             "SKILL procedures": 48, "settings": 77, "live VNC tests": 30}
+    page = ("<li><b>124</b> tools</li><li><b>48</b> SKILL procedures</li>"
+            "<li><b>8</b> skills, <b>15</b> /bf-* commands</li>"
+            "<li><b>1,321</b> unit tests, <b>30</b> live VNC tests</li>")
+    assert make_web.stale_numbers(page, known) == []
+    old = page.replace("1,321", "~1,200").replace("124", "115")
+    stale = make_web.stale_numbers(old, known)
+    assert any("115" in s and "124" in s for s in stale)
+    assert any("1,200" in s and "1321" in s for s in stale)
+    (tmp_path / "old.html").write_text(old)
+    assert make_web.check_built(tmp_path, known) == 1
+    assert "out-of-date numbers" in capsys.readouterr().out
+
+
+def test_the_facts_are_read_from_the_code() -> None:
+    f = make_web.facts()
+    assert f["tools"] > 100 and f["settings"] > 50
+    assert f["skills"] == 8 and f["commands"] == 15 and f["SKILL procedures"] >= 40
+    assert f["unit tests"] and f["unit tests"] > 1000
+
+
+def test_the_repositorys_own_docs_state_current_counts() -> None:
+    """README and docs say how many tools, skills, commands and procedures there are.
+
+    Unit tests are left out on purpose: the docs say "1,300+" so that adding a
+    test does not need a README edit. The website states the exact number, and
+    make_web --check holds it to the code before every push.
+    """
+    known = dict(make_web.facts())
+    known["unit tests"] = None
+    root = Path(make_web.__file__).resolve().parent.parent
+    docs = [root / "README.md", root / "HANDOFF.md", *sorted((root / "docs").glob("*.md"))]
+    stale = {str(p.relative_to(root)): make_web.stale_numbers(p.read_text(), known)
+             for p in docs if p.name != "tools.md"}
+    assert not {p: s for p, s in stale.items() if s}

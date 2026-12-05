@@ -470,15 +470,94 @@ def build() -> tuple[str, int, int]:
     return text, len(tools), settings
 
 
-def check_built(directory: Path) -> int:
-    """Scan the built site (every page, not only the reference) before a push."""
+def unit_test_count() -> int | None:
+    """How many unit tests pytest collects now (integration tests apart)."""
+    import subprocess
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "--collect-only", "-q", "tests",
+         "--ignore=tests/integration", "-p", "no:cacheprovider"],
+        cwd=ROOT, capture_output=True, text=True, check=False)
+    match = re.search(r"(\d+) tests? collected", done.stdout)
+    return int(match.group(1)) if match else None
+
+
+def integration_test_count() -> int | None:
+    import subprocess
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "--collect-only", "-q", "tests/integration",
+         "-p", "no:cacheprovider"],
+        cwd=ROOT, capture_output=True, text=True, check=False)
+    match = re.search(r"(\d+) tests? collected", done.stdout)
+    return int(match.group(1)) if match else None
+
+
+def facts() -> dict[str, int | None]:
+    """What the site may say about the code, worked out from the code now."""
+    _text, n_tools, n_settings = build()
+    return {
+        "tools": n_tools,
+        "settings": n_settings,
+        # Every definition, nested helpers included (ag_hierWalk is indented).
+        "SKILL procedures": len(re.findall(
+            r"^\s*procedure\(", (ROOT / "skill" / "agent.il").read_text(), re.MULTILINE)),
+        "skills": len(list((ROOT / "plugin" / "skills").glob("*/SKILL.md"))),
+        "commands": len(list((ROOT / "plugin" / "commands").glob("*.md"))),
+        "unit tests": unit_test_count(),
+        "live VNC tests": integration_test_count(),
+    }
+
+
+#: How the site states each fact: a number, maybe with a thousands comma, then
+#: the noun. Each match is compared with facts(); "(\d+) tools" also catches
+#: "the 124 tools" and "All 124 tools".
+CLAIMS = {
+    "tools": r"([\d,]+)\s+(?:Bifrost\s+)?tools\b",
+    "settings": r"([\d,]+)\s+(?:configuration\s+)?settings\b",
+    "SKILL procedures": r"([\d,]+)\s+SKILL\s+procedures\b",
+    "skills": r"([\d,]+)\s+skills\b",
+    "commands": r"([\d,]+)\s+(?:/bf-\*\s+)?commands\b",
+    "unit tests": r"([\d,]+)\s+unit\s+tests\b",
+    "live VNC tests": r"([\d,]+)\s+live\s+VNC\s+tests\b",
+}
+
+
+def stale_numbers(text: str, known: dict[str, int | None]) -> list[str]:
+    """Every number on a page that no longer matches the code."""
+    # A tag becomes a space: "<li>124 tools</li><li>48 ..." must not read "tools48".
+    plain = html.unescape(re.sub(r"<[^>]+>", " ", text))
+    out = []
+    for name, pattern in CLAIMS.items():
+        want = known.get(name)
+        if want is None:
+            continue
+        for m in re.finditer(pattern, plain):
+            said = int(m.group(1).replace(",", ""))
+            if said != want:
+                out.append(f"says {m.group(0)!r}, the code has {want}")
+    return out
+
+
+def check_built(directory: Path, known: dict[str, int | None] | None = None) -> int:
+    """Scan the built site (every page, not only the reference) before a push.
+
+    Two checks: nothing forbidden is published, and every count the site
+    states about the code (tools, settings, SKILL procedures, skills,
+    commands, unit and live VNC tests) is the count the code has now.
+    """
     pages = sorted(directory.rglob("*.html"))
+    known = facts() if known is None else known
     bad = {str(page): forbidden(page.read_text()) for page in pages}
     bad = {page: found for page, found in bad.items() if found}
     for page, found in bad.items():
         print(f"{page}: {found}")
-    print(f"make_web --check: {len(pages)} pages, {len(bad)} with forbidden text")
-    return 1 if bad or not pages else 0
+    stale = {str(page): stale_numbers(page.read_text(), known) for page in pages}
+    stale = {page: found for page, found in stale.items() if found}
+    for page, found in stale.items():
+        for line in found:
+            print(f"{page}: {line}")
+    print(f"make_web --check: {len(pages)} pages, {len(bad)} with forbidden text, "
+          f"{len(stale)} with out-of-date numbers")
+    return 1 if bad or stale or not pages else 0
 
 
 if __name__ == "__main__":

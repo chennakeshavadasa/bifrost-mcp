@@ -169,7 +169,7 @@ back entirely if any single write fails.
 ## What to read next
 
 - [concepts.md](concepts.md) — why it works this way
-- [tools.md](tools.md) — all 106 tools
+- [tools.md](tools.md) — all 124 tools
 - [configuration.md](configuration.md) — every setting
 - [architecture.md](architecture.md) — the shape of the code
 - [manual-test-checklist.md](manual-test-checklist.md) — **validating against a
