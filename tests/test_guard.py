@@ -78,3 +78,15 @@ def test_confirmation_is_required_until_switched_off() -> None:
     guard.vet_confirm(True, "set_param")
     cfg.safety.confirm_writes = False
     guard.vet_confirm(False, "set_param")
+
+
+def test_zero_turns_the_rate_limit_off_but_not_the_stop() -> None:
+    cfg = Config()
+    cfg.safety.actions_per_minute = 0
+    guard = Guard(cfg)
+    for _ in range(10_000):
+        guard.charge()
+    assert not guard._events            # nothing counted when it is off
+    guard.stop("operator pressed stop")
+    with pytest.raises(StoppedByUser):
+        guard.charge()

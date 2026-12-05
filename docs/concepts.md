@@ -72,8 +72,10 @@ and the wrong contents is rejected — a stale copy would otherwise be read
 instead of the real result for a whole session, silently.
 
 **Nothing about the guarantees changes with the channel**: writes verified by
-readback, the PDK boundary before any read, the stop flag and rate limit, and
-a result that names the transport behind it. Only the speed differs.
+readback, the PDK boundary before any read, the stop flag, and a result that
+names the transport behind it. Only the speed differs. The rate limit guards
+only the shared desktop (VNC typing and clicks), against a runaway loop; it
+would slow the fast channels for no gain, and 0 turns it off.
 
 ## The PDK boundary
 

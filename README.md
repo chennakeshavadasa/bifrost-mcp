@@ -44,8 +44,10 @@ Which channels exist is measured, never assumed.
 
 The capabilities and the guarantees are identical on every channel — writes
 verified by reading them back, the PDK boundary before any read, the stop
-flag and rate limit, and a result that names the transport that produced it.
-Only the speed differs. [How it works](docs/concepts.md).
+flag, and a result that names the transport that produced it. Only the speed
+differs. (The rate limit guards the shared desktop alone, against a runaway
+loop: it counts VNC typing and clicks, and `safety.actions_per_minute = 0`
+turns it off.) [How it works](docs/concepts.md).
 
 It also turns out that channel is enough for a **real shell**. `shell_run`
 executes a command on the EDA box and returns stdout, stderr and the exit

@@ -22,7 +22,8 @@ What does **not** change with the transport:
 
 * every write is verified by reading it back and comparing a checksum;
 * every read and every command passes the PDK boundary first;
-* the stop flag, the rate limit and the audit record apply the same way;
+* the stop flag and the audit record apply the same way (the rate limit
+  guards only the shared desktop, so it counts VNC typing and clicks);
 * every result says which transport produced it, so a number can always be
   traced to how it was obtained.
 

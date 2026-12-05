@@ -656,7 +656,8 @@ def run_on(session, host: Host, script: str, *, timeout_s: float = 60.0):
     taken from the agent, and the tool that calls this has already asked for
     confirmation where it changes anything; so the shell's confirm rule is
     satisfied explicitly rather than skipped. Every other guard (stop flag,
-    rate limit, forbidden text, the PDK boundary) applies on every route.
+    forbidden text, the PDK boundary) applies on every route; the desktop
+    rate limit applies where a route types onto the VNC desktop.
     """
     command = wrap(host, script)
     if host.route == "ssh":

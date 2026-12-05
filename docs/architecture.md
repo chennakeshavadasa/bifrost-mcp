@@ -21,8 +21,9 @@ Nothing is assumed about which channels exist -- `probe_transports` measures.
 
 What does not vary with the channel is everything that makes a result
 checkable: writes verified by readback, the PDK boundary consulted before any
-read, the stop flag and rate limit, and a result that names the transport
-that produced it.
+read, the stop flag, and a result that names the transport that produced it.
+The rate limit is the exception, on purpose: it guards the shared desktop
+against a runaway loop, so it counts VNC typing and clicks and nothing else.
 
 ## Layers
 

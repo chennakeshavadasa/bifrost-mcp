@@ -47,7 +47,7 @@ class StoppedByUser(VVError):
 
 class RateLimited(VVError):
     code = "rate_limited"
-    hint = "Too many actions in the configured window. Wait, or raise limits.actions_per_minute."
+    hint = "Too many desktop actions in the last minute: wait, or raise safety.actions_per_minute (0 turns the limit off)."
 
 
 class TypingVerificationFailed(VVError):

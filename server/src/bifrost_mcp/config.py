@@ -168,7 +168,9 @@ class SafetyCfg:
     write_libs: list[str] = field(default_factory=lambda: ["agent_scratch"])
     #: When true, mutating tools report what they would do and change nothing.
     dry_run: bool = False
-    #: Hard ceiling on actions per minute (typing runs, clicks, uploads).
+    #: Ceiling on desktop actions per minute (typing runs, key presses,
+    #: clicks): a guard against a runaway loop on the shared VNC desktop.
+    #: SSH and the shared filesystem are not counted. 0 turns it off.
     actions_per_minute: int = 240
     #: Refuse to type anything matching these (case-insensitive) substrings.
     #: Defence in depth against an agent improvising a destructive SKILL form.

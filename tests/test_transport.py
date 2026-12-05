@@ -14,7 +14,7 @@ import pytest
 from bifrost_mcp import clipboard as clip
 from bifrost_mcp import sshlink
 from bifrost_mcp.config import Config
-from bifrost_mcp.errors import PdkBoundaryViolation
+from bifrost_mcp.errors import PdkBoundaryViolation, RateLimited, StoppedByUser
 from bifrost_mcp.guard import Guard
 from bifrost_mcp.transport import (
     EXEC,
@@ -417,3 +417,59 @@ def test_an_ssh_read_of_a_home_path_asks_for_home(monkeypatch) -> None:
     monkeypatch.setattr("subprocess.run", fake_run)
     assert link.read_file("~/.bifrost/sim/t.txt") == b"AGRES v=1\n"
     assert seen["argv"][-1] == "cat ~/.bifrost/sim/t.txt"
+
+
+# ---------------- the rate limit guards the desktop, not the fast channels
+class _FakeParamiko:
+    """Just enough of paramiko.SSHClient for SshLink.run."""
+
+    def exec_command(self, command, timeout=None):
+        class Stream:
+            def __init__(self, text):
+                self.text = text
+
+                class Channel:
+                    @staticmethod
+                    def recv_exit_status():
+                        return 0
+                self.channel = Channel()
+
+            def read(self):
+                return self.text.encode()
+        return None, Stream("ok\n"), Stream("")
+
+
+def test_ssh_commands_are_not_charged_against_the_desktop_rate_limit() -> None:
+    cfg = Config()
+    cfg.ssh.host = "eda1"
+    cfg.safety.actions_per_minute = 1
+    guard = Guard(cfg)
+    link = sshlink.SshLink(cfg, guard)
+    link._client = _FakeParamiko()
+    for _ in range(50):
+        assert link.run("ls /proj/demo").exit_code == 0
+    assert not guard._events
+    guard.stop("operator pressed stop")          # the stop still holds over SSH
+    with pytest.raises(StoppedByUser):
+        link.run("ls /proj/demo")
+
+
+def test_typing_on_the_desktop_is_still_charged() -> None:
+    from bifrost_mcp.vnc import VncLink
+    cfg = Config()
+    cfg.safety.actions_per_minute = 2
+    guard = Guard(cfg)
+    link = VncLink(cfg, guard)
+
+    def press() -> None:
+        try:
+            link.press("a")
+        except RateLimited:
+            raise
+        except Exception:  # noqa: BLE001 - not connected; the charge comes first
+            pass
+
+    press()
+    press()
+    with pytest.raises(RateLimited, match="limit is 2"):
+        press()

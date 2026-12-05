@@ -51,10 +51,14 @@ host is refused unless `trust_on_first_use` is set, and a host whose key has
 *changed* is refused either way.
 
 What does not change with the channel: writes are verified by reading them
-back, reads pass the PDK boundary, the stop flag and rate limit apply, and
+back, reads pass the PDK boundary, the stop flag applies, and
 **every result names the transport that produced it**. Only the speed differs.
 Report that name when you quote a number — a result that cannot say how it was
 obtained cannot be checked.
+
+The rate limit counts only what touches the shared desktop (VNC typing and
+clicks). If it trips, something is looping: stop and find out what, rather
+than asking the designer to raise it.
 
 `transport_status()` says what is serving what. `pin_transport("read", "vnc")`
 forces one channel; a pin that cannot be honoured fails loudly rather than

@@ -330,9 +330,10 @@ class SshLink:
             workdir: str = "", max_bytes: int = 60_000):
         """Run a command. Same guards as the VNC shell, in the same order.
 
-        Opening a faster channel does not relax anything: the stop flag, the
-        rate limit, the forbidden-text list and the PDK boundary all apply
-        before a byte leaves this machine.
+        Opening a faster channel does not relax anything that protects the
+        design: the stop flag, the forbidden-text list and the PDK boundary all
+        apply before a byte leaves this machine. The desktop rate limit does
+        not: SSH does not touch the shared desktop it exists to protect.
         """
         from .shell import ShellResult, vet
 
@@ -340,7 +341,6 @@ class SshLink:
         vet(command)
         self.guard.vet_text(command)
         self.guard.pdk.vet_command(command, tool="ssh")
-        self.guard.charge(1)
 
         import time
         started = time.monotonic()
@@ -371,7 +371,6 @@ class SshLink:
         """Read a file. The PDK boundary is consulted first, as everywhere."""
         self.guard.check_stop()
         self.guard.pdk.vet_read(path, what="ssh read", tool="ssh")
-        self.guard.charge(1)
 
         if self._client is not None:
             sftp = self._client.open_sftp()
@@ -403,7 +402,6 @@ class SshLink:
         """
         self.guard.check_stop()
         self.guard.vet_text(remote_path)
-        self.guard.charge(1)
 
         if self._client is not None:
             sftp = self._client.open_sftp()

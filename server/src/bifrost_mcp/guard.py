@@ -52,9 +52,19 @@ class Guard:
 
     # -- rate limiting ----------------------------------------------------
     def charge(self, cost: int = 1) -> None:
-        """Account for *cost* actions, raising once the budget is spent."""
+        """Account for *cost* desktop actions, raising once the budget is spent.
+
+        Charged only for what touches the shared VNC desktop: typing runs,
+        key presses and clicks. Its one job is to stop a runaway loop from
+        hammering a desktop the designer is also using; SSH and the shared
+        filesystem are not charged, because they do not touch it and a limit
+        there would only slow legitimate work. safety.actions_per_minute = 0
+        turns it off. The stop flag is checked either way.
+        """
         self.check_stop()
-        limit = max(1, int(self.cfg.safety.actions_per_minute))
+        limit = int(self.cfg.safety.actions_per_minute)
+        if limit <= 0:
+            return
         now = time.monotonic()
         with self._lock:
             while self._events and now - self._events[0] > 60.0:
