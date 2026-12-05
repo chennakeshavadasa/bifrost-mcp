@@ -173,8 +173,14 @@ OTA design tasks are wanted: the LDO and comparator are dropped (owner,
   virtuoso-bridge-lite's paramiko backend refuses `StrictHostKeyChecking yes`
   (OpenSSH 9.6 reports it as `true`; the backend accepts only `yes` or `ask`),
   so the harness's ssh config leaves that option at its default.
-* **Next steps, in order:** (1) the smoke run with the passive readiness
-  check (it was running when the session ended); (2) the full run, both
+* **The smoke run completed** (both conditions, 2 to 3 repeats, 0 errors,
+  not for publication). At a 20 ms round trip: a short command 51 ms
+  (Bifrost paramiko), 73 ms (virtuoso-bridge-lite ControlMaster), 118 ms (its
+  paramiko), 382 ms (Bifrost ssh binary); 1 MB download 250 ms against 273 to
+  302 ms; 100 kB upload 386 ms (Bifrost, verified) against 82 to 90 ms; a
+  short SKILL call 91 ms (virtuoso-bridge-lite), 22 ms (skillbridge Unix
+  socket), 65 ms (skillbridge TCP); a 1 MB SKILL reply 370, 46 and 91 ms.
+* **Next steps, in order:** (1) done; (2) the full run, both
   conditions (`--rtt 0,20`, defaults 10 cold, 30 small, 10 big); (3) a
   section 5 in `benchmark/summarise.py` (table of medians per operation and
   tool, min and max, errors, the not-available cells with their reasons, the
