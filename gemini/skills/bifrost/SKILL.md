@@ -5,9 +5,11 @@ description: Connect to and operate a Cadence Virtuoso session over a VNC-only l
 
 # Driving Virtuoso over VNC
 
-The only channel to this machine is a VNC desktop: keystrokes and mouse events
-in, screen pixels out. No shell, no file transfer, no clipboard. Everything
-here follows from that.
+The floor is a VNC desktop: keystrokes and mouse events in, screen pixels
+out, with no shell, file transfer or clipboard assumed. Everything here works
+on that floor. Where a site also allows a shared filesystem, SSH or the VNC
+clipboard, `probe_transports` measures them and the same tools run faster over
+them (the `virtuoso-transports` skill); the rules below hold on every channel.
 
 Do not drive the schematic editor by clicking. Type SKILL into the CIW and read
 results back from a file a terminal displays. Clicking is for modal dialogs and
