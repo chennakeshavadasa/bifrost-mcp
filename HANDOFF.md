@@ -118,5 +118,10 @@ boundary; dialog robustness; licence queue awareness; full documentation set.
 `docs/make_web.py`); corners across several machines (`farm.py`); two SSH
 fixes (`confirm` through `run_command`, and `~` paths over SSH and SFTP).
 Also 2026-12-05: learning the circuit (`surrogate.py`, `bayesopt.py`,
-`highsigma.py`, nine tools, `/bf-high-sigma`) and the first measured
-benchmark (`benchmark/REPORT.md`); BACKLOG items 31 and 32 say what is left.
+`highsigma.py`, nine tools, `/bf-high-sigma`) and the benchmark
+(`benchmark/REPORT.md`, generated with its charts and the website page by
+`benchmark/summarise.py`): both optimisers on SKY130 circuits in ngspice
+(`benchmark/design/sky130_compare.py`, PDK installed with ciel, path in
+`SKY130_PDK`), the channels before and after Channel v2 on the live rig
+(`benchmark/channels/bench.py --repo` for a baseline), high-sigma coverage.
+BACKLOG items 31 and 32 say what is left. For Channel v2 (session A): on the rig, 4-bit cells were faster than 8-bit for every payload measured (an 8-bit frame took about twice as long), yet calibration switches to 8 bits when it proves them; see `benchmark/REPORT.md` section 4.

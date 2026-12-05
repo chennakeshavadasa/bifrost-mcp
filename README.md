@@ -343,7 +343,7 @@ most serious open attempt at agent-native Virtuoso control that we know of.
 | Scope | schematic, hierarchy, layout, symbol, OCEAN, **anything that is a shell command** | schematic, layout, Maestro, Spectre + PSF, SOS check-in/out, GDS | general SKILL RPC |
 | Machine profiles | yes | yes | — |
 | CLI | yes | yes | — |
-| Throughput | ~1 s/call, ~5 kB/read | socket speed | socket speed |
+| Throughput | measured on a loopback rig: exact reads up to 41 kB/s, a shell round trip in about 6 s, typed uploads at 38 to 200 B/s ([benchmark](benchmark/REPORT.md)) | not measured; no published figures | not measured; no published figures |
 | Agent skills shipped | 8 skills + 17 commands | 4 (virtuoso, spectre, netlist, optimizer) | none |
 | Read integrity | CRC-checked pixels, byte-exact | native, the transport is reliable | native |
 | **Circuit recognition** | **pairs, mirrors, ratios, cascodes** | device list | device list |
