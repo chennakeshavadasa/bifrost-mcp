@@ -1,0 +1,41 @@
+circuit,method,trial,start,simulations,rounds,first_meets_spec_at,first_meets_spec_round,best_power_uw,gap_pct,within_5pct_at,within_2pct_at,stopped,seconds_wall,seconds_simulation,seconds_optimiser,meets_spec_in_loop,meets_spec_on_resimulation
+ota_5t,pattern_search,0,designer,134,11,2,1,151.134,47.084,,,converged: the step is below 1/64 of the range,5.88,5.87,0.0,True,True
+ota_5t,pattern_search,1,random,122,10,15,2,173.605,68.952,,,converged: the step is below 1/64 of the range,6.41,6.41,0.01,True,True
+ota_5t,pattern_search,2,random,187,16,61,5,301.518,193.437,,,converged: the step is below 1/64 of the range,9.12,9.11,0.0,True,True
+ota_5t,pattern_search,3,random,206,17,14,2,118.276,15.106,,,converged: the step is below 1/64 of the range,10.95,10.95,0.0,True,True
+ota_5t,pattern_search,4,random,146,12,56,5,123.925,20.604,,,converged: the step is below 1/64 of the range,7.31,7.31,0.0,True,True
+ota_5t,pattern_search,5,random,159,13,49,4,284.735,177.104,,,converged: the step is below 1/64 of the range,7.39,7.38,0.0,True,True
+ota_5t,pattern_search,6,random,191,16,71,6,212.26,106.571,,,converged: the step is below 1/64 of the range,9.65,9.65,0.0,True,True
+ota_5t,pattern_search,7,random,145,12,,,,,,,converged: the step is below 1/64 of the range,7.26,7.26,0.0,False,False
+ota_5t,pattern_search,8,random,110,9,24,2,328.162,219.367,,,converged: the step is below 1/64 of the range,5.43,5.43,0.0,True,True
+ota_5t,pattern_search,9,random,123,10,29,3,169.008,64.478,,,converged: the step is below 1/64 of the range,5.81,5.8,0.0,True,True
+ota_5t,bayesian,0,designer,85,19,14,2,103.467,0.694,22,52,converged: no point is expected to improve on the best by a useful amount,13.85,4.5,9.34,True,True
+ota_5t,bayesian,1,random,105,24,14,2,103.19,0.425,50,54,converged: no point is expected to improve on the best by a useful amount,18.77,5.55,13.22,True,True
+ota_5t,bayesian,2,random,145,34,17,2,103.075,0.313,72,102,converged: no point is expected to improve on the best by a useful amount,41.96,7.6,34.35,True,True
+ota_5t,bayesian,3,random,73,16,18,3,102.793,0.038,46,54,converged: no point is expected to improve on the best by a useful amount,9.24,3.75,5.49,True,True
+ota_5t,bayesian,4,random,125,29,11,1,103.239,0.472,31,46,converged: no point is expected to improve on the best by a useful amount,30.97,6.89,24.08,True,True
+ota_5t,bayesian,5,random,101,23,18,3,103.202,0.436,50,58,converged: no point is expected to improve on the best by a useful amount,17.83,5.3,12.53,True,False
+ota_5t,bayesian,6,random,93,21,26,5,102.923,0.165,42,50,converged: no point is expected to improve on the best by a useful amount,14.62,4.83,9.79,True,True
+ota_5t,bayesian,7,random,129,30,7,1,102.878,0.121,44,54,converged: no point is expected to improve on the best by a useful amount,30.32,6.45,23.87,True,False
+ota_5t,bayesian,8,random,97,22,8,1,103.008,0.247,34,50,converged: no point is expected to improve on the best by a useful amount,16.46,4.73,11.73,True,True
+ota_5t,bayesian,9,random,121,28,17,2,103.068,0.306,47,60,converged: no point is expected to improve on the best by a useful amount,26.16,5.87,20.29,True,True
+two_stage,pattern_search,0,designer,172,14,10,1,551.138,87.546,,,converged: the step is below 1/64 of the range,9.93,9.93,0.0,True,True
+two_stage,pattern_search,1,random,202,17,72,6,737.957,151.118,,,converged: the step is below 1/64 of the range,10.25,10.25,0.0,True,True
+two_stage,pattern_search,2,random,197,17,44,4,330.658,12.519,,,converged: the step is below 1/64 of the range,9.54,9.53,0.0,True,True
+two_stage,pattern_search,3,random,159,14,13,1,360.707,22.745,,,converged: the step is below 1/64 of the range,9.01,9.01,0.0,True,True
+two_stage,pattern_search,4,random,209,18,140,12,666.407,126.771,,,the harness's budget of 200 simulations,10.81,10.81,0.0,True,True
+two_stage,pattern_search,5,random,158,13,33,3,496.303,68.886,,,converged: the step is below 1/64 of the range,8.36,8.35,0.0,True,True
+two_stage,pattern_search,6,random,137,11,48,4,463.385,57.685,,,converged: the step is below 1/64 of the range,6.77,6.77,0.0,True,True
+two_stage,pattern_search,7,random,125,11,,,,,,,converged: the step is below 1/64 of the range,6.36,6.36,0.0,False,False
+two_stage,pattern_search,8,random,208,17,65,6,485.177,65.1,,,converged: the step is below 1/64 of the range,10.48,10.47,0.0,True,True
+two_stage,pattern_search,9,random,161,14,38,4,499.016,69.81,,,converged: the step is below 1/64 of the range,8.49,8.48,0.0,True,True
+two_stage,bayesian,0,designer,97,22,18,3,306.122,4.17,63,,converged: no point is expected to improve on the best by a useful amount,17.66,5.74,11.91,True,True
+two_stage,bayesian,1,random,141,33,14,2,294.557,0.235,78,134,converged: no point is expected to improve on the best by a useful amount,39.86,7.52,32.33,True,True
+two_stage,bayesian,2,random,141,33,32,6,301.948,2.75,114,,converged: no point is expected to improve on the best by a useful amount,41.26,7.54,33.72,True,True
+two_stage,bayesian,3,random,93,21,18,3,293.868,0.0,50,70,converged: no point is expected to improve on the best by a useful amount,15.64,5.31,10.32,True,True
+two_stage,bayesian,4,random,109,25,27,5,295.979,0.718,66,98,converged: no point is expected to improve on the best by a useful amount,22.19,6.16,16.03,True,True
+two_stage,bayesian,5,random,101,23,46,10,299.297,1.847,66,94,converged: no point is expected to improve on the best by a useful amount,18.11,5.74,12.36,True,True
+two_stage,bayesian,6,random,165,39,18,3,293.872,0.001,95,110,converged: no point is expected to improve on the best by a useful amount,61.99,9.11,52.88,True,True
+two_stage,bayesian,7,random,193,46,42,9,294.836,0.33,62,122,converged: no point is expected to improve on the best by a useful amount,88.84,10.2,78.64,True,True
+two_stage,bayesian,8,random,113,26,19,3,298.809,1.681,50,106,converged: no point is expected to improve on the best by a useful amount,23.5,6.05,17.45,True,True
+two_stage,bayesian,9,random,97,22,26,5,329.105,11.991,,,converged: no point is expected to improve on the best by a useful amount,16.83,5.49,11.34,True,False

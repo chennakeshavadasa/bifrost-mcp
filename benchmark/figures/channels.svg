@@ -1,0 +1,106 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='1000' height='664' viewBox='0 0 1000 664' font-family="system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size='13' role='img' aria-labelledby='fig-chan-t fig-chan-d'>
+<title id='fig-chan-t'>Channel throughput before and after Channel v2</title>
+<desc id='fig-chan-d'>One row per configuration, bytes per second on a log scale: an orange dot for the channel before Channel v2 and a blue dot after it, joined by a grey line. Pixel-channel reads above, terminal uploads below.</desc>
+<rect width='1000' height='664' fill='white'/>
+<line x1='330.0' x2='330.0' y1='30' y2='580' stroke='#e3e3e3'/>
+<line x1='470.0' x2='470.0' y1='30' y2='580' stroke='#e3e3e3'/>
+<line x1='610.0' x2='610.0' y1='30' y2='580' stroke='#e3e3e3'/>
+<line x1='750.0' x2='750.0' y1='30' y2='580' stroke='#e3e3e3'/>
+<line x1='890.0' x2='890.0' y1='30' y2='580' stroke='#e3e3e3'/>
+<text x='10' y='52' font-weight='bold'>Pixel channel: reading a file from the screen</text>
+<text x='318' y='78.0' text-anchor='end'>8 bit, netlist text, 2 kB</text>
+<circle cx='590.4' cy='74.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<text x='600.4' y='78.0' fill='#555555'>725</text>
+<text x='318' y='102.0' text-anchor='end'>8 bit, netlist text, 20 kB</text>
+<circle cx='694.1' cy='98.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<text x='704.1' y='102.0' fill='#555555'>3,988</text>
+<text x='318' y='126.0' text-anchor='end'>8 bit, random bytes, 20 kB</text>
+<circle cx='714.1' cy='122.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<text x='724.1' y='126.0' fill='#555555'>5,540</text>
+<text x='318' y='150.0' text-anchor='end'>4 bit, netlist text, 2 kB</text>
+<line x1='612.5' x2='616.3' y1='146.0' y2='146.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='612.5' cy='146.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<circle cx='616.3' cy='146.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<text x='626.3' y='150.0' fill='#555555'>1,108</text>
+<text x='318' y='174.0' text-anchor='end'>4 bit, netlist text, 20 kB</text>
+<line x1='650.1' x2='751.9' y1='170.0' y2='170.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='650.1' cy='170.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<circle cx='751.9' cy='170.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<text x='761.9' y='174.0' fill='#555555'>10,325</text>
+<text x='318' y='198.0' text-anchor='end'>4 bit, random bytes, 20 kB</text>
+<line x1='649.6' x2='722.6' y1='194.0' y2='194.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='649.6' cy='194.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<circle cx='722.6' cy='194.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<text x='732.6' y='198.0' fill='#555555'>6,377</text>
+<text x='318' y='222.0' text-anchor='end'>2 bit, netlist text, 2 kB</text>
+<line x1='607.7' x2='617.4' y1='218.0' y2='218.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='607.7' cy='218.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<circle cx='617.4' cy='218.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<text x='627.4' y='222.0' fill='#555555'>1,129</text>
+<text x='318' y='246.0' text-anchor='end'>2 bit, netlist text, 20 kB</text>
+<line x1='613.6' x2='744.4' y1='242.0' y2='242.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='613.6' cy='242.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<circle cx='744.4' cy='242.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<text x='754.4' y='246.0' fill='#555555'>9,127</text>
+<text x='318' y='270.0' text-anchor='end'>2 bit, random bytes, 20 kB</text>
+<line x1='613.8' x2='703.9' y1='266.0' y2='266.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='613.8' cy='266.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<circle cx='703.9' cy='266.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<text x='713.9' y='270.0' fill='#555555'>4,687</text>
+<text x='318' y='294.0' text-anchor='end'>1 bit, netlist text, 2 kB</text>
+<line x1='571.9' x2='617.4' y1='290.0' y2='290.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='571.9' cy='290.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<circle cx='617.4' cy='290.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<text x='627.4' y='294.0' fill='#555555'>1,130</text>
+<text x='318' y='318.0' text-anchor='end'>1 bit, netlist text, 20 kB</text>
+<line x1='578.4' x2='730.7' y1='314.0' y2='314.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='578.4' cy='314.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<circle cx='730.7' cy='314.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<text x='740.7' y='318.0' fill='#555555'>7,280</text>
+<text x='318' y='342.0' text-anchor='end'>1 bit, random bytes, 20 kB</text>
+<line x1='578.0' x2='679.2' y1='338.0' y2='338.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='578.0' cy='338.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<circle cx='679.2' cy='338.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<text x='689.2' y='342.0' fill='#555555'>3,119</text>
+<text x='318' y='366.0' text-anchor='end'>8 bit, PSF-style text, 300 kB</text>
+<circle cx='832.7' cy='362.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<text x='842.7' y='366.0' fill='#555555'>38,972</text>
+<text x='318' y='390.0' text-anchor='end'>4 bit, PSF-style text, 300 kB</text>
+<line x1='659.9' x2='836.3' y1='386.0' y2='386.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='659.9' cy='386.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<circle cx='836.3' cy='386.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<text x='846.3' y='390.0' fill='#555555'>41,379</text>
+<text x='318' y='414.0' text-anchor='end'>4 bit, netlist text, 20 kB, no gzip</text>
+<circle cx='716.9' cy='410.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<text x='726.9' y='414.0' fill='#555555'>5,804</text>
+<text x='318' y='438.0' text-anchor='end'>4 bit, netlist text, 20 kB, no gzip, no streaming</text>
+<circle cx='666.9' cy='434.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<text x='676.9' y='438.0' fill='#555555'>2,548</text>
+<text x='10' y='470' font-weight='bold'>Terminal: uploading a file as typed keystrokes</text>
+<text x='318' y='496.0' text-anchor='end'>random bytes, 1 kB</text>
+<line x1='411.2' x2='411.8' y1='492.0' y2='492.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='411.2' cy='492.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<circle cx='411.8' cy='492.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<text x='421.8' y='496.0' fill='#555555'>38</text>
+<text x='318' y='520.0' text-anchor='end'>netlist text, 10 kB, gzip if it helps</text>
+<line x1='511.4' x2='511.6' y1='516.0' y2='516.0' stroke='#9a9a9a' stroke-width='2'/>
+<circle cx='511.4' cy='516.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<circle cx='511.6' cy='516.0' r='5' fill='#2370cd' stroke='white' stroke-width='2'/>
+<text x='521.6' y='520.0' fill='#555555'>198</text>
+<text x='318' y='544.0' text-anchor='end'>random bytes, 10 kB (before only)</text>
+<circle cx='472.2' cy='540.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<text x='482.2' y='544.0' fill='#555555'>104</text>
+<text x='318' y='568.0' text-anchor='end'>random bytes, 50 kB (before only)</text>
+<circle cx='475.4' cy='564.0' r='5' fill='#c8641f' stroke='white' stroke-width='2'/>
+<text x='485.4' y='568.0' fill='#555555'>109</text>
+<text x='330.0' y='598' text-anchor='middle'>10</text>
+<text x='470.0' y='598' text-anchor='middle'>100</text>
+<text x='610.0' y='598' text-anchor='middle'>1,000</text>
+<text x='750.0' y='598' text-anchor='middle'>10,000</text>
+<text x='890.0' y='598' text-anchor='middle'>100,000</text>
+<text x='610.0' y='620' text-anchor='middle'>bytes per second, median of the attempts (log scale; loopback rig, no network)</text>
+<circle cx='330' cy='642' r='5' fill='#c8641f'/>
+<text x='342' y='646'>before Channel v2 (commit 58d24a0)</text>
+<circle cx='630' cy='642' r='5' fill='#2370cd'/>
+<text x='642' y='646'>Channel v2 (commit 8a8459b)</text>
+</svg>

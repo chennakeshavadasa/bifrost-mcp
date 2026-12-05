@@ -1,0 +1,35 @@
+version,commit,channel,bits,payload,compress,stream,bytes,attempts,errors,seconds_median,bytes_per_s_median,frames,frames_per_s_median,crc_retries
+before,58d24a0,pixel read,4,"netlist text, 2 kB",,,2000,3,0,1.921,1041.2,1,0.521,0
+before,58d24a0,pixel read,4,"netlist text, 20 kB",,,20000,3,0,10.34,1934.2,5,0.484,0
+before,58d24a0,pixel read,4,"random bytes, 20 kB",,,20000,3,0,10.421,1919.2,5,0.48,0
+before,58d24a0,pixel read,2,"netlist text, 2 kB",,,2000,3,0,2.079,962.2,1,0.481,0
+before,58d24a0,pixel read,2,"netlist text, 20 kB",,,20000,3,0,18.855,1060.7,9,0.477,0
+before,58d24a0,pixel read,2,"random bytes, 20 kB",,,20000,3,0,18.79,1064.4,9,0.479,0
+before,58d24a0,pixel read,1,"netlist text, 2 kB",,,2000,3,0,3.74,534.8,2,0.535,0
+before,58d24a0,pixel read,1,"netlist text, 20 kB",,,20000,3,0,33.61,595.1,17,0.506,0
+before,58d24a0,pixel read,1,"random bytes, 20 kB",,,20000,3,0,33.861,590.6,17,0.502,0
+before,58d24a0,pixel read,4,"PSF-style text, 300 kB",,,300000,3,0,132.034,2272.1,61,0.462,0
+before,58d24a0,terminal upload,,"random bytes, 1 kB",none,,1000,3,0,26.292,38.0,,,
+before,58d24a0,terminal upload,,"netlist text, 10 kB",gzip if it helps,,10000,3,0,50.652,197.4,,,
+before,58d24a0,terminal upload,,"random bytes, 10 kB",none,,10000,3,0,96.493,103.6,,,
+before,58d24a0,terminal upload,,"random bytes, 50 kB",none,,50000,1,0,457.387,109.3,,,
+before,58d24a0,remote shell round trip,,"echo, one line",,,,10,0,5.534,,,,
+after,8a8459b,pixel read,8,"netlist text, 2 kB",True,True,2000,3,0,2.76,724.6,1,0.362,0
+after,8a8459b,pixel read,8,"netlist text, 20 kB",True,True,20000,3,0,5.015,3987.9,1,0.199,0
+after,8a8459b,pixel read,8,"random bytes, 20 kB",True,True,20000,3,0,3.61,5540.0,3,0.831,0
+after,8a8459b,pixel read,4,"netlist text, 2 kB",True,True,2000,3,0,1.804,1108.4,1,0.554,0
+after,8a8459b,pixel read,4,"netlist text, 20 kB",True,True,20000,3,0,1.937,10324.6,1,0.516,0
+after,8a8459b,pixel read,4,"random bytes, 20 kB",True,True,20000,3,0,3.136,6376.6,5,1.594,0
+after,8a8459b,pixel read,2,"netlist text, 2 kB",True,True,2000,3,0,1.772,1128.6,1,0.564,0
+after,8a8459b,pixel read,2,"netlist text, 20 kB",True,True,20000,3,0,2.191,9126.9,2,0.913,0
+after,8a8459b,pixel read,2,"random bytes, 20 kB",True,True,20000,3,0,4.267,4687.4,9,2.109,0
+after,8a8459b,pixel read,1,"netlist text, 2 kB",True,True,2000,3,0,1.769,1130.3,1,0.565,0
+after,8a8459b,pixel read,1,"netlist text, 20 kB",True,True,20000,3,0,2.747,7280.0,4,1.456,0
+after,8a8459b,pixel read,1,"random bytes, 20 kB",True,True,20000,3,0,6.412,3119.4,17,2.651,0
+after,8a8459b,pixel read,8,"PSF-style text, 300 kB",True,True,300000,3,0,7.698,38972.2,10,1.299,0
+after,8a8459b,pixel read,4,"netlist text, 20 kB",False,True,20000,3,0,3.446,5804.4,5,1.451,0
+after,8a8459b,pixel read,4,"netlist text, 20 kB",False,False,20000,3,0,7.849,2548.2,5,0.637,0
+after,8a8459b,pixel read,4,"PSF-style text, 300 kB",True,True,300000,3,0,7.25,41378.6,19,2.621,0
+after,8a8459b,terminal upload,,"random bytes, 1 kB",none,,1000,3,0,26.033,38.4,,,
+after,8a8459b,terminal upload,,"netlist text, 10 kB",gzip if it helps,,10000,3,0,50.474,198.1,,,
+after,8a8459b,remote shell round trip,,"echo, one line",,,,10,0,5.89,,,,
