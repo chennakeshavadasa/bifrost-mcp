@@ -8,8 +8,14 @@ from __future__ import annotations
 
 import json
 import sys
-import tomllib
 from pathlib import Path
+
+import pytest
+
+try:
+    import tomllib                      # Python 3.11 and later
+except ModuleNotFoundError:             # Python 3.10: the same parser, older name
+    tomllib = pytest.importorskip("tomli")
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
