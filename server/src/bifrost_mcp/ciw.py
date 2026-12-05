@@ -281,9 +281,13 @@ class Ciw:
         if self.gate is not None:
             self.gate.vet(expr)
 
-    def learn_release(self) -> str | None:
-        """Ask Virtuoso its release and take up the saved record for it."""
-        result = self.run("ag_version_info()", gated=False)
+    def learn_release(self, *, timeout_s: float = 30.0) -> str | None:
+        """Ask Virtuoso its release and take up the saved record for it.
+
+        A short wait: ag_version_info answers in a second or two, and when
+        agent.il is not loaded the call that follows fails anyway.
+        """
+        result = self.run("ag_version_info()", gated=False, timeout_s=timeout_s)
         self._looked = True
         self.release = selftest.release_from(result.lines)
         self.gate = selftest.gate_for(self.cfg.compat, self.release)

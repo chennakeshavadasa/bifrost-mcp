@@ -335,6 +335,13 @@ def test_another_release_is_not_gated_by_this_ones_record(tmp_path, deps) -> Non
     assert virtuoso.calls == ["ag_version_info()", 'ag_copyCell("a" "b" "agent_scratch")']
 
 
+def test_virtuoso_version_counts_as_the_sessions_one_lookup(lab) -> None:
+    srv = lab()
+    srv.cfg.compat["sub-version IC-other.6.1"] = {"release": "sub-version IC-other.6.1"}
+    srv.virtuoso_version()
+    assert srv.SESSION.ciw.release == RELEASE and srv.SESSION.ciw._looked is True
+
+
 def test_records_survive_a_restart(tmp_path) -> None:
     cfg = Config()
     cfg.compat["r1"] = {"release": "r1", "functions": {"car": {"status": "defined"}}}
@@ -488,6 +495,7 @@ def lab(tmp_path, monkeypatch, deps):
         monkeypatch.setattr(srv.SESSION.ciw, "read_all_pages", lambda r: r)
         monkeypatch.setattr(srv.SESSION.ciw, "gate", None)
         monkeypatch.setattr(srv.SESSION.ciw, "release", None)
+        monkeypatch.setattr(srv.SESSION.ciw, "_looked", False)
         monkeypatch.setattr(srv, "_DOCS", {"root": "/cad/IC"})
         srv.fake, srv.cfg = fake, cfg
         return srv

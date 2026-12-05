@@ -828,7 +828,7 @@ def skill_selftest(behaviour: bool = False, confirm: bool = False, lib: str | No
     """
     deps, agent_hash, agent_version = selftest.agent_dependencies()
     ciw = SESSION.ciw
-    release = ciw.learn_release()
+    release = ciw.learn_release(timeout_s=90.0)
     if not release:
         return ("[not_ready] Virtuoso did not say its release. Is agent.il loaded? "
                 "skill_run('ag_ping()') checks.")
@@ -2064,7 +2064,7 @@ def virtuoso_version() -> str:
     result = SESSION.skill.version_info()
     release = selftest.release_from(result.lines)
     if release:
-        SESSION.ciw.release = release
+        SESSION.ciw.release, SESSION.ciw._looked = release, True
         SESSION.ciw.gate = selftest.gate_for(SESSION.cfg.compat, release)
     return _result(result, note=_release_note(release))
 
