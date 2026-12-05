@@ -222,6 +222,21 @@ GROUPS: list[tuple[str, str, list[str]]] = [
         ["optimise_start", "optimise_step", "optimise_status"],
     ),
     (
+        "Learning the circuit",
+        "A model of every simulation read, sizing by Bayesian optimisation, and rare failure rates by importance sampling, each labelled for what it is.",
+        [
+            "surrogate_learn",
+            "surrogate_fit",
+            "surrogate_predict",
+            "bo_start",
+            "bo_step",
+            "bo_status",
+            "high_sigma_start",
+            "high_sigma_step",
+            "high_sigma_status",
+        ],
+    ),
+    (
         "Regression and node migration",
         "Baselines, what moved since, an overnight run that reports only regressions, and porting with the company's own script.",
         [

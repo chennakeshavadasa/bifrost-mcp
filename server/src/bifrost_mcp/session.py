@@ -113,6 +113,11 @@ class Session:
         self.hooks: dict = {}
         #: Optimisations in progress, by name.
         self.optimisations: dict = {}
+        #: Fitted surrogate models by bench, Bayesian sizings and high-sigma
+        #: runs by name. The training rows themselves live in the journal.
+        self.surrogates: dict = {}
+        self.bayes: dict = {}
+        self.high_sigma: dict = {}
         #: The last probe of each farm host, and corner plans split across
         #: them, by id. Session memory, like the benches they are built from.
         self.farm_states: dict = {}

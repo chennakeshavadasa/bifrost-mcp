@@ -60,6 +60,7 @@ from .sizing import summarise as summarise_proposals
 from .sizing import sweep_plan as build_sweep
 from .session import Session
 from . import gmid, maestro, optimiser, physver, rejection
+from . import bayesopt, highsigma, surrogate
 from . import remote as remote_paths
 from . import tiers as ledger
 from .testbench import BenchError, symbol_pins
@@ -2656,6 +2657,7 @@ def optimise_step(name: str, path: str | None = None) -> str:
         info = opt.take(table)
     except optimiser.OptimiseError as exc:
         return f"[bad_input] {exc}"
+    _learn(table, path or entry["table"])
     SESSION.journal.record("optimise_round", name=name, round=info["round"],
                            moved=info["moved"], step=info["step"],
                            best=opt.best.values if opt.best else None)
@@ -2679,6 +2681,415 @@ def optimise_status(name: str) -> str:
     return _dump({**opt.result(), "history": [
         {"round": h["round"], "moved": h["moved"], "step": h["step"],
          "candidates": len(h["candidates"])} for h in opt.history]})
+
+
+# -- learning the circuit: surrogate, Bayesian sizing, high-sigma yield -----------
+_LEARN_KIND = "surrogate_rows"
+
+
+def _learn(table, source: str, bench: str = "") -> int:
+    """Keep a table's completed runs as training data for its bench's model.
+
+    The rows go into the journal, so what was learned survives a restart.
+    Monte Carlo tables teach nothing here (surrogate.rows_from_table)."""
+    name = table.bench or bench
+    if not name:
+        return 0
+    rows, _ = surrogate.rows_from_table(table, source)
+    if rows:
+        SESSION.journal.record(_LEARN_KIND, bench=name, source=source, rows=rows)
+        SESSION.surrogates.pop(name, None)
+    return len(rows)
+
+
+def _learned(bench: str) -> tuple[str, list[dict]]:
+    """Every row learned for a bench ("lib/cell" or the cell); a re-read wins."""
+    rows: dict = {}
+    names: set[str] = set()
+    for line in SESSION.journal.tail(200000):
+        if _LEARN_KIND not in line:
+            continue
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        found = str(entry.get("bench", ""))
+        if entry.get("kind") != _LEARN_KIND or not (
+                found == bench or found.endswith("/" + bench)):
+            continue
+        names.add(found)
+        for row in entry.get("rows") or []:
+            if isinstance(row, dict):
+                rows[(found, entry.get("source"), row.get("run"))] = row
+    if len(names) > 1:
+        raise surrogate.SurrogateError(f"{bench} matches {sorted(names)}; give lib/cell")
+    return (names.pop() if names else bench), list(rows.values())
+
+
+def _surrogate(bench: str, metrics: list[str] | None,
+               inputs: list[str] | None) -> tuple[Any, dict]:
+    """The bench's fitted model, refitted only when the data or the ask changed."""
+    name, rows = _learned(bench)
+    if inputs:
+        rows = [r for r in rows if all(k in r.get("inputs", {}) for k in inputs)]
+    key = (len(rows), tuple(sorted(metrics or [])), tuple(sorted(inputs or [])))
+    cached = SESSION.surrogates.get(name)
+    if cached and cached["key"] == key:
+        return cached["model"], cached["info"]
+    model = surrogate.fit(name, rows, metrics)
+    seen: dict[str, int] = {}
+    for r in rows[-surrogate.MAX_ROWS:]:
+        for k in r.get("inputs", {}):
+            seen[k] = seen.get(k, 0) + 1
+    used = len(rows[-surrogate.MAX_ROWS:])
+    info = {"bench": name, "rows": used,
+            "sources": sorted({str(r.get("source", "")) for r in rows}),
+            "inputs": model.space.as_dict(),
+            "left_out": sorted(k for k, n in seen.items() if n < used)}
+    SESSION.surrogates[name] = {"key": key, "model": model, "info": info}
+    return model, info
+
+
+@mcp.tool()
+@guarded
+def surrogate_learn(path: str) -> str:
+    """Add a results table's runs to its bench's training data.
+
+    Tables read with read_sim_table, summarise_corners, optimise_step,
+    bo_step or farm_collect are learned already; this is for one that was
+    not (an older run, a sweep written by hand). Monte Carlo tables are
+    refused: they vary statistical parameters they do not record.
+    """
+    table = parse_table(SESSION.pixel.read_file(path).text)
+    rows, why = surrogate.rows_from_table(table, path)
+    if not table.bench:
+        return "[bad_input] the table names no bench (no AGRES header)"
+    if not rows:
+        return f"[bad_input] nothing to learn: {why}"
+    _learn(table, path)
+    _, every = _learned(table.bench)
+    return _dump({"bench": table.bench, "learned": len(rows), "rows_now": len(every)})
+
+
+@mcp.tool()
+@guarded
+def surrogate_fit(bench: str, metrics: list[str] | None = None,
+                  inputs: list[str] | None = None) -> str:
+    """Fit a model of a bench to every simulation read for it, and grade it.
+
+    Every runs table read through read_sim_table, summarise_corners,
+    optimise_step, bo_step or farm_collect (or added by surrogate_learn) is
+    training data: each run's design variables and corner are the inputs,
+    its measures the outputs. One Gaussian process per metric (Matern 5/2,
+    a length scale per input). Per metric it reports how well the model
+    predicts runs it was not shown (leave-one-out R^2, and how often the
+    truth fell inside its own 95 % band) and a verdict; a model that cannot
+    predict held-out runs says so. A short length scale marks an input the
+    metric depends on strongly. bench: "lib/cell" or the cell. inputs: use
+    only runs that recorded all of these (a corner table and an optimiser's
+    runs record different inputs; left_out lists those not on every run).
+    """
+    try:
+        model, info = _surrogate(bench, metrics, inputs)
+    except surrogate.SurrogateError as exc:
+        return f"[not_ready] {exc}"
+    quality = model.quality()
+    lengths = {}
+    for m, gp in model.gps.items():
+        k, named = 0, {}
+        for inp in model.space.inputs:
+            named[inp.name] = float(min(gp.lengths[k:k + inp.width]))
+            k += inp.width
+        lengths[m] = named
+    return _dump({**info, "quality": quality, "length_scales": lengths,
+                  "skipped": model.skipped, "warnings": model.warnings(),
+                  "note": ("the model is a map of the runs so far; it predicts, it "
+                           "does not simulate. Use it to choose what to simulate")})
+
+
+@mcp.tool()
+@guarded
+def surrogate_predict(bench: str, points: list[dict], metrics: list[str] | None = None,
+                      inputs: list[str] | None = None) -> str:
+    """Predict metrics at untried points, each with its 95 % band.
+
+    points: [{"w_in": 4e-6, "temp": 27, "process": "tt"}, ...], a value for
+    every input the model has (surrogate_fit lists them). A point outside
+    the range simulated, or far from every simulated point, is flagged:
+    there the number is a guess and the band is wide for a reason. A
+    prediction is never a result: simulate anything you act on.
+    """
+    if not points or len(points) > 200:
+        return "[bad_input] give 1 to 200 points"
+    try:
+        model, info = _surrogate(bench, metrics, inputs)
+        preds = model.predict(points, metrics)
+    except surrogate.SurrogateError as exc:
+        return f"[bad_input] {exc}"
+    quality = model.quality()
+    return _dump({"bench": info["bench"], "kind": "prediction", "predictions": preds,
+                  "model_verdicts": {m: q["verdict"] for m, q in quality.items()
+                                     if not metrics or m in metrics},
+                  "note": "predictions from the model, not simulations"})
+
+
+def _learning_setup(name: str, bench_cell: str, analyses: dict, measures: list[dict],
+                    spec: dict, block: str, wanted: list[str], names: list[str],
+                    what: str):
+    """The fences every learning job shares; an entry, or the refusal."""
+    if not re.match(r"^[A-Za-z0-9_]+$", name or ""):
+        return "[bad_input] name must be one plain word"
+    bench = SESSION.benches.get(bench_cell)
+    if bench is None:
+        return f"[not_found] no planned bench {bench_cell!r}"
+    status = ledger.block_status(ledger.results_from_journal(SESSION.journal), block)
+    reached = status["verified_up_to"]
+    if reached not in ledger.TIERS or (ledger.TIERS.index(reached)
+                                       < ledger.TIERS.index("block_alone")):
+        return (f"[refused] {block} is verified up to {reached}; {what} is for a "
+                "block that works, so clear its operating point and block-alone "
+                "tiers first (verification_status)")
+    try:
+        vet_spec(spec)
+        clash = [n for n in names
+                 if n in bench.supply_variables or n in bench.fixed_variables]
+        if clash:
+            return f"[bad_input] {', '.join(clash)} already belong to the bench"
+        built, saves, supplies = _bench_measures(bench, measures, analyses)
+    except (ValueError, OceanError) as exc:
+        return f"[bad_input] {exc}"
+    measured = {m.name for m in built} | ({"power_w"} if supplies else set())
+    unmeasured = [m for m in [*spec, *wanted] if m not in measured]
+    if unmeasured:
+        return f"[bad_input] not measured by measures: {', '.join(unmeasured)}"
+    return {"bench": bench, "analyses": dict(analyses), "built": built, "saves": saves,
+            "supplies": supplies, "block": block}
+
+
+def _learning_round(entry: dict, kind: str, cands, **extra) -> str:
+    job, bench = entry["job"], entry["bench"]
+    base = f"{SESSION.cfg.remote.home}/sim/{bench.cell}"
+    label = f"{kind}_{job.name}_{job.round}"
+    table = f"{base}/{label}.txt"
+    runs = [Run(c.label, temp=entry["temp"], model_files=entry["model_files"],
+                desvars={**bench.supply_variables, **c.values},
+                fixed=bench.fixed_variables) for c in cands]
+    script = render_script(
+        lib=bench.lib, cell=bench.cell, analyses=entry["analyses"],
+        measures=entry["built"], runs=runs, results_dir=f"{base}/{label}",
+        table_path=table, saves=entry["saves"], supplies=entry["supplies"],
+        title=f"{kind} {job.name}, round {job.round}")
+    entry["table"] = table
+    path = f"{base}/{label}.ocn"
+    return _put_script(script, path, table, entry["built"], round=job.round,
+                       **extra, next=f"run_ocean({path!r}, confirm=true), poll "
+                                     f"check_sim_log, then {kind}_step({job.name!r})")
+
+
+_BO_DONE = _OPT_DONE
+
+
+def _bo_round(entry: dict) -> str:
+    bo = entry["job"]
+    cands = bo.next_batch()
+    if not cands:
+        return _dump({**bo.result(), "next": _BO_DONE})
+    why = bo.history[-1].get("why", "") if bo.history else ""
+    return _learning_round(entry, "bo", cands, why=why, simulations_so_far=bo.sims,
+                           candidates={c.label: c.values for c in cands})
+
+
+@mcp.tool()
+@guarded
+def bo_start(name: str, bench_cell: str, analyses: dict, measures: list[dict],
+             variables: dict, spec: dict, block: str, objective: dict | None = None,
+             max_sims: int = 40, batch: int = 4, seed: int = 0,
+             temp: float | None = None,
+             model_files: list[list[str]] | None = None) -> str:
+    """Size a working block by Bayesian optimisation: fewer simulations.
+
+    The same fences, bounds, spec, objective and meaning of better as
+    optimise_start (refused unless the block is cleared through
+    block_alone; at most 6 variables). The first script runs the start
+    point and a Latin hypercube; each later one runs batch points chosen
+    on a model of every run so far: first those most likely to meet the
+    spec, then the best expected improvement of the objective (or, without
+    one, of the smallest margin). It stops at max_sims or when nothing is
+    expected to improve. Ends in a proposal, and the proposal is a point
+    that was simulated, never a prediction. Nothing is written to the design.
+    """
+    _reference_pdk(model_files, "the simulator reads these models each round", "bo_start")
+    try:
+        variables_ = optimiser.make_variables(variables)
+        goal = optimiser.vet_objective(objective)
+    except optimiser.OptimiseError as exc:
+        return f"[bad_input] {exc}"
+    entry = _learning_setup(name, bench_cell, analyses, measures, spec, block,
+                            [goal["metric"]] if goal else [],
+                            [v.name for v in variables_], "Bayesian sizing")
+    if isinstance(entry, str):
+        return entry
+    try:
+        bo = bayesopt.BayesOpt(name=name, bench=bench_cell, variables=variables_,
+                               spec=dict(spec), objective=goal,
+                               max_sims=max(8, min(int(max_sims), 200)),
+                               batch=max(1, min(int(batch), 8)), seed=int(seed))
+    except optimiser.OptimiseError as exc:
+        return f"[bad_input] {exc}"
+    entry.update(job=bo, temp=temp, model_files=[tuple(m) for m in (model_files or [])])
+    SESSION.bayes[name] = entry
+    SESSION.journal.record("bo_start", name=name, bench=bench_cell, block=block,
+                           variables=variables, spec=spec, objective=goal,
+                           max_sims=bo.max_sims, batch=bo.batch, seed=bo.seed)
+    return _bo_round(entry)
+
+
+@mcp.tool()
+@guarded
+def bo_step(name: str, path: str | None = None) -> str:
+    """Read a round's results, refit the model, and write the next round.
+
+    When it has converged or used its simulations, returns the start and the
+    best simulated point as a proposal for the designer.
+    """
+    entry = SESSION.bayes.get(name)
+    if entry is None:
+        return f"[not_found] no Bayesian sizing {name!r}"
+    bo = entry["job"]
+    if bo.done:
+        return _dump({**bo.result(), "next": _BO_DONE})
+    where = path or entry["table"]
+    table = parse_table(SESSION.pixel.read_file(where).text, entry["built"])
+    try:
+        info = bo.take(table)
+    except optimiser.OptimiseError as exc:
+        return f"[bad_input] {exc}"
+    _learn(table, where)
+    best = bo.best
+    SESSION.journal.record("bo_round", name=name, round=info["round"],
+                           sims=info["sims"], best=best.values if best else None)
+    if bo.done:
+        return _dump({**bo.result(), "problems": table.problems, "next": _BO_DONE})
+    out = json.loads(_bo_round(entry))
+    out.update(best_so_far=best.as_dict() if best else None, problems=table.problems)
+    return _dump(out)
+
+
+@mcp.tool()
+@guarded
+def bo_status(name: str) -> str:
+    """Where a Bayesian sizing stands: start, best so far, why each round."""
+    entry = SESSION.bayes.get(name)
+    if entry is None:
+        return f"[not_found] no Bayesian sizing {name!r}"
+    return _dump({**entry["job"].result(), "history": entry["job"].history})
+
+
+_HS_DONE = ("an estimate, not a bound: quote the failure rate with its interval "
+            "and its assumptions. The default yield statement stays "
+            "summarise_monte_carlo's exact lower bound")
+
+
+def _hs_round(entry: dict) -> str:
+    hs = entry["job"]
+    cands = hs.next_batch()
+    if not cands:
+        return _dump({**hs.result(), "next": _HS_DONE})
+    last = hs.history[-1] if hs.history else {}
+    return _learning_round(entry, "high_sigma", cands, stage=hs.stage,
+                           why=last.get("why", "importance samples"), runs=len(cands),
+                           simulations_so_far=hs.sims,
+                           nearest_failure_sigma_model=(hs.nearest[-1] if hs.nearest
+                                                        else None))
+
+
+@mcp.tool()
+@guarded
+def high_sigma_start(name: str, bench_cell: str, analyses: dict,
+                     measures: list[dict], variations: dict, spec: dict, block: str,
+                     max_sims: int = 3000, batch: int = 250, target: float = 0.1,
+                     seed: int = 0, temp: float | None = None,
+                     model_files: list[list[str]] | None = None) -> str:
+    """Estimate a rare failure rate (5 to 7 sigma) by importance sampling.
+
+    Opt-in: the default yield statement is summarise_monte_carlo's exact
+    bound, which cannot reach rare failures in a practical number of runs.
+    variations: the design variables the DUT uses to inject variation (an
+    offset source in series with an input, a threshold shift, a current
+    factor), each {"nominal": x, "sigma": s}, at most 12; each run sets
+    nominal + sigma * xi with xi standard normal. It explores (nominal,
+    axes, shells to 7 sigma), finds the most probable failure points on a
+    model of the runs, then samples around them, every sample simulated and
+    weighted exactly. It stops when the 95 % interval is within target of
+    the estimate, or at max_sims. The result is labelled an estimate, with
+    its interval, sigma equivalent, the regions sampled and its assumptions.
+    Refused unless the block is cleared through block_alone.
+    """
+    _reference_pdk(model_files, "the simulator reads these models each round",
+                   "high_sigma_start")
+    try:
+        variations_ = highsigma.make_variations(variations)
+    except highsigma.HighSigmaError as exc:
+        return f"[bad_input] {exc}"
+    entry = _learning_setup(name, bench_cell, analyses, measures, spec, block, [],
+                            [v.name for v in variations_], "a high-sigma estimate")
+    if isinstance(entry, str):
+        return entry
+    try:
+        hs = highsigma.HighSigma(name=name, bench=bench_cell, variations=variations_,
+                                 spec=dict(spec), max_sims=max(600, min(int(max_sims), 20000)),
+                                 batch=max(50, min(int(batch), 500)),
+                                 target=float(target), seed=int(seed))
+    except (highsigma.HighSigmaError, ValueError) as exc:
+        return f"[bad_input] {exc}"
+    entry.update(job=hs, temp=temp, model_files=[tuple(m) for m in (model_files or [])])
+    SESSION.high_sigma[name] = entry
+    SESSION.journal.record("high_sigma_start", name=name, bench=bench_cell, block=block,
+                           variations=variations, spec=spec, max_sims=hs.max_sims,
+                           seed=hs.seed)
+    return _hs_round(entry)
+
+
+@mcp.tool()
+@guarded
+def high_sigma_step(name: str, path: str | None = None) -> str:
+    """Read a high-sigma round's results and write the next round.
+
+    Exploring rounds refine where the failures are; sampling rounds add
+    weighted samples. When done, returns the estimate, its 95 % interval,
+    the sigma equivalent and the assumptions it rests on.
+    """
+    entry = SESSION.high_sigma.get(name)
+    if entry is None:
+        return f"[not_found] no high-sigma run {name!r}"
+    hs = entry["job"]
+    if hs.done:
+        return _dump({**hs.result(), "next": _HS_DONE})
+    table = parse_table(SESSION.pixel.read_file(path or entry["table"]).text,
+                        entry["built"])
+    try:
+        info = hs.take(table)
+    except highsigma.HighSigmaError as exc:
+        return f"[bad_input] {exc}"
+    est = hs.estimate()
+    SESSION.journal.record("high_sigma_round", name=name, **info,
+                           failure_probability=est["failure_probability"],
+                           ci95=est["ci95"])
+    if hs.done:
+        return _dump({**hs.result(), "problems": table.problems, "next": _HS_DONE})
+    out = json.loads(_hs_round(entry))
+    out.update(estimate_so_far=est, problems=table.problems)
+    return _dump(out)
+
+
+@mcp.tool()
+@guarded
+def high_sigma_status(name: str) -> str:
+    """Where a high-sigma run stands: stage, regions, estimate so far."""
+    entry = SESSION.high_sigma.get(name)
+    if entry is None:
+        return f"[not_found] no high-sigma run {name!r}"
+    return _dump({**entry["job"].result(), "history": entry["job"].history})
 
 
 # -- gm/ID ------------------------------------------------------------------------
@@ -2921,6 +3332,7 @@ def read_sim_table(path: str, spec: dict | None = None,
     """
     read = SESSION.pixel.read_file(path)
     table = parse_table(read.text)
+    _learn(table, path)
     rows = []
     for row in table.rows:
         entry = row.as_dict()
@@ -2974,6 +3386,7 @@ def summarise_corners(path: str, spec: dict, block: str | None = None) -> str:
     if table.kind == "mc":
         return ("[bad_input] this is a Monte Carlo table; use "
                 "summarise_monte_carlo")
+    _learn(table, path)
     try:
         payload = corner_summary(table, spec)
     except ValueError as exc:
@@ -3618,6 +4031,7 @@ def farm_collect(plan: str, spec: dict, block: str | None = None,
     merged = farm_mod.collate(p, tables, read_over)
     if p.kind == "mc":
         return _farm_collect_mc(p, merged, spec, block, confidence, min_yield)
+    _learn(merged, f"farm:{plan}", bench=p.bench)
     try:
         payload = corner_summary(merged, spec)
     except ValueError as exc:

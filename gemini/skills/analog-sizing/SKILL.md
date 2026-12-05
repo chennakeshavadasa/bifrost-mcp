@@ -1,6 +1,6 @@
 ---
 name: analog-sizing
-description: Decide what to build and what to change in an analog circuit, and apply it safely - ranked topology options for a block spec (H3), gm/ID lookup tables characterised on the designer's own device models and sizing from them, gm/ID-driven sizing proposals for gain, bandwidth, noise, matching, headroom or power, parameter sweeps ranked by Pareto dominance, and all-or-nothing transactional edits that roll back if any write fails, and a fenced optimiser for final fine-tuning of design variables. Use when asked which topology or architecture to use for a block, or to size, resize, tune, improve, optimise or fix an analog circuit, or to change a device parameter in Virtuoso.
+description: Decide what to build and what to change in an analog circuit, and apply it safely - ranked topology options for a block spec (H3), gm/ID lookup tables characterised on the designer's own device models and sizing from them, gm/ID-driven sizing proposals for gain, bandwidth, noise, matching, headroom or power, parameter sweeps ranked by Pareto dominance, and all-or-nothing transactional edits that roll back if any write fails, a fenced optimiser for final fine-tuning of design variables, Bayesian sizing for when simulations are expensive, and a surrogate model of every run so far. Use when asked which topology or architecture to use for a block, or to size, resize, tune, improve, optimise or fix an analog circuit, or to change a device parameter in Virtuoso.
 ---
 
 # Changing an analog circuit
@@ -140,6 +140,29 @@ or the rounds run out. **The result is a proposal**: show the start and the
 best point side by side, say which variables sit on a bound (the bound, or
 the model, is limiting), and let the designer decide. Then the confirming
 run, `check_operating_point` and the corners, as for any change.
+
+### When simulations are expensive: Bayesian sizing
+
+`bo_start` takes the same arguments, fences and spec as `optimise_start`,
+plus a budget of simulations (40 by default) and the runs per script (4). It
+fits a model to every run so far and spends each simulation where that model
+expects the most: first where the spec is likely met, then where the
+objective is likely to improve. Loop `run_ocean` and `bo_step` until it
+stops; `bo_status` says why each round chose what it did. On analytic circuit models it reached the same optimum in about a
+third of the pattern search's simulations (`benchmark/results/optimisers.json`);
+that is a measurement on formulas, not on a simulator. Its proposal is a point
+that was simulated, never a prediction; report it exactly as above.
+
+## What the runs so far already say: the surrogate
+
+Every runs table read (`read_sim_table`, `summarise_corners`, `optimise_step`,
+`bo_step`, `farm_collect`) is kept as training data for its bench.
+`surrogate_fit("ota_tb_ideal")` fits a model per metric and grades it on runs
+it was not shown; `surrogate_predict(bench, points)` gives a mean and a 95 %
+band at untried points, flagged where it is extrapolating. Use it to choose
+what to simulate, never as a result: **a prediction is not a measurement**.
+If the verdict says the model does not predict held-out points, say so and do
+not use it. `surrogate_learn(path)` adds a table that was not read here.
 
 ## A new cell from a manifest
 

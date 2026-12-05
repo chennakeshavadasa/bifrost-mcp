@@ -1,6 +1,6 @@
 ---
 name: virtuoso-verification
-description: Verify an analog circuit in tiers, cheapest first - structural checks, DC operating point and gm/ID against plan, simulation run health, then AC measurements against a spec and a before/after comparison, then DRC and LVS with the designer's Calibre deck. Keeps a per-block ledger of which tiers have passed, and compares the integrated system with its system model. Use when asked whether a circuit works, to simulate or measure it, to check gain, bandwidth or phase margin, to read a simulation log or PSF result, to confirm a change actually helped, to run DRC or LVS, how far a block is verified, or whether the system matches its model.
+description: Verify an analog circuit in tiers, cheapest first - structural checks, DC operating point and gm/ID against plan, simulation run health, then AC measurements against a spec and a before/after comparison, then DRC and LVS with the designer's Calibre deck. Keeps a per-block ledger of which tiers have passed, and compares the integrated system with its system model. Use when asked whether a circuit works, to simulate or measure it, to check gain, bandwidth or phase margin, to read a simulation log or PSF result, to confirm a change actually helped, to run DRC or LVS, how far a block is verified, whether the system matches its model, or to estimate a rare (high-sigma) failure rate.
 ---
 
 # Verifying, cheapest tier first
@@ -113,6 +113,16 @@ next, and flags any result standing on a tier not yet cleared. Findings are
 `record_tier(block, "checks", "review", "accepted", "<their reason>")`. Record
 only what they said; a check they ran by hand is recorded the same way, with
 its evidence. Both are marked as theirs in the audit report.
+
+## Rare failures: high-sigma yield
+
+Plain Monte Carlo cannot reach a 6-sigma failure rate. When the designer needs
+that tail (a comparator offset, a read margin), `/bf-high-sigma` estimates it
+by importance sampling (`high_sigma_start`, then `high_sigma_step` each round,
+`high_sigma_status` for where it stands): a few thousand runs. **An estimate,
+not a bound**: quote it with its 95 % interval, the regions sampled and the
+assumptions it lists. The default yield statement stays
+`summarise_monte_carlo`'s bound.
 
 ## Layout: DRC and LVS
 

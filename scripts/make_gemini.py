@@ -5,7 +5,7 @@
 
 Bifrost is an MCP server first: any MCP client and any model can call its tools,
 and the server tells every client how to use them (instructions.py). The plugin
-adds the way of working on top: 8 skills and 15 /bf-* commands. Gemini CLI reads
+adds the way of working on top: 8 skills and 16 /bf-* commands. Gemini CLI reads
 the same SKILL.md format, so the skills are copied as they are; its commands are
 TOML files, so each command's markdown becomes a TOML prompt, with $ARGUMENTS
 written as {{args}}. Nothing in gemini/ is edited by hand: change plugin/ and
