@@ -81,7 +81,11 @@ def main() -> None:
                                                            for r in results])),
                  "regions": sorted({len(r["regions"]) for r in results}),
                  "plain_monte_carlo_for_10pct": (1.96 / 0.1) ** 2 * (1 - truth) / truth,
-                 "seconds": round(time.time() - t0, 1)}
+                 "seconds": round(time.time() - t0, 1),
+                 "runs": [{"seed": s, "estimate": r["failure_probability"],
+                           "ci95": r["ci95"], "simulations": r["simulations"],
+                           "regions": len(r["regions"]), "verdict": r["verdict"]}
+                          for s, r in enumerate(results)]}
         out["cases"].append(entry)
         print(f"{name}: covers {entry['interval_covers_truth']}, error rms "
               f"{entry['error_rms_pct']:.1f}% (max {entry['error_max_pct']:.1f}%), "
