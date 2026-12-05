@@ -83,7 +83,7 @@ explicitly, knowing that.
 
 ## Open, needing the owner
 
-1. **Make the repo public.** Settings → Danger Zone. A session cannot.
+1. ~~Make the repo public.~~ Done by 2026-12-05 (BACKLOG item 1).
 2. **Validate against real Virtuoso.** *Still the most important item.* None
    of the 52 SKILL procedures, none of the generated OCEAN, no DRC/LVS, no
    Maestro call has ever run against a real CIW. `docs/manual-test-checklist.md`
@@ -117,3 +117,6 @@ boundary; dialog robustness; licence queue awareness; full documentation set.
 2026-12-05: the documentation website (nithinpuru.com/bifrost, exported by
 `docs/make_web.py`); corners across several machines (`farm.py`); two SSH
 fixes (`confirm` through `run_command`, and `~` paths over SSH and SFTP).
+Also 2026-12-05: learning the circuit (`surrogate.py`, `bayesopt.py`,
+`highsigma.py`, nine tools, `/bf-high-sigma`) and the first measured
+benchmark (`benchmark/REPORT.md`); BACKLOG items 31 and 32 say what is left.
