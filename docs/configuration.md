@@ -88,6 +88,7 @@ The rails. Narrow these, never widen them casually.
 | `actions_per_minute` | `240` | Ceiling on desktop actions per minute (typing runs, key presses, clicks): a guard against a runaway loop on the shared VNC desktop. SSH and the shared filesystem are not counted. 0 turns it off. |
 | `forbidden_substrings` | `'(list)'` | Refuse to type anything matching these (case-insensitive) substrings. Defence in depth against an agent improvising a destructive SKILL form. |
 | `confirm_writes` | `True` | Require explicit confirm=True on tools that write design data. |
+| `skill_gate` | `True` | Refuse, before typing it, a call that this Virtuoso release's compatibility record (skill_selftest) says will not work, and say what to do instead. false lets every call through to be tried. |
 
 ## `pdk`
 

@@ -24,9 +24,12 @@ from . import transport as transport_mod
 from . import licenses as licenses_mod
 from . import farm as farm_mod
 from .ciw import SkillResult
-from .errors import PolicyViolation, RateLimited, StoppedByUser, VVError
+from .errors import (CalibrationInvalid, CalibrationMissing, ConnectionLost, NotConnected,
+                     PolicyViolation, RateLimited, SkillError, SkillTimeout, StoppedByUser,
+                     TypingVerificationFailed, VVError)
 from . import manifest as manifest_mod
-from . import skilldocs
+from . import selftest, skilldocs
+from . import verify as verify_mod
 from .instructions import INSTRUCTIONS
 from .psf import check_spec, compare_runs, parse_psf_ascii
 from .psf import measure_ac as measure_ac_trace
@@ -597,6 +600,307 @@ def skill_doc_search(phrase: str, limit: int = 15, doc_root: str | None = None) 
                   "note": "" if hits else "no page contains that phrase; try fewer words"})
 
 
+# -- self-validation against the running release --------------------------------
+#: Failures that say something about the link or the desktop, not about this
+#: Virtuoso: a behaviour check that ends in one of these has no verdict.
+_NO_VERDICT = (SkillTimeout, ConnectionLost, NotConnected, StoppedByUser, CalibrationMissing,
+               CalibrationInvalid, RateLimited, TypingVerificationFailed)
+
+
+def _selftest_defined(names: list[str]) -> dict[str, str]:
+    """{function: Y|A|N} from the running Virtuoso, in as few calls as fit."""
+    found: dict[str, str] = {}
+    for batch, expr in selftest.defined_exprs(names):
+        try:
+            got = SESSION.ciw.run(expr, gated=False)
+        except VVError as exc:
+            log.info("defined check failed: %s", exc)
+            continue
+        if got.ok:
+            found.update(selftest.parse_defined(got.text, batch))
+    return found
+
+
+def _selftest_docs(names: list[str], doc_root: str | None) -> dict[str, str] | None:
+    """{function: syntax} from this release's SKILL Finder, or None if it cannot be read."""
+    try:
+        root = _docs_root(doc_root)
+        out = SESSION.run_command(selftest.docs_command(root, names), timeout_s=300.0,
+                                  max_bytes=400_000)
+    except VVError as exc:
+        log.info("SKILL Finder not read: %s", exc)
+        return None
+    wanted = set(names)
+    found = {e.name: e.syntax for e in skilldocs.parse_entries(out.stdout) if e.name in wanted}
+    # Not one entry, not even for car or list: the grep did not reach the
+    # Finder, which says nothing about the functions.
+    return found or None
+
+
+def _probe(results: list[dict], name: str, check: Callable[[], tuple[bool, str]]) -> bool | None:
+    """Run one behaviour check; True passed, False failed, None no verdict."""
+    try:
+        ok, detail = check()
+    except _NO_VERDICT as exc:
+        ok, detail = None, f"no verdict, the link failed: {type(exc).__name__}: {exc}"
+    except SkillError as exc:
+        ok, detail = (None if "checksum" in str(exc) else False), str(exc)
+    except VVError as exc:
+        ok, detail = False, f"{type(exc).__name__}: {exc}"
+    results.append(selftest.probe_result(name, ok, detail))
+    return ok
+
+
+def _skip(results: list[dict], names: list[str], why: str) -> None:
+    for name in names:
+        results.append(selftest.probe_result(name, None, why))
+
+
+def _selftest_probes(lib: str) -> tuple[list[dict], list[str]]:
+    """Run the writing procedures end to end on two new cells in lib."""
+    skill, out = SESSION.skill, []
+    stamp = time.strftime("%y%m%d%H%M%S")
+    cell, copy = f"bf_selftest_{stamp}", f"bf_selftest_{stamp}_cp"
+    plan = manifest_mod.parse(selftest.probe_manifest(lib, cell))
+    pins = [p.net for p in plan.pins]
+
+    def version():
+        r = skill.version_info()
+        return bool(r.ok and selftest.release_from(r.lines)), r.text[:200]
+
+    def libraries():
+        r = skill.list_libs()
+        have = {line.strip() for line in r.lines}
+        missing = [n for n in (lib, "analogLib") if n not in have]
+        return r.ok and not missing, f"not in this cds.lib: {missing}" if missing else ""
+
+    def own_file():
+        r = skill.cat(f"{SESSION.cfg.remote.home}/agent.il", 5)
+        return r.ok and "ag_" in r.text, r.text[:120]
+
+    _probe(out, "version", version)
+    _probe(out, "file", own_file)
+    if not _probe(out, "libraries", libraries):
+        _skip(out, ["build", "read", "instance", "set_param", "copy", "check", "save",
+                    "symbol", "views", "cells", "properties", "hierarchy"],
+              f"no verdict: needs {lib} and analogLib in the cds.lib")
+        return out, []
+
+    def build():
+        path = f"{SESSION.cfg.remote.home}/cells/{cell}.txt"
+        SESSION.put_remote(plan.file_text().encode("ascii"), path)
+        built = SESSION.ciw.read_all_pages(skill.make_cell(path, lib, confirm=True))
+        return built.status == "OK", " / ".join(built.lines[-4:])
+
+    if not _probe(out, "build", build):
+        _skip(out, ["read", "instance", "set_param", "copy", "check", "save", "symbol",
+                    "views", "cells", "properties", "hierarchy"], "the cell was not built")
+        return out, [f"{lib}/{cell}"]
+
+    def read():
+        check = manifest_mod.verify(plan, SESSION.read_circuit(lib, cell)[0])
+        return check["verified"], "; ".join(check["problems"])
+
+    def instance():
+        r = skill.get_instance(lib, cell, "R0")
+        v = verify_mod.compare("1k", verify_mod.value_from_getinst(r.lines, "r"))
+        return v.ok, v.detail
+
+    def set_param():
+        r = skill.set_param(lib, cell, "R0", "r", "2k", confirm=True)
+        return r.verification.ok, r.verification.detail or r.text[:200]
+
+    def copy_it():
+        before = SESSION.read_circuit(lib, cell)[0]
+        r = skill.copy_cell(lib, cell, lib, copy, confirm=True)
+        copied = [line for line in r.lines if line.endswith(": copied")]
+        if len(copied) < 2:
+            return False, " / ".join(r.lines)
+        problems = selftest.same_circuit(before, SESSION.read_circuit(lib, copy)[0])
+        return not problems, "; ".join(problems)
+
+    def symbol():
+        r = skill.get_symbol(lib, cell)
+        return r.ok and all(p in r.text for p in pins), r.text[:200]
+
+    def views():
+        r = skill.list_views(lib, cell)
+        return r.ok and "schematic" in r.text and "symbol" in r.text, r.text[:200]
+
+    def check():
+        r = skill.check(lib, cell)
+        return r.ok, r.text[:200]
+
+    def save():
+        r = skill.check_and_save(lib, cell, confirm=True)
+        return r.ok and "saved" in r.text and "FAILED" not in r.text, r.text[:200]
+
+    def cells():
+        r = skill.list_cells(lib, cell)
+        return r.ok and cell in r.text, r.text[:200]
+
+    def properties():
+        r = skill.get_properties(lib, cell)
+        return r.ok, r.text[:200]
+
+    def hierarchy():
+        r = skill.get_hierarchy(lib, cell)
+        return r.ok and cell in r.text, r.text[:200]
+
+    for name, check_fn in (("read", read), ("instance", instance), ("set_param", set_param),
+                           ("copy", copy_it), ("check", check), ("save", save),
+                           ("symbol", symbol), ("views", views), ("cells", cells),
+                           ("properties", properties), ("hierarchy", hierarchy)):
+        _probe(out, name, check_fn)
+    return out, [f"{lib}/{cell}", f"{lib}/{copy}"]
+
+
+def _compat_report(record: dict) -> dict:
+    deps, agent_hash, agent_version = selftest.agent_dependencies()
+    found = selftest.assess(record, deps, agent_hash)
+    functions = record.get("functions", {})
+    current = record.get("agent", {}).get("hash") == agent_hash
+    payload = {
+        "release": record.get("release"),
+        "recorded": record.get("when"),
+        "agent.il": f"{agent_version} ({agent_hash})" + ("" if current else
+                    f"; the record was made with {record.get('agent', {}).get('hash')}"),
+        "summary": selftest.summary(found, record),
+        "broken": {p: {"why": a["why"], "instead": a["instead"]}
+                   for p, a in found.items() if a["state"] == "broken"},
+        "at_risk": {p: a["risks"] for p, a in found.items() if a["state"] == "at_risk"},
+        "not_defined": {f: e["status"] for f, e in functions.items()
+                        if e.get("status") != selftest.DEFINED},
+        "argument_warnings": {f: {"documented": e.get("syntax"), "allows": e.get("arity"),
+                                  "calls": e["misfits"]}
+                              for f, e in functions.items() if e.get("misfits")},
+        "behaviour": [{k: p[k] for k in ("name", "ok", "detail") if k in p}
+                      for p in record.get("probes", [])] or
+                     "not run: skill_selftest(behaviour=true, confirm=true) runs it",
+        "documentation": record.get("docs"),
+        "gate": ("on: a call to a procedure under 'broken' is refused before it is typed"
+                 if SESSION.cfg.safety.skill_gate else
+                 "off (safety.skill_gate is false): nothing is refused"),
+    }
+    if record.get("probe_cells"):
+        payload["cells_left"] = (f"{', '.join(record['probe_cells'])} stay in the scratch "
+                                 "library: Bifrost never deletes. Remove them when convenient.")
+    if not current:
+        payload["note"] = ("agent.il has changed since this record: run skill_selftest again "
+                           "for an up-to-date one")
+    return payload
+
+
+def _release_note(release: str | None) -> str:
+    """What the saved records say about this release, in one line."""
+    if not release:
+        return "the release could not be read, so no compatibility record applies"
+    record = SESSION.cfg.compat.get(release)
+    if record is None:
+        others = len(SESSION.cfg.compat)
+        return ("no compatibility record for this release"
+                + (f" ({others} other release(s) have one)" if others else "")
+                + ": run skill_selftest before relying on the writing tools")
+    gate = SESSION.ciw.gate
+    refused = sorted(gate.broken) if gate else []
+    return (f"compatibility record of {record.get('when')}: "
+            + (f"refused here: {', '.join(refused)}" if refused else "nothing is refused")
+            + "; skill_compat has the detail")
+
+
+@mcp.tool()
+@guarded
+def skill_selftest(behaviour: bool = False, confirm: bool = False, lib: str | None = None,
+                   doc_root: str | None = None) -> str:
+    """Check agent.il against the running Virtuoso, and keep the answer for this release.
+
+    Three layers. Defined: one call asks Virtuoso whether each of the
+    functions agent.il calls is defined, and the release's SKILL Finder
+    settles the ones that are not loaded yet. Documented: each function's
+    documented syntax is compared with the arguments agent.il passes at every
+    call site. Behaviour (behaviour=true, needs confirm=true): the writing
+    procedures run end to end on two new cells in the scratch library (build
+    from a manifest, read back, set a parameter, copy, check, save), which
+    are left there. The record is saved per release; from then on a call that
+    cannot work here is refused before it is typed, and copy_cell rebuilds
+    from a manifest if this release cannot copy. Run it once per new release
+    and after a Bifrost update.
+    """
+    deps, agent_hash, agent_version = selftest.agent_dependencies()
+    ciw = SESSION.ciw
+    release = ciw.learn_release()
+    if not release:
+        return ("[not_ready] Virtuoso did not say its release. Is agent.il loaded? "
+                "skill_run('ag_ping()') checks.")
+    ciw.gate = None                     # the checks must reach every procedure
+    previous = SESSION.cfg.compat.get(release) or {}
+    probes, cells, note = [], [], ""
+    if behaviour:
+        if SESSION.cfg.safety.dry_run:
+            note = "dry run is on, so the behaviour checks, which write, did not run"
+        else:
+            lib = lib or (SESSION.cfg.safety.write_libs or ["agent_scratch"])[0]
+            SESSION.guard.vet_write_lib(lib)
+            SESSION.guard.vet_confirm(
+                confirm, f"the behaviour checks, which build two cells in {lib}")
+            probes, cells = _selftest_probes(lib)
+    names = sorted(deps.external)
+    defined = _selftest_defined(names)        # after the probes: they load contexts
+    docs = _selftest_docs(names, doc_root)
+    record = selftest.make_record(
+        release=release, agent_hash=agent_hash, agent_version=agent_version,
+        when=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), deps=deps,
+        defined=defined, docs=docs, probes=probes, probe_cells=cells)
+    if not probes and previous.get("probes") and \
+            previous.get("agent", {}).get("hash") == agent_hash:
+        # A quick re-check keeps the behaviour evidence it did not redo.
+        record["probes"] = previous["probes"]
+        record["probe_cells"] = previous.get("probe_cells", [])
+        record["probed"] = previous.get("probed", previous.get("when"))
+    elif probes:
+        record["probed"] = record["when"]
+    SESSION.cfg.compat[release] = record
+    SESSION.cfg.save()
+    ciw.release, ciw.gate = release, selftest.Gate.from_record(record, deps, agent_hash)
+    payload = _compat_report(record)
+    SESSION.journal.record("skill_selftest", release=release, agent=agent_hash,
+                           summary=payload["summary"], broken=sorted(payload["broken"]))
+    if not defined:
+        payload["warning"] = ("the defined check got no answer, so every function is "
+                              "'unchecked'; nothing is refused on that alone")
+    if note:
+        payload["note"] = note
+    payload["next"] = ("tell the designer what is broken on this release and what Bifrost "
+                       "will do instead" if payload["broken"] else
+                       "nothing is broken; the record is saved for this release")
+    return _dump(payload)
+
+
+@mcp.tool()
+@guarded
+def skill_compat(release: str | None = None) -> str:
+    """What the saved self-test says about a Virtuoso release (default: the one running).
+
+    Reads the saved record without calling Virtuoso: which procedures are
+    refused there and why, what is at risk, which functions are not defined,
+    and which behaviour checks passed. With no record for the release, lists
+    the releases that have one.
+    """
+    release = release or SESSION.ciw.release
+    if release is None and len(SESSION.cfg.compat) == 1:
+        release = next(iter(SESSION.cfg.compat))
+    record = SESSION.cfg.compat.get(release or "")
+    if record is None:
+        return _dump({
+            "release": release,
+            "records": {r: {"recorded": v.get("when"), "agent": v.get("agent")}
+                        for r, v in SESSION.cfg.compat.items()},
+            "note": ("no record for this release; skill_selftest makes one" if release else
+                     "which release is running is not known yet; virtuoso_version says"),
+        })
+    return _dump(_compat_report(record))
+
+
 @mcp.tool()
 @guarded
 def skill_page(n: int) -> str:
@@ -672,9 +976,45 @@ def check_schematic(lib: str, cell: str, view: str = "schematic") -> str:
 @guarded
 def copy_cell(src_lib: str, src_cell: str, dst_lib: str,
               dst_cell: str | None = None, confirm: bool = False) -> str:
-    """Copy schematic and symbol into a scratch library so edits are safe."""
-    return _result(SESSION.skill.copy_cell(src_lib, src_cell, dst_lib, dst_cell,
-                                           confirm=confirm))
+    """Copy schematic and symbol into a scratch library so edits are safe.
+
+    Where this Virtuoso cannot copy (its compatibility record says
+    dbCopyCellView does not work, or the copy fails), the copy is rebuilt
+    from a manifest instead: the same devices, parameters, connections and
+    pins, read back and compared, on a sheet laid out afresh.
+    """
+    gate = SESSION.ciw.gate
+    if gate is not None and "ag_copyCell" in gate.broken:
+        return _copy_by_rebuild(src_lib, src_cell, dst_lib, dst_cell, confirm,
+                                "; ".join(gate.broken["ag_copyCell"].get("why", [])))
+    result = SESSION.skill.copy_cell(src_lib, src_cell, dst_lib, dst_cell, confirm=confirm)
+    if result.status == "OK" and "schematic: FAILED" in result.lines:
+        return _copy_by_rebuild(src_lib, src_cell, dst_lib, dst_cell, confirm,
+                                "dbCopyCellView failed on the schematic",
+                                symbol="symbol: copied" not in result.lines, first=result)
+    return _result(result)
+
+
+def _copy_by_rebuild(src_lib: str, src_cell: str, dst_lib: str, dst_cell: str | None,
+                     confirm: bool, why: str, *, symbol: bool = True,
+                     first: SkillResult | None = None) -> str:
+    """copy_cell by another road: read the schematic, rebuild it from a manifest."""
+    SESSION.guard.vet_write_lib(dst_lib)
+    SESSION.guard.vet_confirm(confirm, f"copy_cell into {dst_lib}")
+    manifest, _circuit = _manifest_of(src_lib, src_cell, dst_lib, dst_cell or src_cell)
+    manifest["symbol"] = bool(manifest["symbol"] and symbol)
+    try:
+        plan = manifest_mod.parse(manifest)
+    except manifest_mod.ManifestError as exc:
+        return f"[copy_failed] this Virtuoso cannot copy ({why}), and the schematic cannot " \
+               f"be rebuilt from a manifest either: {exc}"
+    payload = _build_plan(plan)
+    payload["copied_by"] = (f"rebuilding from a manifest, because {why}. Devices, parameters, "
+                            "connections and pins are the original's (compared below); the "
+                            "drawing is new: positions, wire routes and notes are not copied")
+    if first is not None:
+        payload["first_attempt"] = first.lines
+    return _dump(payload)
 
 
 @mcp.tool()
@@ -1718,9 +2058,15 @@ def virtuoso_version() -> str:
     """Which Virtuoso this is, and which agent.il is loaded.
 
     Worth recording early: several SKILL calls have changed signature between
-    releases, and knowing the version turns a mystery into a known issue.
+    releases, and knowing the version turns a mystery into a known issue. Also
+    says whether this release has a compatibility record (skill_selftest).
     """
-    return _result(SESSION.skill.version_info())
+    result = SESSION.skill.version_info()
+    release = selftest.release_from(result.lines)
+    if release:
+        SESSION.ciw.release = release
+        SESSION.ciw.gate = selftest.gate_for(SESSION.cfg.compat, release)
+    return _result(result, note=_release_note(release))
 
 
 # -------------------------------------------------------- machine profiles
@@ -1994,6 +2340,28 @@ def build_schematic(manifest: dict, confirm: bool = False) -> str:
         return f"[bad_input] {exc}"
     SESSION.guard.vet_write_lib(plan.lib)
     SESSION.guard.vet_confirm(confirm, f"creating {plan.lib}/{plan.cell}")
+    return _dump(_build_plan(plan))
+
+
+def _manifest_of(lib: str, cell: str, new_lib: str, new_cell: str,
+                 view: str = "schematic") -> tuple[dict, Any]:
+    """The manifest that rebuilds lib/cell as new_lib/new_cell, and the circuit read."""
+    circuit, _ = SESSION.read_circuit(lib, cell, view)
+    instances, nets = [], {}
+    for name, device in circuit.devices.items():
+        dev_lib, _, dev_cell = device.master.partition("/")
+        instances.append({"name": name, "lib": dev_lib, "cell": dev_cell,
+                          "params": {k: v.strip('"') for k, v in device.params.items()}})
+        for term, net in device.conns.items():
+            nets.setdefault(net, []).append(f"{name}.{term}")
+    pins = [{"net": net, "direction": direction}
+            for net, direction in circuit.pins.items()]
+    return ({"lib": new_lib, "cell": new_cell, "instances": instances, "nets": nets,
+             "pins": pins, "symbol": bool(pins)}, circuit)
+
+
+def _build_plan(plan) -> dict:
+    """Type a checked manifest onto the box, build it, read it back, compare."""
     path = f"{SESSION.cfg.remote.home}/cells/{plan.cell}.txt"
     upload = SESSION.put_remote(plan.file_text().encode("ascii"), path)
     built = SESSION.ciw.read_all_pages(SESSION.skill.make_cell(path, plan.lib, confirm=True))
@@ -2002,10 +2370,10 @@ def build_schematic(manifest: dict, confirm: bool = False) -> str:
                "build": built.lines, "status": built.status}
     if built.status == "DRYRUN":
         payload["note"] = "dry run: nothing was built"
-        return _dump(payload)
+        return payload
     if built.status not in ("OK", "ERR"):
         payload["note"] = "the build did not run; nothing to check"
-        return _dump(payload)
+        return payload
     circuit, _ = SESSION.read_circuit(plan.lib, plan.cell)
     check = manifest_mod.verify(plan, circuit)
     payload["verification"] = check
@@ -2019,7 +2387,7 @@ def build_schematic(manifest: dict, confirm: bool = False) -> str:
     payload["next"] = ("open it for the designer to review, then review_schematic"
                        if check["verified"] else
                        "stop and show the designer the problems")
-    return _dump(payload)
+    return payload
 
 
 @mcp.tool()
@@ -2035,19 +2403,7 @@ def manifest_from_schematic(lib: str, cell: str, new_lib: str = "agent_scratch",
     out in a row; connectivity is what is preserved. Change what you need,
     show the designer, then build_schematic.
     """
-    circuit, _ = SESSION.read_circuit(lib, cell, view)
-    instances, nets = [], {}
-    for name, device in circuit.devices.items():
-        dev_lib, _, dev_cell = device.master.partition("/")
-        instances.append({"name": name, "lib": dev_lib, "cell": dev_cell,
-                          "params": {k: v.strip('"') for k, v in device.params.items()}})
-        for term, net in device.conns.items():
-            nets.setdefault(net, []).append(f"{name}.{term}")
-    pins = [{"net": net, "direction": direction}
-            for net, direction in circuit.pins.items()]
-    manifest = {"lib": new_lib, "cell": new_cell or f"{cell}_copy",
-                "instances": instances, "nets": nets, "pins": pins,
-                "symbol": bool(pins)}
+    manifest, circuit = _manifest_of(lib, cell, new_lib, new_cell or f"{cell}_copy", view)
     try:
         manifest_mod.parse(manifest)
         note = "ready for build_schematic once the designer has seen it"

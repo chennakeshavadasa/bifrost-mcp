@@ -343,6 +343,27 @@ Two machines that share the simulation directory are enough.
       nothing.
 - [ ] A manifest with coordinates places each instance where it says.
 
+### 7r. The self-test and the gate (never run against a real Virtuoso)
+
+- [ ] `virtuoso_version` on a release with no record: the note says so.
+- [ ] `skill_selftest()`: the release string is the one Help, About shows;
+      `summary.functions` is mostly `defined`; `documentation` is `read` when
+      the SKILL Finder is installed. Record anything under `not_defined`.
+- [ ] `skill_selftest(behaviour=true, confirm=true)`: all 15 behaviour checks
+      pass. Open `agent_scratch/bf_selftest_<time>` and its `_cp` copy: a
+      resistor and a capacitor, pins in, out, vss, R0's r is 2k, and the
+      symbol has the three pins.
+- [ ] If any check fails, keep the `detail`: it is the evidence that a
+      procedure needs another version on this release.
+- [ ] `skill_compat()` reads the same record back without typing anything
+      (watch the CIW).
+- [ ] Gate: edit the saved record in the config so `dbCopyCellView`'s status
+      is `missing`, restart the server, and call `copy_cell` into
+      `agent_scratch`: nothing is typed for `ag_copyCell`; the copy is rebuilt
+      from a manifest, and the result says so and verifies. Put the record
+      back (or run `skill_selftest` again).
+- [ ] `bifrost selftest` from a shell exits 0 with one summary line.
+
 ### 8. Simulation
 
 - [ ] `run_ocean("<a short ocean script>", confirm=true)` returns immediately.

@@ -23,7 +23,9 @@ comes next — it always names the next step.
 9. `load_skill`, then `skill_run("ag_ping()")`
 10. `virtuoso_version` — record it. Several SKILL calls changed signature
     between IC6.1.8 and IC23.1, and knowing the release turns a later mystery
-    into a known issue.
+    into a known issue. Its note says whether this release has a compatibility
+    record. If it has none (a new machine, or Virtuoso was updated), run
+    `/bf-selftest` before the first change to a design.
 11. `profile_save("<machine>")` so the next session skips steps 3 to 8.
 
 Then report: what is connected, what the pixel channel's capacity is, and which

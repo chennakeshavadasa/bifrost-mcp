@@ -11,6 +11,14 @@ placed earlier that day).
 
 ### Added
 
+- **A self-validating, release-adaptive SKILL layer.** `skill_selftest` maps
+  what agent.il needs from Virtuoso (63 functions over 52 procedures), asks the
+  running release which are defined, reads their documented arguments from its
+  SKILL Finder, and, with `behaviour=true`, runs the writing procedures end to
+  end on two cells in scratch. The record is kept per release; `Ciw.run`
+  refuses a call that cannot work there before typing it, and `copy_cell`
+  rebuilds from a manifest where the release cannot copy. `skill_compat`,
+  `/bf-selftest`, `bifrost selftest`, `safety.skill_gate`; `docs/selftest.md`.
 - **Seven commands for what 3.1.0 built** (`/bf-topology`, `/bf-bench`,
   `/bf-corners`, `/bf-gmid`, `/bf-drc`, `/bf-maestro`, `/bf-optimise`), with
   `/bf-verify` extended to the ledger and the layout tier and `/bf-size`

@@ -31,7 +31,14 @@ FIRST RUN, IN ORDER
   9. verify_ciw                    -> proves that window really is the CIW
  10. load_skill                    -> first thing that touches Virtuoso
  11. skill_run("ag_ping()")        -> confirms the whole loop
+ 12. virtuoso_version              -> the release; its note says whether
+                                      skill_selftest has a record for it.
+                                      With none, run skill_selftest first.
   Call status() at any time; it tells you the next step.
+
+  A call refused with [skill_unsupported] will not work on this release:
+  tell the designer why and do what the refusal says instead. Do not turn
+  safety.skill_gate off unless the designer asks.
 
   If a screenshot came back scaled, pass space="image" to set_point/set_region
   and give the coordinates you read off the picture. The server converts them.

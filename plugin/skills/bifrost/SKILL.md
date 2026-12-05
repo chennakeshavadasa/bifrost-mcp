@@ -79,6 +79,11 @@ what each argument means, and `skill_doc_search("phrase")` for a concept. A
 miss in `fuzzy` mode is not proof of absence: try `prefix`, a shorter stem, or
 `in_descriptions=true`.
 
+## A new Virtuoso release: self-test first
+
+`virtuoso_version` says whether this release has a compatibility record; with
+none, run `/bf-selftest`. A call refused `[skill_unsupported]` cannot work here.
+
 ## Safety
 
 The designer is watching: the session is shared, so every keystroke you send

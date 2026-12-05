@@ -197,6 +197,10 @@ class SafetyCfg:
     )
     #: Require explicit confirm=True on tools that write design data.
     confirm_writes: bool = True
+    #: Refuse, before typing it, a call that this Virtuoso release's
+    #: compatibility record (skill_selftest) says will not work, and say what
+    #: to do instead. false lets every call through to be tried.
+    skill_gate: bool = True
 
 
 @dataclass
@@ -369,6 +373,11 @@ class Config:
     #: a profile is that whole set under a name.
     profiles: dict[str, dict] = field(default_factory=dict)
     active_profile: str = ""
+    #: What skill_selftest found, per Virtuoso release (the getVersion()
+    #: string): which functions agent.il needs are defined there, what the
+    #: release's documentation says about them, and which behaviour checks
+    #: passed. The gate in ciw.py reads it.
+    compat: dict[str, dict] = field(default_factory=dict)
     path: Path | None = None
 
     # -- named geometry ---------------------------------------------------
@@ -541,6 +550,7 @@ class Config:
             cfg.regions[name] = Region(int(r["x"]), int(r["y"]), int(r["w"]), int(r["h"]))
         cfg.profiles = dict(raw.get("profiles") or {})
         cfg.active_profile = raw.get("active_profile") or ""
+        cfg.compat = {k: v for k, v in (raw.get("compat") or {}).items() if isinstance(v, dict)}
         return cfg
 
 

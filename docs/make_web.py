@@ -100,6 +100,14 @@ GROUPS: list[tuple[str, str, list[str]]] = [
         ],
     ),
     (
+        "SKILL compatibility",
+        "Checking agent.il against the running release, and the record that gates what will not work there.",
+        [
+            "skill_selftest",
+            "skill_compat",
+        ],
+    ),
+    (
         "Channels",
         "Measuring which channels a site allows, and choosing one.",
         ["probe_transports", "transport_status", "pin_transport", "configure_ssh"],

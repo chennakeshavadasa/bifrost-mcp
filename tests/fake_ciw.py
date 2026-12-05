@@ -68,6 +68,7 @@ class FakeVirtuoso:
     """Implements just enough of agent.il to exercise the wire protocol."""
 
     version: str = "1.0.0"
+    release: str = "sub-version IC-test.23.1"
     page_lines: int = 40
     lines: list[str] = field(default_factory=list)
     token: str = "load"
@@ -131,6 +132,9 @@ class FakeVirtuoso:
         elif expr.startswith("ag_ping"):
             self._emit([f"pong version={self.version} out=/tmp/ag_out_test.txt",
                         'writeLibs=("agent_scratch") dryRun=nil'])
+        elif expr.startswith("ag_version_info"):
+            self._emit([f'VERSION "{self.release}"', f"AGENT {self.version}",
+                        'USER "test"', 'CWD "/home/test"'])
         elif expr.startswith("ag_listLibs"):
             libs = [f"lib_{i:03d}" for i in range(95)]
             self._emit([f"LIBS {len(libs)}"] + libs)

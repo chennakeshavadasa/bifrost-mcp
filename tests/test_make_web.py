@@ -126,7 +126,7 @@ def test_a_number_the_code_has_outgrown_fails_the_check(tmp_path: Path, capsys) 
 def test_the_facts_are_read_from_the_code() -> None:
     f = make_web.facts()
     assert f["tools"] > 100 and f["settings"] > 50
-    assert f["skills"] == 8 and f["commands"] == 16 and f["SKILL procedures"] >= 40
+    assert f["skills"] == 8 and f["commands"] == 17 and f["SKILL procedures"] >= 40
     assert f["unit tests"] and f["unit tests"] > 1000
 
 

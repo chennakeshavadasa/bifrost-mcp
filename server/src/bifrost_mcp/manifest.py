@@ -30,6 +30,7 @@ import re
 from dataclasses import dataclass, field
 
 from .errors import VVError
+from .verify import compare
 
 ORIENTS = ("R0", "R90", "R180", "R270", "MX", "MY", "MXR90", "MYR90")
 DIRECTIONS = ("input", "output", "inputOutput")
@@ -253,7 +254,8 @@ def verify(m: Manifest, circuit) -> dict:
             got = device.params.get(key)
             if got is None:
                 problems.append(f"{inst.name}.{key} was not set")
-            elif got.strip('"') != value:
+            elif compare(value, got).status not in ("verified", "normalised"):
+                # 1k read back as 1K or 1000 is the same value; 1k as 2k is not.
                 problems.append(f"{inst.name}.{key} is {got}, the manifest says {value}")
     extra = sorted(set(circuit.devices) - {i.name for i in m.instances})
     if extra:

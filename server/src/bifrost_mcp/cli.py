@@ -142,6 +142,46 @@ def _regress(args) -> int:
     return 1
 
 
+def _selftest(args) -> int:
+    """Check agent.il against the Virtuoso that is running; save the record.
+
+    For after a Virtuoso or Bifrost update, from the machine that reaches the
+    design server, with agent.il already loaded there. Exit 0 when nothing is
+    broken on this release, 1 when something is (the record is saved either
+    way, and the gate uses it), 2 when the check could not run.
+    """
+    if args.config:
+        os.environ[CONFIG_ENV] = args.config        # read when the session starts
+    try:
+        from . import server
+        server.vnc_connect()
+        raw = server.skill_selftest(behaviour=args.behaviour, confirm=args.behaviour,
+                                    lib=args.lib)
+        out = json.loads(raw)
+    except json.JSONDecodeError:
+        print(f"bifrost selftest: {raw}")
+        return 2
+    except Exception as exc:  # noqa: BLE001
+        print(f"bifrost selftest: could not run: {type(exc).__name__}: {exc}")
+        return 2
+    finally:
+        try:
+            server.SESSION.link.close()
+        except Exception:  # noqa: BLE001
+            pass
+    if args.json:
+        print(json.dumps(out, indent=2))
+    else:
+        s = out["summary"]
+        print(f"{out['release']}: procedures {s['procedures']}, functions {s['functions']}")
+        if isinstance(out.get("behaviour"), list):
+            print(f"behaviour checks: {s['probes']}")
+        for proc, why in out.get("broken", {}).items():
+            print(f"- broken: {proc}: {'; '.join(why['why'])}")
+            print(f"  instead: {why['instead']}")
+    return 1 if out.get("broken") else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="bifrost",
@@ -168,6 +208,15 @@ def main(argv: list[str] | None = None) -> int:
     regress.add_argument("--verbose", action="store_true",
                          help="say so when nothing regressed")
 
+    selftest = sub.add_parser(
+        "selftest", help="check agent.il against the running Virtuoso and record the result")
+    selftest.add_argument("--behaviour", action="store_true",
+                          help="also run the writing procedures on two new cells in the "
+                               "scratch library (they are left there)")
+    selftest.add_argument("--lib", help="the scratch library for --behaviour "
+                                        "(default: the first write-allowlisted one)")
+    selftest.add_argument("--json", action="store_true", help="print the whole report")
+
     args = parser.parse_args(argv)
     if args.command == "doctor":
         return _doctor()
@@ -181,6 +230,8 @@ def main(argv: list[str] | None = None) -> int:
         return _connect(args)
     if args.command == "regress":
         return _regress(args)
+    if args.command == "selftest":
+        return _selftest(args)
     parser.print_help()
     return 0
 

@@ -654,6 +654,8 @@ class Session:
             f'load(simplifyFilename("{path}"))', focus_point=point
         )
         self.journal.record("load_skill", path=path)
+        # It may be another Virtuoso now: learn its release again.
+        self.ciw.forget_release()
         time.sleep(2.0)
         return {
             "loaded": path,

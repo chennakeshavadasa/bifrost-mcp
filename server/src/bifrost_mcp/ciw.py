@@ -24,7 +24,7 @@ import zlib
 from dataclasses import dataclass, field
 
 from . import ocr as ocr_mod
-from . import verify
+from . import selftest, verify
 from .config import Config
 from .errors import CalibrationMissing, SkillError, SkillTimeout, VVError
 from .guard import Guard
@@ -115,6 +115,11 @@ def adler_pair(text: str) -> tuple[int, int]:
 
 
 class Ciw:
+    #: See __init__; class-level too, for a Ciw made without one.
+    release: str | None = None
+    gate: "selftest.Gate | None" = None
+    _looked = False
+
     def __init__(
         self,
         link: VncLink,
@@ -128,6 +133,14 @@ class Ciw:
         self.guard = guard
         self.journal = journal
         self.pixel = pixel
+        #: The Virtuoso release this CIW belongs to, once known, and the
+        #: compatibility gate its saved record makes (selftest.py). Both are
+        #: learned from ag_version_info, at the first call of an agent.il
+        #: procedure once any record has been saved, and forgotten when
+        #: agent.il is loaded again.
+        self.release: str | None = None
+        self.gate: selftest.Gate | None = None
+        self._looked = False
 
     # -- plumbing ---------------------------------------------------------
     def _input_point(self) -> tuple[int, int]:
@@ -219,9 +232,17 @@ class Ciw:
         *,
         timeout_s: float = 90.0,
         prefer_pixel: bool = True,
+        gated: bool = True,
     ) -> SkillResult:
-        """Evaluate *expr* in the CIW and read the answer back."""
+        """Evaluate *expr* in the CIW and read the answer back.
+
+        Refused before anything is typed when the compatibility record for
+        this release says a procedure or function it calls does not work here
+        (gated=False is for the self-test, which has to call them).
+        """
         self.guard.vet_text(expr)
+        if gated:
+            self._vet_compat(expr)
         token = self.token()
         call = self.build_call(expr, token)
         started = time.monotonic()
@@ -245,6 +266,32 @@ class Ciw:
                 "typing.key_delay_s and retry.\n" + result.text
             )
         return result
+
+    # -- the compatibility gate ------------------------------------------
+    def _vet_compat(self, expr: str) -> None:
+        if not self.cfg.safety.skill_gate:
+            return
+        if self.gate is None and not self._looked and self.cfg.compat and any(
+                n.startswith("ag_") for n in selftest.called_names(expr)):
+            self._looked = True
+            try:
+                self.learn_release()
+            except VVError as exc:
+                log.info("could not learn the Virtuoso release: %s", exc)
+        if self.gate is not None:
+            self.gate.vet(expr)
+
+    def learn_release(self) -> str | None:
+        """Ask Virtuoso its release and take up the saved record for it."""
+        result = self.run("ag_version_info()", gated=False)
+        self._looked = True
+        self.release = selftest.release_from(result.lines)
+        self.gate = selftest.gate_for(self.cfg.compat, self.release)
+        return self.release
+
+    def forget_release(self) -> None:
+        """agent.il is being loaded again, perhaps into another Virtuoso."""
+        self.release, self.gate, self._looked = None, None, False
 
     def page(self, n: int, *, timeout_s: float = 60.0) -> SkillResult:
         """Fetch page *n* of the result already in Virtuoso's memory."""
