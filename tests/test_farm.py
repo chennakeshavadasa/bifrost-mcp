@@ -326,9 +326,36 @@ class FakeLab:
             return ShellResult(command, 0, "")
         raise AssertionError(f"unexpected command {command}")
 
+    #: How a Monte Carlo shard behaves: "honest" honours ?startIter; "repeat"
+    #: samples the same points on every machine; "local" numbers from 1.
+    mc_mode = "honest"
+
+    @staticmethod
+    def _sample(i: int) -> float:
+        """Iteration i's gain: a fixed, distinct value per point of the sequence."""
+        return round(60.0 + 3.0 * ((i * 7919) % 1000 - 500) / 500.0 + i * 1e-4, 6)
+
+    def _simulate_mc(self, ocn: str, text: str) -> None:
+        first = int(re.search(r"\?startIter (\d+)", text).group(1))
+        n = int(re.search(r"\?numIters (\d+)", text).group(1))
+        lines = ["AGRES v=1 bench=agent_scratch/ota_5t_tb_ideal kind=mc "
+                 f"variation=mismatch iterations={n} start={first}"]
+        for k in range(n):
+            number = k + 1 if self.mc_mode == "local" else first + k
+            point = k + 1 if self.mc_mode == "repeat" else first + k
+            lines.append(f"ROW run=mc{number} status=ok iteration={number} "
+                         f"dc_gain_db={self._sample(point)}")
+        lines.append(f"AGEND rows={n}")
+        self.files[ocn.replace(".ocn", ".txt")] = "\n".join(lines).encode()
+
     def _simulate(self, where: str, script: str) -> None:
         ocn = re.search(r"-replay (\S+);", script).group(1)
         log = re.search(r"exec >(\S+) 2>&1", script).group(1)
+        if "monteCarlo(" in self.files[ocn].decode():
+            self._simulate_mc(ocn, self.files[ocn].decode())
+            self.files[log] = f"AGFARM running on {where}\nAG_OCEAN_DONE\n".encode()
+            self.started.append(where)
+            return
         labels = re.findall(r"^; run (\S+)$", self.files[ocn].decode(), re.MULTILINE)
         gain = {"tt": 60.0, "ff": 62.0, "ss": 51.0}
         rows = [(label, "ok", gain[label[:2]]) for label in labels]
@@ -529,3 +556,72 @@ def test_the_farm_survives_a_restart(tmp_path) -> None:
     assert again.farm.hosts == cfg.farm.hosts
     assert (again.farm.leave_free, again.farm.licence_feature) == (2, "Spectre")
     assert farm.load_hosts(again.farm.hosts)[0][0].slots == 3
+
+
+# ------------------------------------------- Monte Carlo across the farm
+def test_iterations_are_split_into_contiguous_blocks_that_cover_the_run_once() -> None:
+    shards = farm.split_iterations(200, [state("a", slots=2), state("b", slots=1)], 3,
+                                   base="b", label="mc", plan_id="x")
+    blocks = [(s.first, len(s.runs)) for s in shards]
+    assert blocks == [(1, 67), (68, 67), (135, 66)]
+    every = [r for s in shards for r in s.runs]
+    assert every == [f"mc{i}" for i in range(1, 201)]
+    assert len({s.host for s in shards}) == 2            # spread over both machines
+
+
+def test_a_shard_runs_its_own_block_of_one_sequence() -> None:
+    from bifrost_mcp.ocean import Measure, render_monte_carlo
+    text = render_monte_carlo(lib="agent_scratch", cell="ota_5t_tb", analyses=AC,
+                              measures=[Measure("dc_gain_db", "ymax(db20(v(\"/out\")))")],
+                              iterations=67, start_iter=68, variation="mismatch",
+                              results_dir="/r", table_path="/r/s1.txt")
+    assert "?numIters 67 ?startIter 68 " in text
+    assert "agMonteRows(agPort 68 67" in text and "for( i first first + n - 1" in text
+    assert "start=68" in text
+
+
+def _mc(lab, mode="honest", iterations=120, **collect):
+    lab.lab.mc_mode = mode
+    plan = json.loads(lab.farm_monte_carlo("ota_5t_tb_ideal", AC, GAIN,
+                                           iterations=iterations,
+                                           model_files=[["/pdk/models.scs", "mc"]]))
+    pid = plan["plan"]
+    assert json.loads(lab.farm_run(pid, confirm=True))["launched"]
+    return plan, json.loads(lab.farm_collect(pid, {"dc_gain_db": {"min": 57.5}},
+                                             block="agent_scratch/ota_5t", **collect))
+
+
+def test_monte_carlo_across_the_farm_is_one_run_with_a_bounded_yield(lab) -> None:
+    plan, out = _mc(lab, min_yield=0.5)
+    assert plan["kind"] == "mc" and plan["runs"] == 120
+    assert len(plan["shards"]) == plan["budget"]["parallel"] > 1
+    assert out["iterations"] == 120 and out["usable"] == 120
+    assert "duplicated_samples" not in out
+    joint = out["joint"]
+    assert joint["iterations"] == 120 and joint["yield_lower_bound"] < joint["yield"]
+    assert sum(h["ok"] for h in out["per_host"].values()) == 120
+    assert {b["iterations"] for b in out["blocks"].values()} == {
+        s["iterations"] for s in plan["shards"]}
+    assert out["recorded"]["check"] == "monte_carlo" and out["status"] == "pass"
+
+
+def test_shards_that_repeat_each_others_samples_quote_no_yield(lab) -> None:
+    _plan, out = _mc(lab, mode="repeat", min_yield=0.5)
+    assert out["duplicated_samples"] and out["joint"] is None
+    assert "yield" not in out["metrics"]["dc_gain_db"]
+    assert out["headline"].startswith("not quoted") and out["status"] == "incomplete"
+
+
+def test_a_release_that_numbers_from_one_leaves_the_run_incomplete(lab) -> None:
+    _plan, out = _mc(lab, mode="local", min_yield=0.5)
+    assert out["status"] == "incomplete"
+    assert out["usable"] < out["iterations"] == 120
+    assert any("which it was not given" in w for w in out["warnings"])
+
+
+def test_monte_carlo_on_the_farm_needs_the_same_licence_sizing(lab) -> None:
+    lab.lab.used = 11
+    out = json.loads(lab.farm_monte_carlo("ota_5t_tb_ideal", AC, GAIN, iterations=50))
+    assert out["planned"] is False and out["budget"]["parallel"] == 0
+    assert lab.farm_monte_carlo("ota_5t_tb_ideal", AC, GAIN, iterations=1).startswith(
+        "[bad_input]")

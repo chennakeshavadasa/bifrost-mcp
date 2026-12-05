@@ -36,11 +36,16 @@ carries files. A machine is another stack, so the rules that make a result
 checkable on one machine (names its transport, PDK boundary, stop flag, rate
 limit) hold on all of them.
 
-Monte Carlo is not split here on purpose: dividing iterations across
-processes needs the seeds handled so that no two shards sample the same
-points, and OCEAN's options for that differ between releases. A split that
-silently duplicated samples would report a yield with twice the confidence it
-has.
+Monte Carlo is split by iteration, not by seed: every shard runs the same
+sampling sequence and takes its own contiguous block of it (OCEAN's
+``?startIter``), so the shards together are one run of the whole count, and
+each row carries its global iteration number. That is the only split under
+which the merged yield means what a single run's would. It is also checked
+rather than trusted, because OCEAN's options have varied between releases: a
+shard that reports iterations outside its block is ignored for those rows,
+and if one shard's samples repeat another's (:func:`duplicated_samples`), the
+merge says so and no yield is quoted. A split that silently duplicated samples
+would report a yield with twice the confidence it has.
 
 Everything in this module is pure (strings in, decisions out) except
 :func:`run_on`, which is the one place a command leaves for a host.
@@ -413,11 +418,16 @@ class Shard:
     state: str = "planned"          # planned | launched
     launched_at: float = 0.0
     command: str = ""
+    #: Monte Carlo: the first global iteration of this shard's block.
+    first: int = 0
 
     def as_dict(self) -> dict:
         out = {"shard": self.index, "host": self.host, "runs": self.runs,
                "script": self.script, "table": self.table, "log": self.log,
                "state": self.state}
+        if self.first:
+            out["iterations"] = f"{self.first}..{self.first + len(self.runs) - 1}"
+            out["runs"] = len(self.runs)
         if self.command:
             out["command"] = self.command
         return out
@@ -439,6 +449,9 @@ class Plan:
     #: The licence feature re-read before each launch.
     feature: str = ""
     tokens_per_run: int = 1
+    #: "pvt" (corners) or "mc" (Monte Carlo iterations).
+    kind: str = "pvt"
+    variation: str = ""
 
     def shard(self, index: int) -> Shard:
         return self.shards[index]
@@ -450,7 +463,7 @@ class Plan:
         per_host: dict[str, int] = {}
         for s in self.shards:
             per_host[s.host] = per_host.get(s.host, 0) + len(s.runs)
-        return {"plan": self.id, "label": self.label, "bench": self.bench,
+        return {"plan": self.id, "kind": self.kind, "label": self.label, "bench": self.bench,
                 "dir": self.dir, "runs": len(self.runs),
                 "shards": [s.as_dict() for s in self.shards],
                 "runs_per_host": per_host, "budget": self.budget.as_dict()}
@@ -496,6 +509,70 @@ def split(runs: list[Run], states: list[HostState], parallel: int, *,
         out.append((Shard(i, host, [r.label for r in group], f"{stem}.ocn",
                           f"{stem}.txt", f"{stem}.log", f"{stem}.d"), group))
     return out
+
+
+def mc_label(iteration: int) -> str:
+    """The run label a Monte Carlo row carries (ROW run=mc<iteration>)."""
+    return f"mc{iteration}"
+
+
+def split_iterations(total: int, states: list[HostState], parallel: int, *,
+                     base: str, label: str, plan_id: str) -> list[Shard]:
+    """Divide iterations 1..total into contiguous blocks, one per slot.
+
+    Contiguous, because a shard runs a block of one sampling sequence
+    (?startIter first, ?numIters n). Blocks differ in size by at most one.
+    """
+    total = int(total)
+    if total < 2:
+        raise FarmError("a Monte Carlo run needs at least 2 iterations")
+    order = slot_order(states)[:max(1, min(parallel, total))]
+    if not order:
+        raise FarmError("no usable host: run farm_hosts(probe=true) to see why")
+    size, extra = divmod(total, len(order))
+    folder = f"{base}/{label}-{plan_id}"
+    shards, first = [], 1
+    for i, host in enumerate(order):
+        n = size + (1 if i < extra else 0)
+        stem = f"{folder}/s{i}"
+        shards.append(Shard(i, host, [mc_label(k) for k in range(first, first + n)],
+                            f"{stem}.ocn", f"{stem}.txt", f"{stem}.log", f"{stem}.d",
+                            first=first))
+        first += n
+    return shards
+
+
+def duplicated_samples(plan: Plan, merged: SimTable, *, digits: int = 6) -> list[str]:
+    """Shards whose samples repeat another shard's: the seeds were not honoured.
+
+    Each usable row is reduced to its measured values at the precision the
+    table carries. Two different iterations can coincide by chance on a
+    clamped or discrete measure, so a pair of shards is called duplicated
+    only when a substantial part of one repeats the other: at least 3 rows
+    and at least a tenth of the smaller shard. That is the signature of the
+    failure this guards against, a shard sampling the same points again.
+    """
+    rows_by_shard: dict[str, list[tuple]] = {}
+    for row in merged.rows:
+        if not row.ok or not row.metrics:
+            continue
+        values = tuple(sorted((k, None if v is None else float(f"{v:.{digits}g}"))
+                              for k, v in row.metrics.items()))
+        if all(v is None for _k, v in values):
+            continue
+        rows_by_shard.setdefault(row.extra.get("shard", "?"), []).append(values)
+    found = []
+    names = sorted(rows_by_shard)
+    for i, a in enumerate(names):
+        seen_a = set(rows_by_shard[a])
+        for b in names[i + 1:]:
+            common = sum(1 for v in rows_by_shard[b] if v in seen_a)
+            smaller = min(len(rows_by_shard[a]), len(rows_by_shard[b]))
+            if common >= 3 and common * 10 >= smaller:
+                found.append(f"shards {a} and {b} produced {common} identical sample(s); "
+                             "the split did not give them different points, so the "
+                             "merged iterations are not independent and no yield is quoted")
+    return found
 
 
 # ---------------------------------------------------------------- collation

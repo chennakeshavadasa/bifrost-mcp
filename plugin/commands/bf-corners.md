@@ -60,8 +60,21 @@ A machine is only used if it runs a command, finds the simulator, and shares
 the simulation directory both ways; `farm_hosts` says which failed and why.
 Adding a machine (`farm_add_host`, `confirm=true`) is the designer's call;
 `farm_remove_host` only narrows. When quoting the worst corner, name the host
-it ran on: `farm_collect` puts it in every row. Monte Carlo is not split
-across machines.
+it ran on: `farm_collect` puts it in every row.
+
+One Monte Carlo run splits the same way, by iteration block:
+
+```
+farm_monte_carlo(<bench>, analyses, measures, iterations=..., variation="mismatch",
+                 model_files=[[...]], licence_feature="<feature>")
+farm_run(<plan>, confirm=true)
+farm_collect(<plan>, spec={...}, min_yield=..., block="<lib>/<cell>")
+```
+
+Each shard runs its own contiguous block of one sampling sequence, so the
+blocks together are one run, never several that may repeat each other. If
+`farm_collect` reports duplicated samples, this release did not honour the
+split: say so, quote no yield, and run it on one machine.
 
 ## Monte Carlo
 

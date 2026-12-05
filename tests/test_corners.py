@@ -109,7 +109,7 @@ def test_the_monte_carlo_script_runs_once_and_writes_a_row_per_iteration() -> No
     assert "monteRun()" in text and "agRun( agPort" not in text
     assert "kind=mc variation=mismatch iterations=200" in text
     assert "iterVsValue(name)" in text
-    assert "agMonteRows(agPort 200" in text
+    assert "agMonteRows(agPort 1 200" in text and "?startIter 1 " in text
     assert 'desVar( "v_VDD" 0.9 )' in text
 
 

@@ -177,12 +177,13 @@ GROUPS: list[tuple[str, str, list[str]]] = [
     ),
     (
         "Corners across several machines",
-        "A corner grid split across the machines of a farm, sized by the licences free now.",
+        "A corner grid, or one Monte Carlo run, split across the machines of a farm, sized by the licences free now.",
         [
             "farm_hosts",
             "farm_add_host",
             "farm_remove_host",
             "farm_plan",
+            "farm_monte_carlo",
             "farm_run",
             "farm_status",
             "farm_collect",

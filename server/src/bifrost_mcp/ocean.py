@@ -573,7 +573,7 @@ def parse_table(text: str, measures: list[Measure] | None = None,
                                   fields.get("supplies", "").split(",") if ":" in item)
             table.tags = [t for t in fields.get("tags", "").split(",") if t]
             table.kind = fields.get("kind", "runs")
-            table.meta = {k: fields[k] for k in ("variation", "iterations")
+            table.meta = {k: fields[k] for k in ("variation", "iterations", "start")
                           if k in fields}
         elif line.startswith("AGEND"):
             table.complete = True
@@ -712,21 +712,34 @@ def render_monte_carlo(*, lib: str, cell: str, analyses: dict,
                        desvars: dict[str, float] | None = None,
                        saves: list[str] | None = None,
                        supplies: dict[str, str] | None = None,
-                       fixed: dict[str, float] | None = None) -> str:
+                       fixed: dict[str, float] | None = None,
+                       start_iter: int = 1) -> str:
     """OCEAN that runs Monte Carlo and writes one ROW per iteration.
 
     It uses OCEAN's statistical commands: monteCarlo, monteExpr, monteRun,
     then iterVsValue for each measure. Only iterations that produced a value
     are written; none is interpolated, and an iteration with no values at all
-    is status=error. These commands' options have varied between releases;
+    is status=error.
+
+    start_iter runs iterations start_iter .. start_iter+iterations-1 of the
+    same sampling sequence, so machines given disjoint blocks together run
+    one Monte Carlo of the whole count (farm_monte_carlo). Rows carry the
+    global iteration number; a release that numbered them from 1 regardless
+    would leave the block's rows missing, which reads as incomplete, never
+    as samples. These commands' options have varied between releases;
     this is the part of the project most likely to need adjusting on a real
     installation (docs/manual-test-checklist.md).
     """
     if variation not in VARIATIONS:
         raise OceanError(f"variation must be one of {VARIATIONS}")
     iterations = int(iterations)
-    if not 2 <= iterations <= 10000:
-        raise OceanError("iterations must be between 2 and 10000")
+    start_iter = int(start_iter)
+    if not 1 <= iterations <= 10000:
+        raise OceanError("iterations must be between 1 and 10000")
+    if start_iter == 1 and iterations < 2:
+        raise OceanError("a Monte Carlo run needs at least 2 iterations")
+    if not 1 <= start_iter <= 100000:
+        raise OceanError("start_iter must be between 1 and 100000")
     if any(m.settle_span for m in measures):
         raise OceanError("settling reads are for single runs; measure a scalar "
                          "for Monte Carlo")
@@ -741,14 +754,15 @@ def render_monte_carlo(*, lib: str, cell: str, analyses: dict,
     lines = [
         setup.replace(
             '%s%s\\n"',
-            f'%s%s kind=mc variation={variation} iterations={iterations}\\n"', 1),
+            f'%s%s kind=mc variation={variation} iterations={iterations} '
+            f'start={start_iter}\\n"', 1),
         "",
         "; Monte Carlo set-up for this run.",
         *([_model_files(run.model_files)] if run.model_files else []),
         *([f"temp( {fmt(float(temp))} )"] if temp is not None else []),
         *[f"desVar( {_q(k)} {fmt(float(v))} )"
           for k, v in {**run.fixed, **run.desvars}.items()],
-        (f"monteCarlo( ?numIters {iterations} ?startIter 1 "
+        (f"monteCarlo( ?numIters {iterations} ?startIter {start_iter} "
          f"?analysisVariation '{variation} ?saveData t )"),
         "foreach( m agMeasures monteExpr( car(m) cadr(m) ) )",
         "agMonteOk = errset( monteRun() nil )",
@@ -767,11 +781,11 @@ def render_monte_carlo(*, lib: str, cell: str, analyses: dict,
         "        tbl[round(drGetElem(xs k))] = drGetElem(ys k)))",
         "    tbl))",
         "",
-        "procedure( agMonteRows(port n tags)",
+        "procedure( agMonteRows(port first n tags)",
         "  let( (tables body got v)",
         "    foreach( m agMeasures tables = cons(agMonteValues(car(m)) tables))",
         "    tables = reverse(tables)",
-        "    for( i 1 n",
+        "    for( i first first + n - 1",
         '      body = ""',
         "      got = nil",
         "      foreach( (m tbl) agMeasures tables",
@@ -787,7 +801,7 @@ def render_monte_carlo(*, lib: str, cell: str, analyses: dict,
         "    n))",
         "",
         "if( and(agMonteOk car(agMonteOk)) then",
-        f"    agRows = agMonteRows(agPort {iterations} {_q(tags)})",
+        f"    agRows = agMonteRows(agPort {start_iter} {iterations} {_q(tags)})",
         "  else",
         "    progn(",
         f'      fprintf(agPort "ROW run=mc status=error %s\\n" {_q(tags)})',

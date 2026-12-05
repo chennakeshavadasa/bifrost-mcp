@@ -2864,6 +2864,44 @@ def farm_remove_host(name: str) -> str:
     return _dump({"removed": name, "hosts": [h.get("name") for h in kept]})
 
 
+def _farm_size(hosts: list[str] | None, licence_feature: str | None,
+               free_licences: int | None):
+    """Licences free now and the usable hosts, or the refusal to return.
+
+    Shared by farm_plan and farm_monte_carlo, so both are sized the same
+    way: from lmstat for the feature (or a count the designer states), and
+    from hosts probed within the last few minutes.
+    """
+    farm = SESSION.cfg.farm
+    feature = licence_feature or farm.licence_feature
+    if free_licences is not None:
+        free, licence = int(free_licences), {"free": int(free_licences)}
+        source = "stated by the designer, not read from the licence server"
+    elif not feature:
+        return ("[bad_input] name the simulator licence feature (licence_feature, "
+                "or farm.licence_feature in the config) so the plan is sized from "
+                "what is free. Fanning out without looking is not done")
+    else:
+        free, licence = _farm_licences(feature)
+        if free is None:
+            return _dump({"planned": False, "licence": licence,
+                          "reason": "the free licence count is unknown, so nothing "
+                                    "is planned. Fix the lmstat command, or give "
+                                    "free_licences if the designer knows it"})
+        source = f"read now with {licence['command']}"
+
+    chosen, problems = _farm_inventory(hosts)
+    stale = [h for h in chosen
+             if (s := SESSION.farm_states.get(h.name)) is None or s.host != h
+             or time.time() - s.probed_at > farm_mod.PROBE_FRESH_S]
+    _farm_probe(stale)
+    states = [SESSION.farm_states[h.name] for h in chosen if h.name in SESSION.farm_states]
+    usable = [s for s in states if s.usable]
+    unusable = {s.host.name: s.problems or ["not usable"] for s in states if not s.usable}
+
+    return feature, free, licence, source, usable, unusable, problems
+
+
 @mcp.tool()
 @guarded
 def farm_plan(bench_cell: str, analyses: dict, measures: list[dict],
@@ -2897,32 +2935,11 @@ def farm_plan(bench_cell: str, analyses: dict, measures: list[dict],
         return f"[not_found] no planned bench {bench_cell!r}"
     if not re.match(r"^[A-Za-z0-9_.+-]+$", label):
         return "[bad_input] label must be one plain word"
+    sized = _farm_size(hosts, licence_feature, free_licences)
+    if isinstance(sized, str):
+        return sized
+    feature, free, licence, source, usable, unusable, problems = sized
     farm = SESSION.cfg.farm
-    feature = licence_feature or farm.licence_feature
-    if free_licences is not None:
-        free, licence = int(free_licences), {"free": int(free_licences)}
-        source = "stated by the designer, not read from the licence server"
-    elif not feature:
-        return ("[bad_input] name the simulator licence feature (licence_feature, "
-                "or farm.licence_feature in the config) so the plan is sized from "
-                "what is free. Fanning out without looking is not done")
-    else:
-        free, licence = _farm_licences(feature)
-        if free is None:
-            return _dump({"planned": False, "licence": licence,
-                          "reason": "the free licence count is unknown, so nothing "
-                                    "is planned. Fix the lmstat command, or give "
-                                    "free_licences if the designer knows it"})
-        source = f"read now with {licence['command']}"
-
-    chosen, problems = _farm_inventory(hosts)
-    stale = [h for h in chosen
-             if (s := SESSION.farm_states.get(h.name)) is None or s.host != h
-             or time.time() - s.probed_at > farm_mod.PROBE_FRESH_S]
-    _farm_probe(stale)
-    states = [SESSION.farm_states[h.name] for h in chosen if h.name in SESSION.farm_states]
-    usable = [s for s in states if s.usable]
-    unusable = {s.host.name: s.problems or ["not usable"] for s in states if not s.usable}
 
     try:
         runs = expand_pvt(processes=processes, temps=temps,
@@ -2979,6 +2996,95 @@ def farm_plan(bench_cell: str, analyses: dict, measures: list[dict],
     payload.update(written=written, measures=[m.as_dict() for m in built],
                    next=f"farm_run({plan_id!r}, confirm=true) starts "
                         f"{len(pieces)} simulator(s) at once")
+    if unusable:
+        payload["unusable_hosts"] = unusable
+    if problems:
+        payload["config_problems"] = problems
+    return _dump(payload)
+
+
+@mcp.tool()
+@guarded
+def farm_monte_carlo(bench_cell: str, analyses: dict, measures: list[dict],
+                     iterations: int = 200, variation: str = "mismatch",
+                     model_files: list[list[str]] | None = None,
+                     temp: float | None = None, label: str = "mc",
+                     licence_feature: str | None = None,
+                     free_licences: int | None = None, tokens_per_run: int = 1,
+                     hosts: list[str] | None = None) -> str:
+    """Split one Monte Carlo run across the farm, by iteration block.
+
+    The same run as monte_carlo_script (same arguments), divided into
+    contiguous blocks of iterations, one per shard: shard k runs iterations
+    first..first+n-1 of the same sampling sequence (OCEAN ?startIter), so the
+    shards together are one run of `iterations`, never several runs that may
+    repeat each other's samples. Sized like farm_plan: free licences less
+    farm.leave_free, the usable hosts' slots, farm.max_parallel. Nothing
+    starts here: show the plan, then farm_run; farm_collect merges the blocks,
+    checks that no shard repeated another's samples, and summarises as
+    summarise_monte_carlo does.
+    """
+    _reference_pdk(model_files, "the simulator reads these models and the Monte Carlo section",
+                   "farm_monte_carlo")
+    bench = SESSION.benches.get(bench_cell)
+    if bench is None:
+        return f"[not_found] no planned bench {bench_cell!r}"
+    if not re.match(r"^[A-Za-z0-9_.+-]+$", label):
+        return "[bad_input] label must be one plain word"
+    if not 2 <= int(iterations) <= 10000:
+        return "[bad_input] iterations must be between 2 and 10000"
+    sized = _farm_size(hosts, licence_feature, free_licences)
+    if isinstance(sized, str):
+        return sized
+    feature, free, licence, source, usable, unusable, problems = sized
+    farm = SESSION.cfg.farm
+    budget = farm_mod.budget(
+        free=free, leave_free=farm.leave_free,
+        slots=sum(s.slots for s in usable), max_parallel=farm.max_parallel,
+        runs=int(iterations), tokens_per_run=tokens_per_run, source=source)
+    budget.licence.update(licence)
+    if budget.parallel < 1:
+        return _dump({"planned": False, "iterations": int(iterations),
+                      "budget": budget.as_dict(), "unusable_hosts": unusable,
+                      "config_problems": problems})
+
+    plan_id = secrets.token_hex(3)
+    base = f"{SESSION.cfg.remote.home}/sim/{bench.cell}"
+    try:
+        built, saves, supplies = _bench_measures(bench, measures, analyses)
+        shards = farm_mod.split_iterations(int(iterations), usable, budget.parallel,
+                                           base=base, label=label, plan_id=plan_id)
+        scripts = [render_monte_carlo(
+            lib=bench.lib, cell=bench.cell, analyses=analyses, measures=built,
+            iterations=len(shard.runs), start_iter=shard.first, variation=variation,
+            results_dir=shard.results_dir, table_path=shard.table,
+            model_files=[tuple(m) for m in (model_files or [])], temp=temp,
+            desvars=bench.supply_variables, fixed=bench.fixed_variables,
+            saves=saves, supplies=supplies) for shard in shards]
+    except (OceanError, farm_mod.FarmError) as exc:
+        return f"[bad_input] {exc}"
+    folder = f"{base}/{label}-{plan_id}"
+    SESSION.run_command(f"mkdir -p {remote_paths.sh_path(folder)}", confirm=True)
+    written = []
+    for shard, script in zip(shards, scripts):
+        upload = SESSION.put_remote(script.encode("ascii"), shard.script)
+        written.append({"shard": shard.index, "verified": bool(upload.get("verified", True)),
+                        "over": upload.get("transport", "vnc")})
+    plan = farm_mod.Plan(
+        id=plan_id, label=label, bench=f"{bench.lib}/{bench.cell}", dir=folder,
+        runs=[farm_mod.mc_label(k) for k in range(1, int(iterations) + 1)],
+        shards=shards, budget=budget, hosts={s.host.name: s.host for s in usable},
+        stated=free_licences is not None, feature=feature or "",
+        tokens_per_run=max(1, int(tokens_per_run)), kind="mc", variation=variation)
+    SESSION.farm_plans[plan_id] = plan
+    SESSION.journal.record("farm_monte_carlo", plan=plan_id, bench=plan.bench,
+                           iterations=int(iterations), variation=variation,
+                           shards=len(shards), budget=budget.as_dict())
+    payload = plan.as_dict()
+    payload.update(written=written, measures=[m.as_dict() for m in built],
+                   variation=variation,
+                   next=f"farm_run({plan_id!r}, confirm=true) starts "
+                        f"{len(shards)} simulator(s) at once")
     if unusable:
         payload["unusable_hosts"] = unusable
     if problems:
@@ -3055,7 +3161,8 @@ def farm_run(plan: str, confirm: bool = False, dry_run: bool = False) -> str:
         shard.state, shard.launched_at = "launched", time.time()
         shard.command = farm_mod.wrap(host, script)
         launched.append({"shard": shard.index, "host": host.name, "over": how,
-                         "corners": len(shard.runs), "log": shard.log})
+                         ("iterations" if p.kind == "mc" else "corners"): len(shard.runs),
+                         "log": shard.log})
     SESSION.journal.record("farm_run", plan=plan, launched=launched, failed=failed,
                            licence=licence)
     held = [s.index for s in p.pending()]
@@ -3087,7 +3194,8 @@ def farm_status(plan: str) -> str:
     shards, counts = [], {"finished": 0, "running": 0, "queued": 0, "pending": 0,
                           "unusable": 0}
     for shard in p.shards:
-        entry = {"shard": shard.index, "host": shard.host, "corners": len(shard.runs)}
+        entry = {"shard": shard.index, "host": shard.host,
+                 ("iterations" if p.kind == "mc" else "corners"): len(shard.runs)}
         if shard.state != "launched":
             entry["state"] = "pending"
             counts["pending"] += 1
@@ -3127,14 +3235,19 @@ def farm_status(plan: str) -> str:
 
 @mcp.tool()
 @guarded
-def farm_collect(plan: str, spec: dict, block: str | None = None) -> str:
-    """The worst case across every corner of a plan, each naming its host.
+def farm_collect(plan: str, spec: dict, block: str | None = None,
+                 confidence: float = 0.95, min_yield: float | None = None) -> str:
+    """Merge a plan's shards: the worst corner, or the Monte Carlo yield.
 
-    Reads every shard's results table, merges them, and summarises as
-    summarise_corners does. Every row carries the host that ran it and the
-    channel its table was read over; a planned corner with no result is
-    status=missing and makes the result not a pass. Name the block to
-    record it as the "pvt" check of its "block_in_context" tier.
+    Reads every shard's results table and merges them; every row carries the
+    host that ran it and the channel its table was read over. A corner plan
+    (farm_plan) is summarised as summarise_corners does: a planned corner
+    with no result is status=missing and makes the result not a pass; with
+    block, it is the "pvt" check of "block_in_context". A Monte Carlo plan
+    (farm_monte_carlo) is summarised as summarise_monte_carlo does, with
+    confidence and min_yield as there; first it checks that no shard
+    repeated another's samples, and if one did, no yield is quoted. With
+    block, it is the "monte_carlo" check of "block_in_context".
     """
     p = _farm_plan(plan)
     tables, read_over = {}, {}
@@ -3150,6 +3263,8 @@ def farm_collect(plan: str, spec: dict, block: str | None = None) -> str:
         tables[shard.index] = parse_table(read.text)
         read_over[shard.index] = read.transport
     merged = farm_mod.collate(p, tables, read_over)
+    if p.kind == "mc":
+        return _farm_collect_mc(p, merged, spec, block, confidence, min_yield)
     try:
         payload = corner_summary(merged, spec)
     except ValueError as exc:
@@ -3165,6 +3280,51 @@ def farm_collect(plan: str, spec: dict, block: str | None = None) -> str:
                             f"{len(p.hosts)} host(s); {payload['headline']}")
     if recorded:
         payload["recorded"] = recorded
+    return _dump(payload)
+
+
+def _farm_collect_mc(p, merged, spec: dict, block: str | None,
+                     confidence: float, min_yield: float | None) -> str:
+    duplicated = farm_mod.duplicated_samples(p, merged)
+    merged.kind = "mc"
+    try:
+        payload = mc_summary(merged, spec or {}, confidence)
+    except ValueError as exc:
+        return f"[bad_input] {exc}"
+    payload.update(plan=p.id, bench=p.bench, dir=p.dir, variation=p.variation,
+                   per_host=farm_mod.per_host(merged),
+                   hosts={name: host.where() for name, host in p.hosts.items()},
+                   blocks={str(s.index): {"host": s.host, "iterations":
+                           f"{s.first}..{s.first + len(s.runs) - 1}"} for s in p.shards})
+    if duplicated:
+        payload["duplicated_samples"] = duplicated
+        payload["joint"] = None
+        for entry in payload["metrics"].values():
+            for key in ("yield", "yield_lower_bound", "pass", "fail"):
+                entry.pop(key, None)
+        payload["headline"] = ("not quoted: shards repeated each other's samples, so "
+                               "the iterations are not independent. Run it on one "
+                               "machine, or check how this release honours ?startIter")
+        status = "incomplete"
+    else:
+        joint = payload["joint"]
+        missing = [r.run for r in merged.rows if r.status == "missing"]
+        if joint is None or missing:
+            status = "incomplete"
+        elif min_yield is None:
+            status = "open"
+        else:
+            status = "pass" if joint["yield_lower_bound"] >= min_yield else "fail"
+            payload["min_yield"] = min_yield
+            payload["meets_min_yield"] = status == "pass"
+        if status == "pass" and payload["failed_iterations"]:
+            status = "open"
+    recorded = _record_tier(block, "block_in_context", "monte_carlo", status, p.dir,
+                            f"bench_tier={_bench_tier(p.bench)}; split across "
+                            f"{len(p.hosts)} host(s); {payload['headline']}")
+    if recorded:
+        payload["recorded"] = recorded
+    payload["status"] = status
     return _dump(payload)
 
 

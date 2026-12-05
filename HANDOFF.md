@@ -23,7 +23,7 @@ transfer, clipboard off, nothing installable on the EDA box. Bytes come back
 painted as **coloured terminal cells**, CRC-checked. Where a site allows
 more, it finds and uses that instead.
 
-115 tools · 1212 unit + 30 integration tests · 7 skills · 15 `/bf-*` commands.
+123 tools · 1307 unit + 30 integration tests · 8 skills · 15 `/bf-*` commands. The plugin also ships as a Gemini CLI extension (`gemini/`); any MCP client and model works (`docs/any-agent.md`).
 
 Read `docs/concepts.md` for why it is shaped this way, `docs/getting-started.md`
 for a first session.
@@ -56,9 +56,12 @@ nonce. A plan is sized by what lmstat says is free now, less
 licences and holds back shards that would queue. Every collated row names its
 host and read channel; a planned corner with no result is never a pass.
 
-Not done, on purpose: Monte Carlo is not split (seed handling differs between
-OCEAN releases; duplicated samples would overstate the yield's confidence).
-Plans live in session memory, like benches. Not yet run on a real farm.
+Monte Carlo is split too (`farm_monte_carlo`, 2026-12-05), by iteration
+block rather than by seed: shard k runs `?startIter first ?numIters n` of the
+same sequence, rows carry global iteration numbers, and `farm_collect` checks
+the merge (`farm.duplicated_samples`): if shards repeated each other's
+samples, no yield is quoted. A release that numbers iterations locally leaves
+rows missing, which reads as incomplete, never as samples.
 
 ### 2. Scheduling the overnight regression run
 `regression.py` and `check_regression` are built and tested. What is missing

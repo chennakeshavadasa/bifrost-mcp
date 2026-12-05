@@ -151,7 +151,7 @@ connected and they see every keystroke live. On top of that:
 | **[Getting started](docs/getting-started.md)** | A first session, end to end, and what to do when a step misbehaves. |
 | **[Any agent, any model](docs/any-agent.md)** | Claude Code, Gemini CLI, Codex or any other MCP client, with whatever model you use. |
 | **[Concepts](docs/concepts.md)** | Why it is shaped this way — every odd decision traced to the constraint or failure that caused it. |
-| [Tool reference](docs/tools.md) | All 122 tools, grouped. Generated from the live registry. |
+| [Tool reference](docs/tools.md) | All 123 tools, grouped. Generated from the live registry. |
 | [Configuration](docs/configuration.md) | Every setting and default. Generated from the code. |
 | [All documentation](docs/README.md) | Architecture, protocol, calibration, troubleshooting, the design flow. |
 | [Backlog](BACKLOG.md) | Every request made, with its status — including what was agreed and not yet built. |
