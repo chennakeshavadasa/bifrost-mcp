@@ -36,6 +36,7 @@ channel does not open the box.
 from __future__ import annotations
 
 import hashlib
+import io
 import logging
 import shlex
 from dataclasses import dataclass
@@ -45,6 +46,22 @@ from .remote import sh_path
 from .transport import EXEC, READ, WRITE, Probe
 
 log = logging.getLogger(__name__)
+
+#: Below this size a write is checked by reading the file back over the same
+#: SFTP channel and hashing it here; above it, by asking the far side for a
+#: digest. The reason is measured, not assumed: paramiko runs one transport
+#: thread, and alternating between an SFTP channel and an exec channel makes
+#: the next SFTP write pay about 43 ms against 0.7 ms without the exec. So a
+#: checksum command costs far more than the round trip it looks like. Reading
+#: the bytes back avoids the alternation but sends them twice, which overtakes
+#: that cost at roughly a megabyte (100 kB: 5.6 ms read-back against 48 ms by
+#: exec; 1 MB: 56 ms against about 50 ms).
+#:
+#: Reading back is also the stronger check. It compares the bytes themselves
+#: against a hash computed here, instead of trusting a digest from a tool on
+#: the far side that may be md5sum, may be md5, and on a stock box may be
+#: neither.
+VERIFY_BY_READBACK_MAX = 1_048_576
 
 #: Options passed to the ssh/scp binaries on every call. BatchMode is the
 #: important one: without it a missing key turns into a password prompt that
@@ -137,6 +154,12 @@ def scp_argv(target: Target, local: str, remote: str,
     return argv
 
 
+def _read_all(sftp, path: str) -> bytes:
+    with sftp.open(sftp_path(path), "rb") as handle:
+        handle.prefetch()
+        return handle.read()
+
+
 def digest(data: bytes) -> str:
     """What a written file is checked against, on every transport."""
     return hashlib.md5(data, usedforsecurity=False).hexdigest()
@@ -219,6 +242,7 @@ class SshLink:
         self.cfg = cfg
         self.guard = guard
         self._client = None
+        self._sftp = None
         self._how = ""
         #: Another machine than ssh.host (a farm host), with the same guards.
         self._target = target
@@ -305,6 +329,12 @@ class SshLink:
         return self._how
 
     def close(self) -> None:
+        if self._sftp is not None:
+            try:
+                self._sftp.close()
+            except Exception:  # noqa: BLE001
+                log.debug("sftp close failed", exc_info=True)
+            self._sftp = None
         if self._client is not None:
             try:
                 self._client.close()
@@ -367,19 +397,48 @@ class SshLink:
             notes=[f"over ssh ({self._how or 'ssh binary'})"],
         )
 
+    def _sftp_do(self, work):
+        """Run *work* on a cached SFTP channel, reopening once if it is dead.
+
+        The channel is kept rather than opened per call because opening one
+        costs a round trip, and a round trip that alternates with an exec
+        channel costs considerably more: measured at 46 ms against 1.5 ms
+        for the write it was wrapping. A transfer should not be dominated by
+        the cost of asking permission to start it.
+
+        A cached handle can go stale -- the server restarts, the link drops,
+        the channel is closed under us -- so a failure drops the cache and
+        tries once more on a fresh channel. A second failure is real and is
+        raised.
+        """
+        if self._client is None:
+            raise SshUnavailable("no SSH connection")
+        for attempt in (1, 2):
+            if self._sftp is None:
+                self._sftp = self._client.open_sftp()
+            try:
+                return work(self._sftp)
+            except Exception:  # noqa: BLE001 -- paramiko raises many types
+                try:
+                    self._sftp.close()
+                except Exception:  # noqa: BLE001
+                    log.debug("stale sftp close failed", exc_info=True)
+                self._sftp = None
+                if attempt == 2:
+                    raise
+        return None
+
     def read_file(self, path: str, *, max_bytes: int = 2_000_000) -> bytes:
         """Read a file. The PDK boundary is consulted first, as everywhere."""
         self.guard.check_stop()
         self.guard.pdk.vet_read(path, what="ssh read", tool="ssh")
 
         if self._client is not None:
-            sftp = self._client.open_sftp()
-            try:
+            def fetch(sftp):
                 with sftp.open(sftp_path(path), "rb") as handle:
                     handle.prefetch()
                     return handle.read(max_bytes)
-            finally:
-                sftp.close()
+            return self._sftp_do(fetch)
 
         import subprocess
         argv = ssh_argv(self.target, f"cat {far_path(path)}")
@@ -400,16 +459,22 @@ class SshLink:
         an OCEAN script that was corrupted in transit fails much later, in a
         way nobody traces back to the copy.
         """
+        import time
+        started = time.monotonic()
         self.guard.check_stop()
         self.guard.vet_text(remote_path)
 
         if self._client is not None:
-            sftp = self._client.open_sftp()
-            try:
-                with sftp.open(sftp_path(remote_path), "wb") as handle:
-                    handle.write(data)
-            finally:
-                sftp.close()
+            # putfo pipelines: it keeps writes in flight instead of waiting
+            # for the server to acknowledge each 32 kB chunk. Without it a
+            # 100 kB upload measured 88 ms against 1 ms with it, because
+            # every chunk cost a full round trip. confirm=False skips
+            # paramiko's size check; the md5 comparison below is a stronger
+            # test and happens regardless.
+            self._sftp_do(
+                lambda sftp: sftp.putfo(io.BytesIO(data),
+                                        sftp_path(remote_path),
+                                        file_size=len(data), confirm=False))
         else:
             import os
             import subprocess
@@ -429,11 +494,31 @@ class SshLink:
             finally:
                 os.unlink(tmp)
 
-        check = self.run(remote_digest_command(remote_path), timeout_s=60)
-        ok, note = verify_write(data, check.stdout)
+        wrote_at = time.monotonic()
+        if self._client is not None and len(data) <= VERIFY_BY_READBACK_MAX:
+            how = "read back over SFTP, hashed here"
+            got = self._sftp_do(lambda sftp: _read_all(sftp, remote_path))
+            ok = got == data
+            note = ("verified: the bytes on that machine are the bytes sent"
+                    if ok else
+                    f"what came back differs from what was sent: {len(got)} "
+                    f"bytes against {len(data)}. The file on that machine is "
+                    "not what was written.")
+        else:
+            how = "digest from the far side"
+            check = self.run(remote_digest_command(remote_path), timeout_s=60)
+            ok, note = verify_write(data, check.stdout)
+        verify_s = time.monotonic() - wrote_at
         if not ok:
             raise SshUnavailable(note)
         return {
+            # Reported separately because it is a round trip the transfer
+            # itself does not need: it is the cost of knowing the bytes
+            # arrived rather than hoping. A comparison against a tool that
+            # does not verify is not like for like without this number.
+            "seconds": round(time.monotonic() - started, 4),
+            "verify_seconds": round(verify_s, 4),
+            "verified_by": how,
             "remote_path": remote_path, "bytes": len(data), "verified": True,
             "transport": "ssh", "note": note,
         }

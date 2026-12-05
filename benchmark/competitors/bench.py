@@ -94,6 +94,51 @@ def git_head(path: Path) -> str:
         return "unknown"
 
 
+def sshd_cores(port: int) -> str:
+    """Which cores the running SSH server is actually allowed on.
+
+    Read rather than assumed: bench.py starts the delay proxy but not sshd,
+    so claiming the server's pinning from the argument we passed ourselves
+    would describe the setup we asked for instead of the one that ran.
+    """
+    try:
+        for proc in Path("/proc").iterdir():
+            if not proc.name.isdigit():
+                continue
+            try:
+                if "sshd" not in (proc / "comm").read_text():
+                    continue
+                status = (proc / "status").read_text()
+            except OSError:
+                continue
+            for line in status.splitlines():
+                if line.startswith("Cpus_allowed_list:"):
+                    return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return "unknown"
+
+
+def server_cores(requested: str) -> list[int]:
+    """The cores to pin the SSH server and the delay proxy to, if we can.
+
+    Keeping the server off the client's cores stops the two competing for
+    CPU and widening every measurement. It needs a machine with cores to
+    spare: on a two-core box there are none, and pinning to cores that do
+    not exist makes taskset fail and the run die. So this asks for what was
+    requested, falls back to sharing, and the caller records which happened
+    rather than claiming the arrangement it wanted.
+    """
+    available = sorted(os.sched_getaffinity(0))
+    wanted = [int(c) for c in requested.split(",") if c.strip() != ""]
+    return wanted if set(wanted) <= set(available) else []
+
+
+def pinned(cores: list[int], argv: list[str]) -> list[str]:
+    return (["taskset", "-c", ",".join(str(c) for c in cores)] + argv
+            if cores else argv)
+
+
 def listening(where: int | str) -> bool:
     """Whether a local TCP port or Unix socket is listening, read from the
     kernel's socket tables (Linux) rather than by connecting: a probe
@@ -203,9 +248,16 @@ class BifrostSsh:
     def download(self, path: str) -> bytes:
         return self.link.read_file(path, max_bytes=2_000_000)
 
+    #: Seconds the last upload spent proving the bytes arrived. Recorded
+    #: because the other tools do not check at all, so comparing their
+    #: upload against Bifrost's is not like for like without it.
+    verify_s = 0.0
+
     def upload(self, data: bytes, local: Path, path: str) -> None:
-        if not self.link.put_file(data, path).get("verified"):
+        out = self.link.put_file(data, path)
+        if not out.get("verified"):
             raise RuntimeError("not verified")
+        self.verify_s = float(out.get("verify_seconds") or 0.0)
 
     def close(self) -> None:
         if self.link is not None:
@@ -394,6 +446,7 @@ def warm_ssh(setup: Setup, cond: int, args, blob_sha: str, up: bytes, tools) -> 
             ("upload_100kB", args.repeats_big)]
     for op, n in plan:
         acc = {id(t): ([], 0) for t in tools}
+        verify: dict = {}
         for i in range(n):
             for tool in tools:
                 times, errors = acc[id(tool)]
@@ -407,13 +460,25 @@ def warm_ssh(setup: Setup, cond: int, args, blob_sha: str, up: bytes, tools) -> 
                     target = f"/home/{args.user}/bench/up/{tool.tool[:3]}_{tool.how[:3]}_{i}.bin"
                     dt, _, exc = timed(lambda: tool.upload(up, local, target))
                     good = exc is None and setup.remote_sha(target) == sha(up)
+                    if exc is None and getattr(tool, "verify_s", 0.0):
+                        verify.setdefault(id(tool), []).append(
+                            tool.verify_s * 1000.0)
                 if exc is not None:
                     print(f"    {tool.tool} ({tool.how}) {op}: {exc}", flush=True)
                 times.append(dt)
                 acc[id(tool)] = (times, errors + (0 if good else 1))
         for tool in tools:
             times, errors = acc[id(tool)]
-            rows.append(row(cond, op, tool, times, errors))
+            got = verify.get(id(tool))
+            parts = None
+            if got:
+                # Split out so the table can show both the whole operation
+                # and the part the other tools simply do not perform.
+                parts = {"verify_ms": round(statistics.median(got), 2),
+                         "transfer_ms": round(
+                             statistics.median([t * 1000 for t in times])
+                             - statistics.median(got), 2)}
+            rows.append(row(cond, op, tool, times, errors, parts))
             print(f"  {tool.tool} ({tool.how}) {op} {rows[-1]['median_ms']} ms, "
                   f"errors {errors}", flush=True)
     return rows
@@ -504,6 +569,9 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=2222)
     ap.add_argument("--key", default=str(Path.home() / ".ssh" / "bench_key"))
     ap.add_argument("--rtt", default="0,20", help="round trips to add, ms (0 = loopback)")
+    ap.add_argument("--server-cores", default="2,3",
+                    help="cores for the SSH server and delay proxy; ignored, "
+                         "with a note in the results, if the machine lacks them")
     ap.add_argument("--cold", type=int, default=10)
     ap.add_argument("--repeats", type=int, default=30)
     ap.add_argument("--repeats-big", type=int, default=10)
@@ -537,14 +605,21 @@ def main() -> None:
     sbu = start_standin(setup, "skillbridge", "~/bench/sb/python_server.py", SB_ID)
     token = setup.ssh("cat ~/.virtuoso-bridge/bridge_token").stdout.decode().strip()
 
+    cores = server_cores(args.server_cores)
+    if not cores:
+        print(f"note: cores {args.server_cores} are not available here, so the\n"
+              f"      server and client share "
+              f"{sorted(os.sched_getaffinity(0))}. Recorded in the results.",
+              flush=True)
     rows, conditions = [], []
     try:
         for rtt in [int(x) for x in args.rtt.split(",") if x.strip()]:
             proxy = None
             if rtt:
                 proxy = subprocess.Popen(
-                    ["taskset", "-c", "2,3", sys.executable, str(HERE / "delay.py"),
-                     str(PROXY_PORT), str(args.port), str(rtt / 2)],
+                    pinned(cores, [sys.executable, str(HERE / "delay.py"),
+                                   str(PROXY_PORT), str(args.port),
+                                   str(rtt / 2)]),
                     stdout=subprocess.PIPE, text=True)
                 if proxy.stdout.readline().strip() != f"ready {PROXY_PORT}":
                     raise RuntimeError("delay proxy did not start")
@@ -576,9 +651,17 @@ def main() -> None:
                 "files and SKILL calls, each through its own code",
         "environment": {
             "date": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()),
-            "machine": f"{platform.machine()}, {os.cpu_count()} cores; client on cores "
-                       f"{sorted(os.sched_getaffinity(0))}, SSH server and everything it "
-                       "starts on cores 2 and 3",
+            "machine": f"{platform.machine()}, {os.cpu_count()} cores; client on "
+                       f"cores {sorted(os.sched_getaffinity(0))}; "
+                       + f"SSH server on cores {sshd_cores(args.port)}; "
+                       + (f"delay proxy pinned to cores {cores}" if cores else
+                          "delay proxy unpinned, because the cores asked for "
+                          f"({args.server_cores}) do not exist here. Client "
+                          "and server therefore share cores, so each "
+                          "measurement carries scheduling noise and absolute "
+                          "times run higher than on a machine with cores to "
+                          "spare. Comparisons between tools remain like for "
+                          "like: every tool ran under the same arrangement"),
             "python": platform.python_version(), "paramiko": paramiko.__version__,
             "openssh": sshd,
             "ssh_server": f"OpenSSH sshd on 127.0.0.1:{args.port}, one account, "

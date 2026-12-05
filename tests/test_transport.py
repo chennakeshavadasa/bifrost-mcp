@@ -473,3 +473,153 @@ def test_typing_on_the_desktop_is_still_charged() -> None:
     press()
     with pytest.raises(RateLimited, match="limit is 2"):
         press()
+
+
+# ------------------------------------------- how an upload proves it arrived
+class _FakeSftp:
+    """Enough of paramiko's SFTPClient to exercise put_file and read_file."""
+
+    def __init__(self, store: dict, corrupt: bytes | None = None):
+        self.store = store
+        self.corrupt = corrupt
+        self.closed = False
+        self.opens = 0
+
+    def putfo(self, fl, path, file_size=0, confirm=True):
+        self.store[path] = fl.read()
+
+    def open(self, path, mode="rb"):
+        self.opens += 1
+        data = self.corrupt if self.corrupt is not None else self.store[path]
+
+        class Handle:
+            def __enter__(self_inner):
+                return self_inner
+
+            def __exit__(self_inner, *exc):
+                return False
+
+            @staticmethod
+            def prefetch():
+                return None
+
+            @staticmethod
+            def read(n=None):
+                return data if n is None else data[:n]
+        return Handle()
+
+    def close(self):
+        self.closed = True
+
+
+class _FakeClientWithSftp(_FakeParamiko):
+    def __init__(self, store, corrupt=None):
+        self.sftp = _FakeSftp(store, corrupt)
+        self.sftp_opens = 0
+
+    def open_sftp(self):
+        self.sftp_opens += 1
+        return self.sftp
+
+
+def _link(client) -> "sshlink.SshLink":
+    cfg = Config()
+    cfg.ssh.host = "eda1"
+    link = sshlink.SshLink(cfg, Guard(cfg))
+    link._client = client
+    return link
+
+
+def test_a_small_upload_is_checked_by_reading_the_bytes_back() -> None:
+    """Cheaper and stronger than asking the far side for a digest.
+
+    Cheaper because paramiko runs one transport thread: alternating an exec
+    channel with the SFTP channel made the next write pay about 43 ms
+    against 0.7 ms without it, so a checksum command costs far more than the
+    round trip it resembles. Stronger because it compares the bytes against
+    a hash computed here, rather than trusting whichever of md5sum or md5
+    the far side happens to have.
+    """
+    store: dict = {}
+    link = _link(_FakeClientWithSftp(store))
+    out = link.put_file(b"netlist\n" * 100, "/proj/demo/x.scs")
+    assert out["verified"]
+    assert out["verified_by"] == "read back over SFTP, hashed here"
+
+
+def test_an_upload_that_arrived_wrong_is_a_failure_not_a_warning() -> None:
+    """scp exiting zero means the bytes left, not that they arrived.
+
+    A corrupted netlist or OCEAN script fails much later, in a way nobody
+    traces back to the copy.
+    """
+    link = _link(_FakeClientWithSftp({}, corrupt=b"not what was sent"))
+    with pytest.raises(sshlink.SshUnavailable, match="differs from what was sent"):
+        link.put_file(b"netlist\n" * 100, "/proj/demo/x.scs")
+
+
+def test_a_large_upload_asks_the_far_side_instead_of_pulling_it_back() -> None:
+    """Reading back sends the bytes twice, which overtakes the exec cost at
+    about a megabyte. Above the threshold the digest command is cheaper."""
+    big = b"x" * (sshlink.VERIFY_BY_READBACK_MAX + 1)
+    client = _FakeClientWithSftp({})
+
+    link = _link(client)
+    link.run = lambda cmd, **kw: type(  # noqa: ARG005
+        "R", (), {"stdout": sshlink.digest(big) + "  /proj/demo/big.bin"})()
+    out = link.put_file(big, "/proj/demo/big.bin")
+    assert out["verified"]
+    assert out["verified_by"] == "digest from the far side"
+
+
+def test_the_sftp_channel_is_reused_rather_than_reopened() -> None:
+    """Opening one costs a round trip, and more when it alternates with an
+    exec channel. A transfer should not be dominated by asking permission."""
+    client = _FakeClientWithSftp({})
+    link = _link(client)
+    for i in range(5):
+        link.put_file(b"data" * 100, f"/proj/demo/f{i}.bin")
+    assert client.sftp_opens == 1
+
+
+def test_a_stale_sftp_channel_is_reopened_once_and_the_write_still_lands() -> None:
+    """A cached handle goes stale when the server restarts or the link drops.
+
+    One retry on a fresh channel; a second failure is real and is raised.
+    """
+    store: dict = {}
+    client = _FakeClientWithSftp(store)
+    link = _link(client)
+    link.put_file(b"first" * 50, "/proj/demo/a.bin")
+
+    broken = client.sftp
+
+    def fail(*a, **k):
+        raise OSError("channel closed")
+    broken.putfo = fail
+    client.sftp = _FakeSftp(store)          # the next open_sftp hands back a live one
+
+    out = link.put_file(b"second" * 50, "/proj/demo/b.bin")
+    assert out["verified"]
+    assert client.sftp_opens == 2
+    assert broken.closed
+
+
+def test_a_channel_that_will_not_work_raises_rather_than_looping() -> None:
+    store: dict = {}
+    client = _FakeClientWithSftp(store)
+
+    def fail(*a, **k):
+        raise OSError("channel closed")
+    client.sftp.putfo = fail
+    client.open_sftp = lambda: client.sftp
+    with pytest.raises(OSError, match="channel closed"):
+        _link(client).put_file(b"x" * 10, "/proj/demo/c.bin")
+
+
+def test_an_upload_reports_what_the_verification_cost() -> None:
+    """A comparison against a tool that does not verify is not like for like
+    without this number."""
+    link = _link(_FakeClientWithSftp({}))
+    out = link.put_file(b"netlist\n" * 100, "/proj/demo/x.scs")
+    assert out["verify_seconds"] <= out["seconds"]
