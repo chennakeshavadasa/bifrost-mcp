@@ -8,12 +8,13 @@
 |---|---|
 | **[getting-started.md](getting-started.md)** | A first session, end to end, with what to expect at each step and what to do when it goes wrong. |
 | **[concepts.md](concepts.md)** | Why the tool is shaped this way. Every odd decision traced to the constraint or the failure that caused it. |
+| **[any-agent.md](any-agent.md)** | Claude Code, Gemini CLI, Codex or any MCP client, with any model: how to set each up. |
 
 ## Reference
 
 | | |
 |---|---|
-| [tools.md](tools.md) | All 106 tools, grouped. Generated from the live registry. |
+| [tools.md](tools.md) | All 122 tools, grouped. Generated from the live registry. |
 | [configuration.md](configuration.md) | Every setting and its default. Generated from the dataclasses. |
 | [architecture.md](architecture.md) | The shape of the code, module by module. |
 | [protocol.md](protocol.md) | The wire format: how bytes become coloured cells and back. |

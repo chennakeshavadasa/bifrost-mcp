@@ -1,0 +1,23 @@
+{
+  "name": "bifrost",
+  "version": "3.1.0",
+  "description": "Work in Cadence Virtuoso on a VNC remote desktop: checked SKILL in the CIW, results read back exactly, and the tools an analog designer needs.",
+  "mcpServers": {
+    "bifrost": {
+      "command": "bifrost-mcp",
+      "args": [],
+      "env": {
+        "VNC_PASSWORD": "$VNC_PASSWORD"
+      }
+    }
+  },
+  "settings": [
+    {
+      "name": "VNC password",
+      "description": "The password of the VNC desktop Virtuoso runs on. Kept in the system keychain; Bifrost never writes it to a file.",
+      "envVar": "VNC_PASSWORD",
+      "sensitive": true
+    }
+  ],
+  "contextFileName": "GEMINI.md"
+}
