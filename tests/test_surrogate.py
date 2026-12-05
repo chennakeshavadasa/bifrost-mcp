@@ -10,7 +10,6 @@ import math
 
 import numpy as np
 import pytest
-
 from bifrost_mcp import surrogate as sg
 from bifrost_mcp.ocean import parse_table
 
@@ -23,7 +22,7 @@ def grid(n: int) -> np.ndarray:
 def test_a_smooth_curve_is_learned_and_the_truth_sits_in_the_band() -> None:
     rng = np.random.default_rng(0)
     x = rng.random((15, 1))
-    f = lambda t: np.sin(6 * t[:, 0]) + 0.5 * t[:, 0]       # noqa: E731
+    f = lambda t: np.sin(6 * t[:, 0]) + 0.5 * t[:, 0]
     gp = sg.GaussianProcess().fit(x, f(x))
     xs = grid(101)
     mu, sd = gp.predict(xs)
@@ -65,7 +64,7 @@ def test_leave_one_out_matches_refitting_without_the_point() -> None:
     x = rng.random((10, 1))
     y = np.cos(3 * x[:, 0])
     gp = sg.GaussianProcess().fit(x, y)
-    mu, sd = gp.loo()
+    mu, _ = gp.loo()
     # Same hyperparameters, point 4 left out, solved directly.
     keep = np.arange(10) != 4
     k = gp.signal * sg.matern52(x[keep], x[keep], gp.lengths)
@@ -139,7 +138,7 @@ def test_a_bench_model_predicts_a_corner_it_has_not_seen_and_flags_extrapolation
     rows, _ = sg.rows_from_table(parse_table(table(pts)))
     model = sg.fit("agent_scratch/ota_5t_tb_ideal", rows)
     assert model.quality()["dc_gain_db"]["loo_r2"] > 0.99
-    proc, temp, vdd, w = held_out
+    proc, temp, _vdd, w = held_out
     truth = 40 + 8 * math.log10(w / 1e-6) - 0.02 * (temp - 27) - 2
     [inside] = model.predict([{"process": proc, "temp": temp, "w_in": w}])
     got = inside["metrics"]["dc_gain_db"]

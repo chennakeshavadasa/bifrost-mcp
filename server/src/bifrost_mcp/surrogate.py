@@ -299,7 +299,7 @@ class GaussianProcess:
         self.mean = float(np.mean(y))
         self.sd = float(np.std(y)) or 1.0
         ys = (y - self.mean) / self.sd
-        n, d = x.shape
+        d = x.shape[1]
         sq = (x[:, None, :] - x[None, :, :]) ** 2
         lo, hi = _bounds(d)
         fixed_noise = math.log(noise) if noise else None
