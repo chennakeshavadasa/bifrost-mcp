@@ -159,3 +159,16 @@ def test_nothing_varying_is_refused_with_the_reason() -> None:
 def test_normal_helpers_agree_with_the_standard_library() -> None:
     assert float(sg.cdf(-1.0)) == pytest.approx(0.158655254, rel=1e-8)
     assert sg.inv_cdf(0.975) == pytest.approx(1.959963985, rel=1e-8)
+
+
+def test_an_input_simulated_at_two_values_is_flagged_between_them() -> None:
+    """Leave-one-out cannot see this gap: every run has a twin at its level."""
+    rows = [{"run": f"r{i}", "inputs": {"w": 1e-6 * 2 ** (i % 7), "l": (1e-7, 4e-7)[i % 2]},
+             "metrics": {"g": 10 * math.log10(2 ** (i % 7)) + 12 * (i % 2)}}
+            for i in range(14)]
+    model = sg.fit("b", rows)
+    assert model.sparse.keys() == {"l"}
+    assert model.warnings()[0].startswith("l: only 2 values simulated")
+    on, between = model.predict([{"w": 4e-6, "l": 4e-7}, {"w": 4e-6, "l": 2e-7}])
+    assert "extrapolating" not in on
+    assert "l lies between the only 2 values simulated" in between["extrapolating"]

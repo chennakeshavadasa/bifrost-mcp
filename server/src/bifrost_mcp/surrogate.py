@@ -14,15 +14,15 @@ The model is a Gaussian process per metric:
   depends on that input, which is itself worth reporting.
 * **Hyperparameters fitted to the data** by maximising the marginal
   likelihood, with a weak prior on the length scales so that ten points do
-  not produce a confident wiggle. Plain numpy and a Nelder-Mead search: no
-  heavy framework, nothing to install.
+  not produce a confident wiggle. Plain numpy and BFGS on the analytic
+  gradient: no heavy framework, nothing to install.
 * **Honest uncertainty, checked.** Every prediction carries a standard
   deviation, and every fitted model carries its leave-one-out error and how
   often the true value fell inside its own 95 % band. A model that is
   confidently wrong is reported as such, not used quietly.
 * **Extrapolation is flagged.** A point outside the range the data covers,
-  or far from every simulated point, is labelled; the number is the model's
-  guess and the band is wide for a reason.
+  far from every simulated point, or between the only two values an input
+  was ever simulated at, is labelled; the number is the model's guess.
 
 Monte Carlo tables are not used: their rows differ in statistical parameters
 the table does not record, so they cannot teach a map from inputs to
@@ -415,9 +415,19 @@ class Model:
     lo: np.ndarray | None = None
     hi: np.ndarray | None = None
     x: np.ndarray | None = None
+    #: Inputs simulated at fewer than three values, with those values (unit
+    #: scale). Leave-one-out cannot see the gap: every held-out run has a
+    #: twin at the same value, so the model looks perfect there and is
+    #: guessing in between.
+    sparse: dict[str, list[float]] = field(default_factory=dict)
 
     def quality(self) -> dict:
         return {m: gp.quality() for m, gp in self.gps.items()}
+
+    def warnings(self) -> list[str]:
+        return [f"{name}: only {len(levels)} values simulated; between them the model "
+                "assumes a shape no run has shown, and its band does not know it"
+                for name, levels in self.sparse.items()]
 
     def predict(self, points: list[dict], metrics: list[str] | None = None) -> list[dict]:
         names = metrics or sorted(self.gps)
@@ -446,6 +456,10 @@ class Model:
         for inp in self.space.inputs:
             if inp.scale != "category" and not -0.02 <= feat[k] <= 1.02:
                 notes.append(f"{inp.name} is outside the range simulated")
+            elif inp.name in self.sparse and min(
+                    abs(feat[k] - lvl) for lvl in self.sparse[inp.name]) > 1e-6:
+                notes.append(f"{inp.name} lies between the only "
+                             f"{len(self.sparse[inp.name])} values simulated")
             k += inp.width
         if self.x is not None and len(self.x):
             nearest = float(np.min(np.sqrt(np.sum((self.x - feat) ** 2, axis=1))))
@@ -480,7 +494,14 @@ def fit(bench: str, rows: list[dict], metrics: list[str] | None = None) -> Model
         gps[m] = GaussianProcess().fit(x[have], y)
     if not gps:
         raise SurrogateError(f"{bench}: no metric could be modelled: {skipped}")
-    return Model(bench, space, gps, len(rows), skipped, x=x)
+    sparse, k = {}, 0
+    for inp in space.inputs:
+        if inp.scale != "category":
+            levels = np.unique(np.round(x[:, k], 9))
+            if len(levels) < 3:
+                sparse[inp.name] = [float(v) for v in levels]
+        k += inp.width
+    return Model(bench, space, gps, len(rows), skipped, x=x, sparse=sparse)
 
 
 def cdf(z):
