@@ -60,7 +60,7 @@ The exact read channel: geometry learned by calibration.
 | setting | default | what it is |
 |---|---|---|
 | `enabled` | `True` |  |
-| `bits` | `4` | Bits carried per cell: 4 -> 16 colours, 2 -> 4, 1 -> 2. Three is refused: it does not divide a byte. The reader automatically steps down on repeated CRC failures. |
+| `bits` | `4` | Bits carried per cell: 8 -> 256 colours (only when calibration proves them distinct), 4 -> 16, 2 -> 4, 1 -> 2. Three is refused: it does not divide a byte. The reader automatically steps down on repeated CRC failures. |
 | `cell_w` | `None` | Learned geometry (filled in by calibrate_pixel_channel). |
 | `cell_h` | `None` |  |
 | `origin_x` | `None` |  |
@@ -68,10 +68,14 @@ The exact read channel: geometry learned by calibration.
 | `cols` | `None` |  |
 | `rows` | `None` |  |
 | `palette` | `'(list)'` | Learned palette: index -> [r, g, b] as measured on this desktop. |
+| `try_8bit` | `True` | Try 8-bit cells at calibration: all 256 xterm colours, used only if every one is proven distinct on this desktop (twice the bytes of 4). |
+| `palette8` | `'(list)'` | The 256 colours as measured, when 8-bit cells were proven. |
 | `read_retries` | `4` | Frames to capture before giving up on a CRC match. |
 | `poll_s` | `0.35` | Seconds between capture attempts while waiting for a frame. |
 | `retry_s` | `0.05` | Seconds between decode attempts once a render has been asked for. A failed decode means the frame was captured mid-repaint, and the next capture is cheap, so this is short on purpose. |
 | `frame_timeout_s` | `45.0` | Total seconds to wait for a frame carrying the expected nonce. |
+| `stream` | `True` | Read a multi-frame file with one typed command: the remote side paints each frame and waits for a single keystroke before the next. Typing a command per frame was most of the cost of a read. Off: one command per frame, as before. |
+| `compress` | `True` | Ask the remote side to gzip a file before painting it, when that is smaller: netlists, logs and PSF text shrink several times, so far fewer frames cross. gzip's own CRC then checks the whole file once joined. |
 
 ## `safety`
 

@@ -204,16 +204,48 @@ def test_a_page_of_netlist_reads_back_exactly(pixel: PixelChannel) -> None:
     assert result.frames == 1
 
 
-def test_a_large_file_spans_frames_and_still_matches(pixel: PixelChannel) -> None:
+def test_a_large_file_spans_frames_and_still_matches(pixel: PixelChannel, cfg: Config) -> None:
     path = "/tmp/bf-rig-big.txt"
     text = "".join(
         f"{i:05d} I M{i} pdk_lib/pmos_lvt w={1 + i % 9}.{i % 10}u l=150n "
         f"nf={i % 16 + 1} | D=d{i} G=g{i} S=s{i} B=VDD\n" for i in range(240)
     )
     Path(path).write_text(text)
-    result = pixel.read_file(path)
-    assert result.frames >= 3
+    cfg.pixel_channel.compress = False      # gzipped, this fits one frame
+    try:
+        result = pixel.read_file(path)
+    finally:
+        cfg.pixel_channel.compress = True
+    assert result.frames >= 2
     assert result.text == text
+
+
+def test_text_crosses_gzipped_in_fewer_frames(pixel: PixelChannel) -> None:
+    path = "/tmp/bf-rig-gz.txt"
+    text = "".join(f"{i:05d} vout={i * 1.25e-3:.6e} ibias={20e-6 + i * 1e-9:.6e}\n"
+                   for i in range(3000))
+    Path(path).write_text(text)
+    result = pixel.read_file(path)
+    assert result.text == text
+    assert result.compressed and result.wire_bytes < len(text) / 2
+
+
+def test_incompressible_data_streams_over_several_frames(pixel: PixelChannel) -> None:
+    import random
+    path = "/tmp/bf-rig-rand.dat"
+    data = random.Random(5).randbytes(40000)
+    Path(path).write_bytes(data)
+    result = pixel.read_file(path)
+    assert result.data == data and result.frames >= 4 and not result.compressed
+
+
+def test_eight_bit_cells_were_proven_at_calibration(pixel: PixelChannel, cfg: Config) -> None:
+    from bifrost_mcp import colorchan as cc
+    assert cfg.pixel_channel.bits == 8 and len(cfg.pixel_channel.palette8) == 256
+    pal = cfg.pixel_channel.palette8
+    nearest = min(sum((a - b) ** 2 for a, b in zip(p, q))
+                  for i, p in enumerate(pal) for q in pal[i + 1:])
+    assert nearest >= cc.MIN_SEPARATION_8
 
 
 def test_binary_content_survives_too(pixel: PixelChannel) -> None:

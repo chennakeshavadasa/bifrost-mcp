@@ -29,7 +29,9 @@ def test_signal_helpers_run_in_every_bourne_shell(shell: str) -> None:
     done = subprocess.run([shell, "-c", script], capture_output=True, timeout=30)
     assert done.returncode == 0, done.stderr
     out = done.stdout.decode()
-    assert out.startswith("\x1b[41m \x1b[42m \x1b[44m \x1b[47m ")
+    # The terminal's palette is put back first (OSC 104): an 8-bit pixel frame
+    # may have redefined it, and the bar's colours must be the default ones.
+    assert out.startswith("\x1b]104\x07\x1b[41m \x1b[42m \x1b[44m \x1b[47m ")
     assert out.rstrip().endswith("\x1b[0m")
     # 4 prefix + 16 data + 1 checksum + 2 suffix cells
     assert out.count("m ") == 23

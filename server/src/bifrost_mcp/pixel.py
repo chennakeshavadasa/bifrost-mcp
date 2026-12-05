@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 import secrets
 import time
+import zlib
 from dataclasses import dataclass
 
 from PIL import Image
@@ -44,6 +45,9 @@ class ReadResult:
     bits: int
     retries: int
     seconds: float
+    #: The frames carried the file gzipped; wire_bytes is what crossed.
+    compressed: bool = False
+    wire_bytes: int = 0
 
     @property
     def text(self) -> str:
@@ -163,6 +167,8 @@ class PixelChannel:
         px.origin_x, px.origin_y = geom.origin_x, geom.origin_y
         px.cols, px.rows = geom.cols, geom.rows
         px.palette = [list(c) for c in palette]
+        want8 = px.try_8bit and (bits is None or int(bits) == 8)
+        eight = self._prove_8bit(geom) if want8 else None
         self.cfg.save()
         self._define_alias(geom.cols, geom.rows, px.bits)
 
@@ -175,8 +181,50 @@ class PixelChannel:
             "bytes_per_frame": cc.frame_capacity(geom, px.bits),
             "palette_sample": px.palette[:4],
         }
+        if eight is not None:
+            result["eight_bit"] = eight
         self.journal.record("pixel_calibrated", **result)
         return result
+
+    def _prove_8bit(self, geom: cc.Geometry) -> dict:
+        """Paint all 256 colours; use 8-bit cells only if every one is distinct.
+
+        A desktop at fewer bits per pixel, or a terminal that ignores the
+        palette sequences, merges some colours: then the channel stays at 4
+        bits and the result says why.
+        """
+        px = self.cfg.pixel_channel
+        try:
+            self.terminal.send(f"sh {R.sh_path(self.script)} cal8 {geom.cols} {geom.rows}")
+            time.sleep(1.0)
+            image = self.link.capture_stable(self.region(), attempts=8, interval=0.3)
+            palette, separation = cc.palette8(image, geom)
+        except (VVError, CalibrationInvalid) as exc:
+            px.palette8 = []
+            return {"used": False, "why": f"could not paint or read the 256 colours: {exc}"}
+        finally:
+            # Put the terminal's own palette back: whatever is painted next
+            # (a signal bar, a 4-bit frame) expects the default colours.
+            try:
+                self.terminal.send(f"sh {R.sh_path(self.script)} reset")
+                time.sleep(0.3)
+            except VVError:
+                pass
+        if separation < cc.MIN_SEPARATION_8:
+            px.palette8 = []
+            if px.bits == 8:
+                px.bits = 4
+            return {"used": False, "min_separation": separation,
+                    "why": "some of the 256 colours are not distinct on this desktop "
+                           "(lower colour depth, or the terminal ignored the palette); "
+                           "staying at 4 bits per cell"}
+        px.palette8 = palette
+        px.bits = 8
+        return {"used": True, "min_separation": separation}
+
+    def _palette(self, bits: int) -> list[list[int]]:
+        px = self.cfg.pixel_channel
+        return px.palette8 if bits == 8 else px.palette
 
     def _define_alias(self, cols: int, rows: int, bits: int) -> None:
         """Bake the geometry into a one-word shell function.
@@ -185,14 +233,17 @@ class PixelChannel:
         most of the cost of reading a frame. With the grid fixed at
         calibration there is no reason to retype it every time.
         """
+        z = 1 if self.cfg.pixel_channel.compress else 0
         try:
             self.terminal.send(
                 f"agpx() {{ sh {R.sh_path(self.script)} frame \"$1\" \"$2\" "
-                f"\"$3\" {cols} {rows} {bits}; }}"
+                f"\"$3\" {cols} {rows} {bits} {z}; }}; "
+                f"agpxs() {{ sh {R.sh_path(self.script)} stream \"$1\" \"$2\" "
+                f"{cols} {rows} {bits} {z}; }}"
             )
             time.sleep(0.2)
             self.alias_ready = True
-            self._alias_spec = (int(cols), int(rows), int(bits))
+            self._alias_spec = (int(cols), int(rows), int(bits), z)
         except VVError:
             log.warning("could not define the render alias; using full commands")
             self.alias_ready = False
@@ -224,9 +275,14 @@ class PixelChannel:
         started = time.monotonic()
         seq = secrets.randbelow(0xFFFF) or 1
         chunks: dict[int, bytes] = {}
+        self._compressed: set[int] = set()
         retries = 0
         index = 0
         total = 1
+
+        if self.cfg.pixel_channel.stream:
+            index, total, retries = self._stream(path, geom, bits, seq, chunks, wait_for,
+                                                 wait_timeout_s, max_frames)
 
         while index < total and index < max_frames:
             self.guard.check_stop()
@@ -247,7 +303,7 @@ class PixelChannel:
                     retries += 1
                     log.warning("frame %d attempt %d failed: %s", index, attempt, exc)
                     if attempt >= self.cfg.pixel_channel.read_retries:
-                        lower = {4: 2, 2: 1}.get(bits)
+                        lower = {8: 4, 4: 2, 2: 1}.get(bits)
                         if lower is None:
                             raise ChannelDecodeError(
                                 f"frame {index} of {path} could not be decoded after "
@@ -257,17 +313,95 @@ class PixelChannel:
                         bits = lower
                         attempt = 0
             chunks[index] = frame.payload
+            if frame.compressed:
+                self._compressed.add(index)
             total = max(1, frame.total)
             index += 1
 
-        data = b"".join(chunks[i] for i in sorted(chunks))
+        wire = b"".join(chunks[i] for i in sorted(chunks))
+        compressed = bool(self._compressed)
+        data = wire
+        if compressed:
+            if len(self._compressed) != len(chunks):
+                raise ChannelDecodeError(
+                    f"{path}: some frames were gzipped and some were not; read it again")
+            # Incremental, so a read cut short by max_frames still returns the
+            # bytes it has, as an uncompressed read would. A read with every
+            # frame must end the gzip stream exactly, its CRC included.
+            unzip = zlib.decompressobj(16 + zlib.MAX_WBITS)
+            try:
+                data = unzip.decompress(wire)
+            except zlib.error as exc:
+                raise ChannelDecodeError(
+                    f"{path}: the frames joined are not a valid gzip stream ({exc})") from exc
+            if len(chunks) >= total and not unzip.eof:
+                raise ChannelDecodeError(
+                    f"{path}: every frame arrived but the gzip stream did not end; "
+                    "read it again")
         return ReadResult(
             data=data,
             frames=len(chunks),
             bits=bits,
             retries=retries,
             seconds=round(time.monotonic() - started, 1),
+            compressed=compressed,
+            wire_bytes=len(wire),
         )
+
+    def _stream(self, path: str, geom: cc.Geometry, bits: int, seq: int,
+                chunks: dict[int, bytes], wait_for: str | None, wait_timeout_s: float,
+                max_frames: int) -> tuple[int, int, int]:
+        """Read frames with one typed command and a keystroke per frame.
+
+        Returns (next index to read, total, retries). Whatever it could not
+        read, the caller reads one command per frame as before: a lost or
+        doubled keystroke, or a frame that will not decode, ends the stream
+        with q rather than guessing where the remote side is.
+        """
+        index, total, retries = 0, 1, 0
+        self.terminal.send(self._paint_cmd(path, seq, 0, geom, bits, wait_for,
+                                           wait_timeout_s, stream=True))
+        try:
+            while index < total and index < max_frames:
+                self.guard.check_stop()
+                try:
+                    frame = self._await_frame(
+                        geom, bits, seq, index,
+                        timeout_s=self.cfg.pixel_channel.frame_timeout_s
+                        + (wait_timeout_s if wait_for and index == 0 else 0.0))
+                except (ChannelDecodeError, SkillTimeout) as exc:
+                    retries += 1
+                    log.warning("streamed frame %d failed (%s); reading the rest "
+                                "one command per frame", index, exc)
+                    break
+                chunks[index] = frame.payload
+                if frame.compressed:
+                    self._compressed.add(index)
+                total = max(1, frame.total)
+                index += 1
+                if index < total and index < max_frames:
+                    self._key("n")
+        finally:
+            # The remote side waits for a key after every frame it paints, so
+            # q always ends it. Ctrl-U then clears the shell's input line, in
+            # case the stream never started and the q landed at the prompt.
+            try:
+                self._key("q")
+                time.sleep(0.2)
+                self._key("ctrl-u")
+            except VVError:
+                pass
+        return index, total, retries
+
+    def _key(self, combo: str) -> None:
+        """One keystroke to the painting terminal, with its focus put back first.
+
+        A capture parks the pointer off the window it reads; on a
+        focus-follows-mouse desktop a key sent then goes to the root window.
+        Typing restores focus itself; a bare key press does not.
+        """
+        self.link.restore_focus()
+        self.link.press(combo)
 
     def _paint_cmd(
         self,
@@ -278,13 +412,21 @@ class PixelChannel:
         bits: int,
         wait_for: str | None,
         wait_timeout_s: float,
+        *,
+        stream: bool = False,
     ) -> str:
         target = R.sh_path(path)
-        if self.alias_ready and self._alias_spec == (geom.cols, geom.rows, bits):
+        z = 1 if self.cfg.pixel_channel.compress else 0
+        aliased = self.alias_ready and self._alias_spec == (geom.cols, geom.rows, bits, z)
+        if stream:
+            paint = (f"agpxs {target} {seq}" if aliased else
+                     f"sh {R.sh_path(self.script)} stream {target} {seq} "
+                     f"{geom.cols} {geom.rows} {bits} {z}")
+        elif aliased:
             paint = f"agpx {target} {seq} {index}"
         else:
             paint = (f"sh {R.sh_path(self.script)} frame {target} {seq} "
-                     f"{index} {geom.cols} {geom.rows} {bits}")
+                     f"{index} {geom.cols} {geom.rows} {bits} {z}")
         if not wait_for:
             return paint
         # Bounded wait on the remote side.  If the token never arrives we still
@@ -308,7 +450,7 @@ class PixelChannel:
         timeout_s: float,
     ) -> cc.Frame:
         region = self.region()
-        palette = self.cfg.pixel_channel.palette
+        palette = self._palette(bits)
         deadline = time.monotonic() + timeout_s
         last: Exception | None = None
         while time.monotonic() < deadline:

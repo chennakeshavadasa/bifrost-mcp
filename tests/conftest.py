@@ -76,11 +76,11 @@ def calibration_cells(cols: int, rows: int) -> list[list[int]]:
 
 
 def frame_cells(payload: bytes, seq: int, index: int, total: int,
-                cols: int, rows: int, bits: int) -> list[list[int]]:
+                cols: int, rows: int, bits: int, version: int = cc.VERSION) -> list[list[int]]:
     """Exactly what ag_px.sh's 'frame' mode paints."""
     indices = cc.SYMBOL_INDICES[bits]
     n = len(indices)
-    frame = cc.build_frame_bytes(payload, seq, index, total)
+    frame = cc.build_frame_bytes(payload, seq, index, total, version)
     symbols = cc.bytes_to_symbols(frame, bits)
     out, k = [], 0
     for r in range(rows):

@@ -47,6 +47,8 @@ from .errors import CalibrationInvalid, ChannelDecodeError
 
 MAGIC = b"\xa6\x1c"
 VERSION = 1
+#: Frame version 2: the same layout, and the payloads together are a gzip stream.
+VERSION_GZIP = 2
 HEADER_LEN = 9  # magic(2) ver(1) seq(2) index(1) total(1) length(2)
 
 #: xterm's stock 16-colour palette.  Only used until calibration learns the
@@ -69,7 +71,15 @@ SYMBOL_INDICES: dict[int, list[int]] = {
     1: [0, 7],
     2: [0, 1, 2, 7],
     4: list(range(16)),
+    8: list(range(256)),
 }
+
+#: Smallest squared RGB distance between two of the 256 colours for 8-bit
+#: cells to be used: 10 levels on each channel. ag_px.sh sets the 256 to a
+#: lattice at least 36 levels apart (1296); xterm's own defaults sit only 3
+#: apart in places (27), so a terminal that ignored the palette is refused,
+#: and so is a desktop whose colour depth merges colours.
+MIN_SEPARATION_8 = 300
 
 #: Prefix painted before a signal bar: red, green, blue, white.  Chosen because
 #: they stay far apart in RGB even on a retheme, and because the sequence does
@@ -174,23 +184,49 @@ def sample_cells(
     Each cell is sampled as the median of a small patch at its centre, which
     shrugs off font antialiasing bleeding in from a neighbouring cell.
     """
+    return nearest_indices(sample_colours(image, geom, patch), palette)
+
+
+def sample_colours(image: Image.Image, geom: Geometry, patch: int = 3) -> np.ndarray:
+    """Return a (rows, cols, 3) array: each cell's colour, the median of its centre patch."""
     arr = _as_array(image)
     h, w, _ = arr.shape
     half = max(0, min(patch // 2, int(geom.cell_w // 2) - 1, int(geom.cell_h // 2) - 1))
-    out = np.zeros((geom.rows, geom.cols, 3), dtype=np.int32)
-    for row in range(geom.rows):
-        for col in range(geom.cols):
-            cx, cy = geom.centre(col, row)
-            x0, x1 = max(0, cx - half), min(w, cx + half + 1)
-            y0, y1 = max(0, cy - half), min(h, cy + half + 1)
-            if x1 <= x0 or y1 <= y0:
-                raise CalibrationInvalid(
-                    f"cell ({col},{row}) centre ({cx},{cy}) falls outside the "
-                    f"{w}x{h} capture; the window moved or the region is stale"
-                )
-            block = arr[y0:y1, x0:x1].reshape(-1, 3)
-            out[row, col] = np.median(block, axis=0).astype(np.int32)
-    return nearest_indices(out, palette)
+    # Every cell centre at once, rounded as Geometry.centre rounds (half to even).
+    cx = np.rint(geom.origin_x + (np.arange(geom.cols) + 0.5) * geom.cell_w).astype(np.int64)
+    cy = np.rint(geom.origin_y + (np.arange(geom.rows) + 0.5) * geom.cell_h).astype(np.int64)
+    bad_x = np.flatnonzero((cx < 0) | (cx >= w))
+    bad_y = np.flatnonzero((cy < 0) | (cy >= h))
+    if bad_x.size or bad_y.size:
+        col = int(bad_x[0]) if bad_x.size else 0
+        row = int(bad_y[0]) if bad_y.size else 0
+        raise CalibrationInvalid(
+            f"cell ({col},{row}) centre ({int(cx[col])},{int(cy[row])}) falls outside the "
+            f"{w}x{h} capture; the window moved or the region is stale"
+        )
+    # Each cell's patch, gathered in one indexing operation: (rows, cols, p, p, 3).
+    # A patch that would cross the capture's edge repeats the edge pixel.
+    offs = np.arange(-half, half + 1)
+    ys = np.clip(cy[:, None] + offs[None, :], 0, h - 1)
+    xs = np.clip(cx[:, None] + offs[None, :], 0, w - 1)
+    patches = arr[ys[:, None, :, None], xs[None, :, None, :]]
+    rows, cols = geom.rows, geom.cols
+    return np.median(patches.reshape(rows, cols, -1, 3), axis=2).astype(np.int32)
+
+
+def palette8(image: Image.Image, geom: Geometry) -> tuple[list[list[int]], int]:
+    """The 256 colours of a cal8 frame, and the smallest squared distance between two.
+
+    cal8 paints colour i in cell i, row-major from the top left. A separation
+    below MIN_SEPARATION_8 means this desktop cannot tell some of them apart.
+    """
+    if geom.cols * geom.rows < 256:
+        raise CalibrationInvalid("the grid has fewer than 256 cells; 8-bit cells need more")
+    colours = sample_colours(image, geom).reshape(-1, 3)[:256]
+    pal = colours.astype(np.int64)
+    d = ((pal[:, None, :] - pal[None, :, :]) ** 2).sum(axis=2)
+    np.fill_diagonal(d, np.iinfo(np.int64).max)
+    return [list(map(int, c)) for c in colours], int(d.min())
 
 
 def calibrate(image: Image.Image, expect_colours: int = 16) -> tuple[Geometry, list[list[int]]]:
@@ -285,6 +321,9 @@ class Frame:
     index: int
     total: int
     payload: bytes
+    #: The payload is a slice of the file gzipped on the remote side; the
+    #: frames together are one gzip stream (frame version 2).
+    compressed: bool = False
 
     @property
     def text(self) -> str:
@@ -321,11 +360,12 @@ def bytes_to_symbols(data: bytes, bits: int) -> list[int]:
     return out
 
 
-def build_frame_bytes(payload: bytes, seq: int, index: int = 0, total: int = 1) -> bytes:
+def build_frame_bytes(payload: bytes, seq: int, index: int = 0, total: int = 1,
+                      version: int = VERSION) -> bytes:
     """Mirror of what ag_px.sh emits.  Used by the tests and by the encoder."""
     body = (
         MAGIC
-        + bytes([VERSION])
+        + bytes([version])
         + struct.pack(">H", seq & 0xFFFF)
         + bytes([index & 0xFF, total & 0xFF])
         + struct.pack(">H", len(payload))
@@ -344,8 +384,9 @@ def parse_frame_bytes(data: bytes) -> Frame:
             f"bad magic {body[:2]!r}; the window probably shows something other than a frame"
         )
     version = body[2]
-    if version != VERSION:
-        raise ChannelDecodeError(f"frame version {version} but this reader speaks {VERSION}")
+    if version not in (VERSION, VERSION_GZIP):
+        raise ChannelDecodeError(f"frame version {version} but this reader speaks "
+                                 f"{VERSION} and {VERSION_GZIP}")
     seq, index, total, length = (
         struct.unpack(">H", body[3:5])[0], body[5], body[6],
         struct.unpack(">H", body[7:9])[0],
@@ -360,7 +401,8 @@ def parse_frame_bytes(data: bytes) -> Frame:
         raise ChannelDecodeError(
             f"checksum mismatch (want {want}, got {got}); frame was torn or mis-sampled"
         )
-    return Frame(seq=seq, index=index, total=total, payload=body[HEADER_LEN:])
+    return Frame(seq=seq, index=index, total=total, payload=body[HEADER_LEN:],
+                 compressed=version == VERSION_GZIP)
 
 
 def decode_frame(
@@ -386,17 +428,19 @@ def decode_frame(
                 "resized, or something is drawn on top of it"
             )
 
-    symbols: list[int] = []
-    for row in range(1, geom.rows):
-        for col in range(1, geom.cols):  # column 0 is the clock track
-            sym = lookup.get(int(cells[row, col]))
-            if sym is None:
-                raise ChannelDecodeError(
-                    f"cell ({col},{row}) holds palette index {int(cells[row, col])}, "
-                    f"which is not one of the {len(indices)} data colours"
-                )
-            symbols.append(sym)
-    return parse_frame_bytes(symbols_to_bytes(symbols, bits))
+    # Data cells, row-major, column 0 (the clock track) left out.
+    data = cells[1:, 1:]
+    table = np.full(max(len(palette), max(lookup) + 1), -1, dtype=np.int64)
+    for idx, sym in lookup.items():
+        table[idx] = sym
+    syms = table[data]
+    if (syms < 0).any():
+        row, col = (int(v) for v in np.argwhere(syms < 0)[0])
+        raise ChannelDecodeError(
+            f"cell ({col + 1},{row + 1}) holds palette index {int(data[row, col])}, "
+            f"which is not one of the {len(indices)} data colours"
+        )
+    return parse_frame_bytes(symbols_to_bytes(syms.ravel().tolist(), bits))
 
 
 def frame_capacity(geom: Geometry, bits: int) -> int:

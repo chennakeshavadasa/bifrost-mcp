@@ -22,9 +22,11 @@ AGC_FN = (
 
 #: Paints: red green blue white, one cell per hex digit, a checksum cell, then
 #: two magenta cells.  The reader locates it by the prefix, so it works at any
-#: font size, in any window, with no calibration.
+#: font size, in any window, with no calibration. It first resets the
+#: terminal's palette (OSC 104): an 8-bit pixel frame redefines all 256
+#: colours, and a signal bar painted after one must still be red, green, blue.
 AGSIG_FN = (
-    "agsig(){ printf '\\033[41m \\033[42m \\033[44m \\033[47m '; s=0; "
+    "agsig(){ printf '\\033]104\\007\\033[41m \\033[42m \\033[44m \\033[47m '; s=0; "
     "for c in $(printf %s \"$1\" | sed 's/./& /g'); do v=$((0x$c)); s=$((s+v)); "
     "_agc \"$v\"; done; _agc $((s%16)); printf '\\033[45m \\033[45m \\033[0m\\n'; }"
 )

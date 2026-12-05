@@ -136,8 +136,9 @@ class PixelChannelCfg:
     """
 
     enabled: bool = True
-    #: Bits carried per cell: 4 -> 16 colours, 2 -> 4, 1 -> 2. Three is refused:
-    #: it does not divide a byte.
+    #: Bits carried per cell: 8 -> 256 colours (only when calibration proves
+    #: them distinct), 4 -> 16, 2 -> 4, 1 -> 2. Three is refused: it does not
+    #: divide a byte.
     #: The reader automatically steps down on repeated CRC failures.
     bits: int = 4
     #: Learned geometry (filled in by calibrate_pixel_channel).
@@ -149,6 +150,11 @@ class PixelChannelCfg:
     rows: int | None = None
     #: Learned palette: index -> [r, g, b] as measured on this desktop.
     palette: list[list[int]] = field(default_factory=list)
+    #: Try 8-bit cells at calibration: all 256 xterm colours, used only if
+    #: every one is proven distinct on this desktop (twice the bytes of 4).
+    try_8bit: bool = True
+    #: The 256 colours as measured, when 8-bit cells were proven.
+    palette8: list[list[int]] = field(default_factory=list)
     #: Frames to capture before giving up on a CRC match.
     read_retries: int = 4
     #: Seconds between capture attempts while waiting for a frame.
@@ -159,6 +165,15 @@ class PixelChannelCfg:
     retry_s: float = 0.05
     #: Total seconds to wait for a frame carrying the expected nonce.
     frame_timeout_s: float = 45.0
+    #: Read a multi-frame file with one typed command: the remote side paints
+    #: each frame and waits for a single keystroke before the next. Typing a
+    #: command per frame was most of the cost of a read. Off: one command per
+    #: frame, as before.
+    stream: bool = True
+    #: Ask the remote side to gzip a file before painting it, when that is
+    #: smaller: netlists, logs and PSF text shrink several times, so far fewer
+    #: frames cross. gzip's own CRC then checks the whole file once joined.
+    compress: bool = True
 
 
 @dataclass
