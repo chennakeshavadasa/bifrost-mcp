@@ -146,10 +146,9 @@ BACKLOG items 31 and 32 say what is left. For Channel v2: calibration now choose
    not a buffer re-copied per line), and the stand-in's line cutting was
    quadratic and is fixed (88fece9). A 1 MB answer over 20 ms: 427 ms
    before, 38.8 ms after; on one machine 538 ms to 16.1 ms.
-   The fix added one unit test, so the home page's test count in
-   `src/pages/bifrost/index.astro` (the figures session's file) is one
-   behind and `make_web.py --check` fails on index.html until it is raised
-   by one; the benchmark page waits for that check before it is pushed.
+   The fix added one unit test; the site's home page count was raised to
+   match, on the owner's word (`src/pages/bifrost/index.astro`, portfolio
+   2f4b532), and the benchmark page went out with it (2bc1dfd).
 
 ## Done: the competitor comparison, with Bifrost's relays (2026-12-06)
 
