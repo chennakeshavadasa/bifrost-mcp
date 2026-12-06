@@ -131,15 +131,14 @@ BACKLOG items 31 and 32 say what is left. For Channel v2: calibration now choose
 
 ## Next, for whoever picks this up (2026-12-06)
 
-1. **Website for the TCP relay.** In the portfolio repo
-   (`src/pages/bifrost/guide.md`, section 2 on transports), add a paragraph
-   on the TCP relay: what it is, that it is off until asked for, and its
-   safeguards (from `docs/tcp-relay.md`). Change the tool count 143 to 144
-   wherever the site states it (`src/pages/bifrost/index.astro`, the guide,
-   `reference.md`), and update the unit-test count. Then run:
-   `node scripts/gen-bifrost-figs.mjs --check`, `npm run build`,
-   `python <bifrost>/docs/make_web.py --check dist/bifrost`. Push `HEAD:main`
-   and the branch.
+1. **Website: draw the fifth channel.** The TCP relay is on the site
+   (guide section 2; counts 144 tools and 1,539 unit tests; portfolio commit
+   cd85dd7). The architecture figure (`scripts/gen-bifrost-figs.mjs`, and
+   the caption in `src/pages/bifrost/index.astro`) still shows four channel
+   drivers. Add the TCP relay as a fifth, dashed, labelled "off until asked
+   for". Then run `node scripts/gen-bifrost-figs.mjs --check`,
+   `npm run build` and `python <bifrost>/docs/make_web.py --check
+   dist/bifrost`, and push `HEAD:main` and the branch.
 2. **The competitor benchmark with Bifrost's relays in the SKILL race**
    (BACKLOG 35). Rebuild the harness below. Then add the rows to
    `benchmark/competitors/bench.py`:
