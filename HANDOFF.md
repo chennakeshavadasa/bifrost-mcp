@@ -162,7 +162,8 @@ BACKLOG items 31 and 32 say what is left. For Channel v2: calibration now choose
    skillbridge rides OpenSSH's C client, and Bifrost, listening on nothing,
    passes each call through one more process (the bridge). Not tried: a
    Python version of the relay helper (perhaps 0.2 ms); the ssh-binary path
-   is already 21.3 ms.
+   is already 21.3 ms. The site's benchmark page went out with the rerun
+   (portfolio 22e0168), and the home page's test count with it (6980035).
 
 ## Done: the competitor comparison, with Bifrost's relays (2026-12-06)
 
