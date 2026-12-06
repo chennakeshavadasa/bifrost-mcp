@@ -245,6 +245,9 @@ class Setup:
         self.bifrost = f"/home/{args.user}/.bifrost"
         self.tcp_hello: tuple[int, str, str] | None = None
         self.tcp_port = 0                  # where the client connects: relay or delay
+        #: The relay helper in Python (benchmark/experiments), where a run asks
+        #: for it: its script and relay directory on the EDA host.
+        self.python_helper: tuple[str, str] | None = None
         #: Where a virtuoso-bridge-lite client without the tunnel reaches its
         #: daemon: the daemon itself, or the delay in front of it.
         self.vbl_port = VBL_PORT
@@ -375,11 +378,19 @@ class BifrostSkill:
     """Bifrost's SKILL relay: Ciw.run, with SkillRelay attached to a bridge."""
     tool = "Bifrost"
 
-    def __init__(self, setup: Setup, carrier: str) -> None:
+    def __init__(self, setup: Setup, carrier: str, helper: tuple[str, str] | None = None,
+                 tool: str | None = None) -> None:
         self.setup, self.carrier = setup, carrier
         self.how = {"paramiko": "SKILL relay over SSH (paramiko)",
                     "binary": "SKILL relay over SSH (ssh binary)",
                     "tcp": "SKILL relay over the TCP relay (TLS)"}[carrier]
+        #: Another relay helper on the EDA host, for an experiment: its script
+        #: and relay directory (Setup.python_helper). None: the one that ships.
+        self.helper = helper
+        if helper:
+            self.how += ", with the relay helper in Python (an experiment, not shipped)"
+        if tool:
+            self.tool = tool
         self.link = self.relay = self.ciw = None
         self.check_s = 0.0
 
@@ -407,7 +418,10 @@ class BifrostSkill:
                 self.link._paramiko = lambda: None
             self.link.connect()
             # skill_relay("start") opens the bridge exactly this way.
-            stream, how = self.link.open_stream(f"sh {self.setup.bifrost}/ag_relay.sh bridge")
+            script, env = f"{self.setup.bifrost}/ag_relay.sh", ""
+            if self.helper:
+                script, env = self.helper[0], f"AG_RELAY_DIR={self.helper[1]} "
+            stream, how = self.link.open_stream(f"{env}sh {script} bridge")
             how = f"ssh, {how}"
         self.relay = SkillRelay()
         self.relay.attach(stream, how)
@@ -757,12 +771,14 @@ def start_standin(setup: Setup, kind: str, path: str, port: int | str) -> subpro
 
 
 @contextlib.contextmanager
-def rig(args, work: Path, blob: bytes | None = None):
+def rig(args, work: Path, blob: bytes | None = None, python_helper: Path | None = None):
     """The EDA host as a run needs it, and cleared after: each tool's helper
     and its stand-in started, Bifrost's two scripts in ~/.bifrost, the TCP
     relay up. Untimed. Yields the Setup, virtuoso-bridge-lite's daemon token
     and the cores kept for the server side (none where the machine lacks
-    them). benchmark/tasks/race.py runs on the same rig."""
+    them). benchmark/tasks/race.py runs on the same rig. *python_helper*: also
+    the relay helper in Python (benchmark/experiments), as ~/.bifrost/py/ag_relay.sh
+    with its own relay directory and stand-in, for an experiment."""
     setup = Setup(args, work)
     # Bifrost's two scripts go where Bifrost puts them, ~/.bifrost.
     setup.ssh("rm -rf ~/bench ~/.virtuoso-bridge ~/.bifrost && "
@@ -782,6 +798,12 @@ def rig(args, work: Path, blob: bytes | None = None):
         procs.append(start_standin(setup, "skillbridge", "~/bench/sb/python_server.py", SB_ID))
         procs.append(start_standin(setup, "bifrost", f"{setup.bifrost}/ag_relay.sh",
                                    f"{setup.bifrost}/relay"))
+        if python_helper is not None:
+            # Named ag_relay.sh too, so the teardown below stops it by name.
+            setup.ssh("mkdir -p ~/.bifrost/py")
+            setup.scp(str(python_helper), ".bifrost/py/ag_relay.sh")
+            setup.python_helper = (f"{setup.bifrost}/py/ag_relay.sh", f"{setup.bifrost}/relay_py")
+            procs.append(start_standin(setup, "bifrost", *setup.python_helper))
         token = setup.ssh("cat ~/.virtuoso-bridge/bridge_token").stdout.decode().strip()
         # The TCP relay, started as tcp_relay("start") starts it (nohup, detached),
         # on 127.0.0.1, with an idle limit longer than the run. Its hello is read

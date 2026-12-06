@@ -128,11 +128,19 @@ def serve():
     parent = os.getppid()
 
     def stop(*_):
-        for p in (REQ, RESP, PIDF):
-            try:
-                os.unlink(p)
-            except OSError:
-                pass
+        # Only while serve.pid names this process: a newer serve may have made
+        # the pipes since, and they are its, not ours.
+        try:
+            with open(PIDF) as f:
+                mine = f.read().split()[:1] == [str(os.getpid())]
+        except OSError:
+            mine = False
+        if mine:
+            for p in (REQ, RESP, PIDF):
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
         os._exit(0)
 
     for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
@@ -221,9 +229,10 @@ def bridge():
         os.close(fd)
 
 
-if sys.argv[1:] == ["serve"]:
+# sys.argv[2] is the path of this script, there only so the command line names it.
+if sys.argv[1:2] == ["serve"]:
     serve()
-elif sys.argv[1:] == ["bridge"]:
+elif sys.argv[1:2] == ["bridge"]:
     bridge()
 '
 
@@ -283,7 +292,11 @@ serve() {
     echo $$ > "$DIR/serve.pid"
     me=$$
     parent=$PPID
-    cleanup() { rm -f "$DIR/req" "$DIR/resp" "$DIR/serve.pid"; }
+    # Only while serve.pid names this serve: a newer one may own the pipes.
+    cleanup() {
+        [ "$(cat "$DIR/serve.pid" 2>/dev/null)" = "$me" ] &&
+            rm -f "$DIR/req" "$DIR/resp" "$DIR/serve.pid"
+    }
     trap 'cleanup; exit 0' TERM INT HUP
     # Watch the parent (Virtuoso): when it is gone, take the pipes away.
     ( while kill -0 "$parent" 2>/dev/null; do sleep 5; done
@@ -323,7 +336,9 @@ bridge() {
 case "${1:-}" in
     serve|bridge)
         if [ -z "${AG_RELAY_SHELL:-}" ] && command -v python3 >/dev/null 2>&1; then
-            exec python3 -E -S -c "$AG_RELAY_PY" "$1"
+            # "$0" too, so the process's command line still names this script
+            # and anything that stops the helper by name finds it.
+            exec python3 -E -S -c "$AG_RELAY_PY" "$1" "$0"
         fi ;;
 esac
 case "${1:-}" in

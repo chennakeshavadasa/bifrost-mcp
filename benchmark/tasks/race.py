@@ -177,7 +177,7 @@ def bifrost_wave(tool, exprs: list[str], timeout_s: float = 90.0) -> list[str]:
 
 
 def call(tool, expr: str) -> object:
-    return bifrost_call(tool, expr) if tool.tool == "Bifrost" else tool.call(expr)
+    return bifrost_call(tool, expr) if isinstance(tool, bench.BifrostSkill) else tool.call(expr)
 
 
 def run_task(tool, task: dict, way: str) -> list[tuple[list[int], object]]:
@@ -202,23 +202,31 @@ def right(tool, task: dict, way: str, got) -> bool:
         answer == expected(python, sizes) for sizes, answer in got)
 
 
-def race(setup, rtt: int, args, token: str) -> list[dict]:
-    # Over SSH, each tool's default path; with SSH closed, what each has left.
-    over_ssh = [bench.BifrostSkill(setup, "paramiko"), bench.VblSkill(setup, token),
-                bench.SkillbridgeSkill(setup, False)]
-    no_ssh = [bench.BifrostSkill(setup, "tcp"), bench.VblSkill(setup, token, direct=True)]
+def race(setup, rtt: int, args, token: str, lanes: dict | None = None,
+         tasks: dict | None = None) -> list[dict]:
+    """Every task through every tool, *args.repeats* rounds. *lanes*: the
+    tools for the tasks over SSH (True) and with SSH closed (False); by
+    default each tool's default path, and with SSH closed what each has left.
+    benchmark/experiments/race_python_helper.py passes its own."""
+    tasks = TASKS if tasks is None else tasks
+    if lanes is None:
+        lanes = {True: [bench.BifrostSkill(setup, "paramiko"), bench.VblSkill(setup, token),
+                        bench.SkillbridgeSkill(setup, False)],
+                 False: [bench.BifrostSkill(setup, "tcp"),
+                         bench.VblSkill(setup, token, direct=True)]}
+    every = [tool for group in lanes.values() for tool in group]
     acc: dict = {}
     try:
-        for tool in over_ssh + no_ssh:
+        for tool in every:
             tool.open()
             call(tool, "plus(1 1)")          # warm: opening is bench.py's connect_skill
         # Rounds interleaved: each round runs every task, way and tool once,
         # so drift on the machine falls on all of them alike.
         for _ in range(args.repeats):
-            for name, task in TASKS.items():
+            for name, task in tasks.items():
                 for way in WAYS:
-                    for tool in over_ssh if task.get("ssh", True) else no_ssh:
-                        if way == "pipelined" and tool.tool != "Bifrost":
+                    for tool in lanes.get(task.get("ssh", True), []):
+                        if way == "pipelined" and not isinstance(tool, bench.BifrostSkill):
                             continue
                         dt, got, exc = bench.timed(lambda: run_task(tool, task, way))
                         good = exc is None and right(tool, task, way, got)
@@ -228,14 +236,14 @@ def race(setup, rtt: int, args, token: str) -> list[dict]:
                         acc[(name, way, tool.tool)] = (times + [dt], errors + (not good),
                                                        tool.how)
     finally:
-        for tool in over_ssh + no_ssh:
+        for tool in every:
             tool.close()
     rows = []
     for (name, way, tool_name), (times, errors, how) in acc.items():
         ms = [round(t * 1000.0, 2) for t in times]
         rows.append({"rtt_ms": rtt, "task": name, "way": way, "tool": tool_name,
-                     "how": how, "requests": requests(TASKS[name], way),
-                     "waits": waits(TASKS[name], way), "n": len(ms),
+                     "how": how, "requests": requests(tasks[name], way),
+                     "waits": waits(tasks[name], way), "n": len(ms),
                      "median_ms": round(statistics.median(ms), 2),
                      "min_ms": min(ms), "max_ms": max(ms), "errors": errors,
                      "samples_ms": ms})
