@@ -12,6 +12,7 @@ table says what each part is.
 | High-sigma yield against exact failure rates | measured | full runs on formulas whose failure rate is known exactly |
 | Channels: bytes/s, frames/s, error rate, before and after Channel v2 | measured, loopback | the server's own channel code on a live Xvnc desktop, the VNC server and client on one machine, so no network latency |
 | Against virtuoso-bridge-lite and skillbridge: commands, files and SKILL calls | measured, loopback and a 20 ms round trip | each tool's own code over one SSH server; SKILL calls against a stand-in Virtuoso, not a real one |
+| The task race, scripted: whole tasks through each tool | measured, loopback and a 20 ms round trip | the same SKILL calls through each tool, with no model; against a stand-in Virtuoso, not a real one |
 
 ## 1. Design tasks on SKY130: from a spec to a verified design
 
@@ -481,6 +482,104 @@ taskset -c 0,1 /opt/bench/venv/bin/python benchmark/competitors/bench.py \
     --key /root/.ssh/bench_key
 ```
 
+## 6. The task race (scripted): whole tasks, not single calls
+
+**Question.** An agent does not make one SKILL call; it makes a task's
+worth, and many of them do not depend on each other. How long does a whole
+task take through each tool, and how many round trips does it pay? This is
+the scripted mode of the task race in `ROADMAP.md`: no model, the same calls
+through every tool, so it times the bridge and nothing else.
+
+**Setup.** The calls a careful agent makes for each task, replayed through
+each tool on the rig of section 5 (the same SSH server, cores and stand-in
+Virtuoso; loopback, and 20 ms of round trip added by `delay.py`). A task
+is a list of waves: the calls in a wave do not depend on each other; each
+wave depends on the answers before it. Each tool ran each task **one call at
+a time**, and **merged by hand**: each wave rewritten into one SKILL
+expression that returns a list of the answers, which any tool can carry.
+Bifrost also ran each task **pipelined**: each wave's calls sent together
+over its SKILL relay (`SkillRelay.call_many`), each still its own call with
+its own token, checksum and status, vetted and journalled as `Ciw.run` does.
+Bifrost used its default path (the SKILL relay over SSH, paramiko);
+virtuoso-bridge-lite its tunnel and daemon; skillbridge its Unix socket
+through `ssh -N -L`. 15 runs of each, interleaved; every answer
+checked byte for byte. Bifrost commit 46dc4ad; 2026-12-06 15:54 UTC.
+
+| Task | Wave | Calls (assumed answer size) |
+|---|---|---|
+| Review a cell | 1 | the cell's instances with their parameters (20 kB); its nets with the terminals on each (10 kB) |
+|  | 2 | 6 calls like "device M1: its terminals and parameters" (400 B each) |
+|  | 3 | the bias cell that feeds the mirror (20 kB) |
+| Resize a differential pair | 1 | M1's parameters (400 B); M2's parameters (400 B) |
+|  | 2 | 4 calls like "set w on M1 (a write: answer t)" (1 B each) |
+|  | 3 | 4 calls like "read back w on M1" (40 B each) |
+| Fifty independent short calls | 1 | 50 calls like "call 1" (1 B each) |
+
+The answer sizes are assumptions. A write is timed as a call with a
+one-character answer: the stand-in changes nothing, so the race times a
+write's traffic, not its effect.
+
+![Whole tasks over a network, through each tool and each way](figures/tasks_network.svg)
+
+*Median time of each task over a 20 ms round trip, a bar per tool and
+way (Bifrost blue, virtuoso-bridge-lite orange, skillbridge green); each
+task on its own scale. Trips: round trips the task paid, measured as its
+extra time at 20 ms over loopback, divided by 20 ms. Against a stand-in
+Virtuoso, not a real one.*
+
+**Reading.** One call at a time over 20 ms, reviewing the cell took
+Bifrost 211 ms, skillbridge 200 ms and virtuoso-bridge-lite
+810 ms (3.8× as long as Bifrost). Merged by hand, each tool waits
+once per wave: Bifrost took 73.0 ms, skillbridge 66.9 ms and
+virtuoso-bridge-lite 277 ms. Pipelined, Bifrost took
+76.6 ms to review and 71.0 ms to resize (68.7 ms merged by
+hand) without the calls being rewritten into one. Fifty independent calls
+took Bifrost 1,141 ms one at a time, 34.7 ms pipelined and 22.9 ms
+merged by hand; `ROADMAP.md` set under 60 ms pipelined as the mark for
+pipelining: met. One at a time, virtuoso-bridge-lite paid about
+2.2 round trips a call, Bifrost about 1.1.
+Run the same way, skillbridge was ahead of Bifrost at every task, by 1 to 9 %. The fastest run of every task was skillbridge's, merged by hand. Each at its best, Bifrost and skillbridge finished every
+task within 6.15 ms of each other, and virtuoso-bridge-lite took
+3.9× to 4.1× as long. Pipelined, Bifrost was
+4.61 to 12.6 ms behind the fastest run, without the
+calls being rewritten into one. 0 of 630 runs had an error.
+
+| Task | Tool | Way | SKILL expressions | Waits for an answer | Loopback | 20 ms round trip | Round trips paid | Runs with an error |
+|---|---|---|---|---|---|---|---|---|
+| Review a cell | Bifrost | one at a time | 9 | 9 | 16.9 ms | 211 ms | 9.7 | 0 of 30 |
+| Review a cell | Bifrost | pipelined | 9 | 3 | 11.2 ms | 76.6 ms | 3.3 | 0 of 30 |
+| Review a cell | Bifrost | merged by hand | 3 | 3 | 8.57 ms | 73.0 ms | 3.2 | 0 of 30 |
+| Review a cell | virtuoso-bridge-lite | one at a time | 9 | 9 | 422 ms | 810 ms | 19.4 | 0 of 30 |
+| Review a cell | virtuoso-bridge-lite | merged by hand | 3 | 3 | 150 ms | 277 ms | 6.3 | 0 of 30 |
+| Review a cell | skillbridge | one at a time | 9 | 9 | 7.31 ms | 200 ms | 9.6 | 0 of 30 |
+| Review a cell | skillbridge | merged by hand | 3 | 3 | 3.10 ms | 66.9 ms | 3.2 | 0 of 30 |
+| Resize a differential pair | Bifrost | one at a time | 10 | 10 | 10.4 ms | 228 ms | 10.9 | 0 of 30 |
+| Resize a differential pair | Bifrost | pipelined | 10 | 3 | 6.25 ms | 71.0 ms | 3.2 | 0 of 30 |
+| Resize a differential pair | Bifrost | merged by hand | 3 | 3 | 4.11 ms | 68.7 ms | 3.2 | 0 of 30 |
+| Resize a differential pair | virtuoso-bridge-lite | one at a time | 10 | 10 | 448 ms | 880 ms | 21.6 | 0 of 30 |
+| Resize a differential pair | virtuoso-bridge-lite | merged by hand | 3 | 3 | 133 ms | 265 ms | 6.6 | 0 of 30 |
+| Resize a differential pair | skillbridge | one at a time | 10 | 10 | 6.61 ms | 223 ms | 10.8 | 0 of 30 |
+| Resize a differential pair | skillbridge | merged by hand | 3 | 3 | 2.75 ms | 66.4 ms | 3.2 | 0 of 30 |
+| Fifty independent short calls | Bifrost | one at a time | 50 | 50 | 45.7 ms | 1,141 ms | 54.8 | 0 of 30 |
+| Fifty independent short calls | Bifrost | pipelined | 50 | 1 | 13.0 ms | 34.7 ms | 1.1 | 0 of 30 |
+| Fifty independent short calls | Bifrost | merged by hand | 1 | 1 | 1.47 ms | 22.9 ms | 1.1 | 0 of 30 |
+| Fifty independent short calls | virtuoso-bridge-lite | one at a time | 50 | 50 | 2,246 ms | 4,428 ms | 109.1 | 0 of 30 |
+| Fifty independent short calls | virtuoso-bridge-lite | merged by hand | 1 | 1 | 44.3 ms | 87.3 ms | 2.2 | 0 of 30 |
+| Fifty independent short calls | skillbridge | one at a time | 50 | 50 | 23.4 ms | 1,129 ms | 55.3 | 0 of 30 |
+| Fifty independent short calls | skillbridge | merged by hand | 1 | 1 | 1.25 ms | 22.1 ms | 1.0 | 0 of 30 |
+
+**What this does not show.** There is no model here: an agent's turns,
+seconds each, are not in these times, and the live mode of the race (the
+same model driving each tool) is still to be built. There is no real
+Virtuoso: its evaluation time would add the same to every tool. The calls
+and their answer sizes are assumptions, and no write's effect is checked.
+Pipelining is in Bifrost's relay client but not yet offered to agents as a
+tool; here the race vets, checksums and journals each call itself, as
+`Ciw.run` does. Merging by hand needs the agent to write the merged SKILL,
+and the wave then succeeds or fails as one expression. Calling the other
+tools from several threads at once was not tried. Only Bifrost's default
+path was raced; over its TCP relay, `call_many` sends one call at a time.
+
 ## Reproduce
 
 ```
@@ -492,5 +591,6 @@ tests/integration/rig.sh start
 PYTHONPATH=server/src python3 benchmark/channels/bench.py 3
 tests/integration/rig.sh stop
 taskset -c 0,1 /opt/bench/venv/bin/python benchmark/competitors/bench.py --vbl <dir> --skillbridge <dir> --key <key>
+taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/race.py --vbl <dir> --skillbridge <dir> --key <key>
 python3 benchmark/summarise.py
 ```

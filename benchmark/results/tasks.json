@@ -1,0 +1,1660 @@
+{
+ "what": "The task race, scripted mode: an agent's SKILL calls for a task, replayed through Bifrost, virtuoso-bridge-lite and skillbridge against the stand-in Virtuoso",
+ "environment": {
+  "date": "2026-12-06 15:54 UTC",
+  "machine": "x86_64, 4 cores; client on cores [0, 1]; SSH server on cores 2-3; delay proxy pinned to cores [2, 3]",
+  "python": "3.13.18",
+  "paramiko": "5.1.0",
+  "openssh": "OpenSSH_9.6p1 Ubuntu-3ubuntu13.20, OpenSSL 3.0.13 30 Jan 2024",
+  "ssh_server": "OpenSSH sshd on 127.0.0.1:2222, one account, an ed25519 key, the stock host keys",
+  "stand_in": "standin.py answers each SKILL request at once (no Virtuoso); for Bifrost it also checks each call's checksum and wraps the answer into 108-column lines, as agent.il does",
+  "tcp_relay": "ag_tcp.py on 127.0.0.1, TLS 1.2+ with its own certificate (pinned by fingerprint) and token; the same delay.py in front of it in the 20 ms condition"
+ },
+ "tools": {
+  "Bifrost": {
+   "version": "3.1.0",
+   "commit": "46dc4ad2ac02da5c1727bb088bca831584b85865",
+   "uncommitted_changes": false
+  },
+  "virtuoso-bridge-lite": {
+   "source": "github.com/Arcadia-1/virtuoso-bridge-lite",
+   "commit": "78a616fb5d98053fa80d3da438485b38f8eb8ab4"
+  },
+  "skillbridge": {
+   "source": "github.com/unihd-cag/skillbridge",
+   "commit": "48f625c0a1d92ec76976c5f1fd26594e0579bf51"
+  }
+ },
+ "tasks": {
+  "review": {
+   "what": "Review a cell for a mismatched pair and a badly built mirror",
+   "waves": [
+    [
+     {
+      "call": "the cell's instances with their parameters",
+      "answer_bytes": 20000
+     },
+     {
+      "call": "its nets with the terminals on each",
+      "answer_bytes": 10000
+     }
+    ],
+    [
+     {
+      "call": "device M1: its terminals and parameters",
+      "answer_bytes": 400
+     },
+     {
+      "call": "device M2: its terminals and parameters",
+      "answer_bytes": 400
+     },
+     {
+      "call": "device M3: its terminals and parameters",
+      "answer_bytes": 400
+     },
+     {
+      "call": "device M4: its terminals and parameters",
+      "answer_bytes": 400
+     },
+     {
+      "call": "device M5: its terminals and parameters",
+      "answer_bytes": 400
+     },
+     {
+      "call": "device M6: its terminals and parameters",
+      "answer_bytes": 400
+     }
+    ],
+    [
+     {
+      "call": "the bias cell that feeds the mirror",
+      "answer_bytes": 20000
+     }
+    ]
+   ]
+  },
+  "resize": {
+   "what": "Resize a differential pair, both halves, and read the values back",
+   "waves": [
+    [
+     {
+      "call": "M1's parameters",
+      "answer_bytes": 400
+     },
+     {
+      "call": "M2's parameters",
+      "answer_bytes": 400
+     }
+    ],
+    [
+     {
+      "call": "set w on M1 (a write: answer t)",
+      "answer_bytes": 1
+     },
+     {
+      "call": "set nf on M1 (a write: answer t)",
+      "answer_bytes": 1
+     },
+     {
+      "call": "set w on M2 (a write: answer t)",
+      "answer_bytes": 1
+     },
+     {
+      "call": "set nf on M2 (a write: answer t)",
+      "answer_bytes": 1
+     }
+    ],
+    [
+     {
+      "call": "read back w on M1",
+      "answer_bytes": 40
+     },
+     {
+      "call": "read back nf on M1",
+      "answer_bytes": 40
+     },
+     {
+      "call": "read back w on M2",
+      "answer_bytes": 40
+     },
+     {
+      "call": "read back nf on M2",
+      "answer_bytes": 40
+     }
+    ]
+   ]
+  },
+  "fifty": {
+   "what": "Fifty independent short calls (ROADMAP.md: pipelining is done when they take under 60 ms over a 20 ms round trip)",
+   "waves": [
+    [
+     {
+      "call": "call 1",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 2",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 3",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 4",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 5",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 6",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 7",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 8",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 9",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 10",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 11",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 12",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 13",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 14",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 15",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 16",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 17",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 18",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 19",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 20",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 21",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 22",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 23",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 24",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 25",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 26",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 27",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 28",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 29",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 30",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 31",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 32",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 33",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 34",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 35",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 36",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 37",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 38",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 39",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 40",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 41",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 42",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 43",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 44",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 45",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 46",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 47",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 48",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 49",
+      "answer_bytes": 1
+     },
+     {
+      "call": "call 50",
+      "answer_bytes": 1
+     }
+    ]
+   ]
+  }
+ },
+ "ways": {
+  "one": "One call at a time",
+  "merged": "Each wave merged by hand into one SKILL expression",
+  "pipelined": "Each wave's calls sent together over the relay (Bifrost only)"
+ },
+ "how": {
+  "Bifrost": "Ciw.run over the SKILL relay over SSH (paramiko); pipelined: SkillRelay.call_many, each call vetted, checksummed and journalled as Ciw.run does",
+  "virtuoso-bridge-lite": "VirtuosoClient.execute_skill through its tunnel and daemon",
+  "skillbridge": "Workspace through ssh -N -L to its Unix socket (its default)"
+ },
+ "conditions": [
+  {
+   "rtt_ms": 0,
+   "how": "loopback"
+  },
+  {
+   "rtt_ms": 20,
+   "how": "delay.py in front of the SSH server, 10 ms each way"
+  }
+ ],
+ "repeats": 15,
+ "rows": [
+  {
+   "rtt_ms": 0,
+   "task": "review",
+   "way": "one",
+   "tool": "Bifrost",
+   "how": "SKILL relay over SSH (paramiko)",
+   "requests": 9,
+   "waits": 9,
+   "n": 15,
+   "median_ms": 16.87,
+   "min_ms": 14.02,
+   "max_ms": 22.52,
+   "errors": 0,
+   "samples_ms": [
+    16.87,
+    15.1,
+    16.78,
+    15.09,
+    15.5,
+    18.8,
+    14.24,
+    22.52,
+    17.47,
+    14.02,
+    17.48,
+    15.79,
+    18.72,
+    20.84,
+    17.03
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "task": "review",
+   "way": "one",
+   "tool": "virtuoso-bridge-lite",
+   "how": "its tunnel and daemon",
+   "requests": 9,
+   "waits": 9,
+   "n": 15,
+   "median_ms": 421.5,
+   "min_ms": 413.07,
+   "max_ms": 438.42,
+   "errors": 0,
+   "samples_ms": [
+    430.15,
+    421.5,
+    421.16,
+    430.52,
+    416.34,
+    414.25,
+    427.27,
+    432.36,
+    420.4,
+    438.42,
+    421.49,
+    413.07,
+    429.57,
+    417.86,
+    424.85
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "task": "review",
+   "way": "one",
+   "tool": "skillbridge",
+   "how": "Unix socket (its default), through ssh -N -L",
+   "requests": 9,
+   "waits": 9,
+   "n": 15,
+   "median_ms": 7.31,
+   "min_ms": 5.14,
+   "max_ms": 47.89,
+   "errors": 0,
+   "samples_ms": [
+    5.14,
+    6.09,
+    47.89,
+    7.31,
+    47.74,
+    5.83,
+    7.11,
+    7.39,
+    6.35,
+    7.54,
+    7.67,
+    6.77,
+    8.48,
+    9.06,
+    5.58
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "task": "review",
+   "way": "merged",
+   "tool": "Bifrost",
+   "how": "SKILL relay over SSH (paramiko)",
+   "requests": 3,
+   "waits": 3,
+   "n": 15,
+   "median_ms": 8.57,
+   "min_ms": 7.26,
+   "max_ms": 13.75,
+   "errors": 0,
+   "samples_ms": [
+    7.99,
+    9.19,
+    12.88,
+    7.42,
+    8.57,
+    8.19,
+    8.4,
+    7.99,
+    13.75,
+    10.65,
+    8.77,
+    8.33,
+    9.95,
+    7.26,
+    8.68
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "task": "review",
+   "way": "merged",
+   "tool": "virtuoso-bridge-lite",
+   "how": "its tunnel and daemon",
+   "requests": 3,
+   "waits": 3,
+   "n": 15,
+   "median_ms": 149.83,
+   "min_ms": 142.85,
+   "max_ms": 173.01,
+   "errors": 0,
+   "samples_ms": [
+    154.79,
+    173.01,
+    146.96,
+    153.04,
+    149.27,
+    150.33,
+    148.08,
+    144.48,
+    151.63,
+    149.83,
+    147.79,
+    142.85,
+    153.66,
+    147.58,
+    153.06
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "task": "review",
+   "way": "merged",
+   "tool": "skillbridge",
+   "how": "Unix socket (its default), through ssh -N -L",
+   "requests": 3,
+   "waits": 3,
+   "n": 15,
+   "median_ms": 3.1,
+   "min_ms": 2.15,
+   "max_ms": 47.46,
+   "errors": 0,
+   "samples_ms": [
+    3.82,
+    3.0,
+    3.45,
+    4.48,
+    3.03,
+    5.0,
+    3.19,
+    2.15,
+    3.1,
+    2.79,
+    47.46,
+    2.54,
+    2.8,
+    3.01,
+    3.43
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "task": "review",
+   "way": "pipelined",
+   "tool": "Bifrost",
+   "how": "SKILL relay over SSH (paramiko)",
+   "requests": 9,
+   "waits": 3,
+   "n": 15,
+   "median_ms": 11.18,
+   "min_ms": 9.38,
+   "max_ms": 13.55,
+   "errors": 0,
+   "samples_ms": [
+    9.38,
+    9.98,
+    11.47,
+    10.91,
+    10.05,
+    13.55,
+    12.25,
+    10.64,
+    12.77,
+    11.29,
+    10.72,
+    10.74,
+    11.45,
+    12.44,
+    11.18
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "task": "resize",
+   "way": "one",
+   "tool": "Bifrost",
+   "how": "SKILL relay over SSH (paramiko)",
+   "requests": 10,
+   "waits": 10,
+   "n": 15,
+   "median_ms": 10.44,
+   "min_ms": 8.54,
+   "max_ms": 15.4,
+   "errors": 0,
+   "samples_ms": [
+    12.43,
+    14.5,
+    10.42,
+    9.68,
+    10.44,
+    10.08,
+    8.83,
+    11.75,
+    15.4,
+    10.04,
+    10.25,
+    8.54,
+    10.75,
+    11.15,
+    13.22
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "task": "resize",
+   "way": "one",
+   "tool": "virtuoso-bridge-lite",
+   "how": "its tunnel and daemon",
+   "requests": 10,
+   "waits": 10,
+   "n": 15,
+   "median_ms": 447.91,
+   "min_ms": 442.13,
+   "max_ms": 463.01,
+   "errors": 0,
+   "samples_ms": [
+    442.13,
+    447.91,
+    442.79,
+    454.81,
+    442.34,
+    446.86,
+    447.63,
+    447.28,
+    452.53,
+    451.39,
+    463.01,
+    453.96,
+    446.35,
+    449.26,
+    451.95
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "task": "resize",
+   "way": "one",
+   "tool": "skillbridge",
+   "how": "Unix socket (its default), through ssh -N -L",
+   "requests": 10,
+   "waits": 10,
+   "n": 15,
+   "median_ms": 6.61,
+   "min_ms": 4.75,
+   "max_ms": 9.56,
+   "errors": 0,
+   "samples_ms": [
+    7.74,
+    4.75,
+    6.9,
+    6.52,
+    6.31,
+    6.61,
+    6.73,
+    7.34,
+    7.63,
+    5.8,
+    6.42,
+    5.23,
+    5.9,
+    7.13,
+    9.56
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "task": "resize",
+   "way": "merged",
+   "tool": "Bifrost",
+   "how": "SKILL relay over SSH (paramiko)",
+   "requests": 3,
+   "waits": 3,
+   "n": 15,
+   "median_ms": 4.11,
+   "min_ms": 3.13,
+   "max_ms": 8.17,
+   "errors": 0,
+   "samples_ms": [
+    4.11,
+    3.13,
+    8.17,
+    5.47,
+    4.34,
+    7.32,
+    3.54,
+    4.08,
+    3.61,
+    4.88,
+    5.5,
+    3.31,
+    3.44,
+    5.38,
+    3.86
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "task": "resize",
+   "way": "merged",
+   "tool": "virtuoso-bridge-lite",
+   "how": "its tunnel and daemon",
+   "requests": 3,
+   "waits": 3,
+   "n": 15,
+   "median_ms": 133.37,
+   "min_ms": 130.79,
+   "max_ms": 144.74,
+   "errors": 0,
+   "samples_ms": [
+    132.06,
+    132.05,
+    136.41,
+    131.89,
+    133.37,
+    137.89,
+    141.53,
+    132.48,
+    144.74,
+    133.38,
+    131.86,
+    131.44,
+    130.79,
+    134.05,
+    142.49
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "task": "resize",
+   "way": "merged",
+   "tool": "skillbridge",
+   "how": "Unix socket (its default), through ssh -N -L",
+   "requests": 3,
+   "waits": 3,
+   "n": 15,
+   "median_ms": 2.75,
+   "min_ms": 1.96,
+   "max_ms": 6.87,
+   "errors": 0,
+   "samples_ms": [
+    1.96,
+    2.77,
+    6.87,
+    3.09,
+    2.28,
+    3.04,
+    2.74,
+    2.59,
+    3.08,
+    2.15,
+    2.84,
+    2.75,
+    2.7,
+    2.41,
+    4.14
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "task": "resize",
+   "way": "pipelined",
+   "tool": "Bifrost",
+   "how": "SKILL relay over SSH (paramiko)",
+   "requests": 10,
+   "waits": 3,
+   "n": 15,
+   "median_ms": 6.25,
+   "min_ms": 5.12,
+   "max_ms": 15.37,
+   "errors": 0,
+   "samples_ms": [
+    5.71,
+    8.17,
+    5.89,
+    5.59,
+    6.72,
+    5.12,
+    7.34,
+    5.42,
+    5.66,
+    6.25,
+    8.16,
+    6.45,
+    6.46,
+    15.37,
+    5.51
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "task": "fifty",
+   "way": "one",
+   "tool": "Bifrost",
+   "how": "SKILL relay over SSH (paramiko)",
+   "requests": 50,
+   "waits": 50,
+   "n": 15,
+   "median_ms": 45.71,
+   "min_ms": 40.42,
+   "max_ms": 73.66,
+   "errors": 0,
+   "samples_ms": [
+    46.67,
+    42.62,
+    54.68,
+    45.66,
+    49.17,
+    57.59,
+    45.36,
+    73.66,
+    43.08,
+    43.74,
+    56.21,
+    59.0,
+    40.42,
+    45.71,
+    41.67
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "task": "fifty",
+   "way": "one",
+   "tool": "virtuoso-bridge-lite",
+   "how": "its tunnel and daemon",
+   "requests": 50,
+   "waits": 50,
+   "n": 15,
+   "median_ms": 2246.25,
+   "min_ms": 2214.01,
+   "max_ms": 2280.73,
+   "errors": 0,
+   "samples_ms": [
+    2265.59,
+    2234.34,
+    2260.44,
+    2229.59,
+    2237.86,
+    2258.21,
+    2272.86,
+    2246.25,
+    2252.05,
+    2232.0,
+    2280.73,
+    2239.57,
+    2214.01,
+    2265.7,
+    2244.73
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "task": "fifty",
+   "way": "one",
+   "tool": "skillbridge",
+   "how": "Unix socket (its default), through ssh -N -L",
+   "requests": 50,
+   "waits": 50,
+   "n": 15,
+   "median_ms": 23.35,
+   "min_ms": 15.27,
+   "max_ms": 127.22,
+   "errors": 0,
+   "samples_ms": [
+    19.36,
+    115.83,
+    19.32,
+    23.35,
+    39.29,
+    27.16,
+    127.22,
+    15.27,
+    27.83,
+    22.32,
+    16.79,
+    27.43,
+    17.91,
+    70.06,
+    18.13
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "task": "fifty",
+   "way": "merged",
+   "tool": "Bifrost",
+   "how": "SKILL relay over SSH (paramiko)",
+   "requests": 1,
+   "waits": 1,
+   "n": 15,
+   "median_ms": 1.47,
+   "min_ms": 1.24,
+   "max_ms": 2.11,
+   "errors": 0,
+   "samples_ms": [
+    1.39,
+    1.7,
+    1.34,
+    1.3,
+    1.61,
+    1.47,
+    1.74,
+    1.24,
+    1.46,
+    2.11,
+    1.32,
+    1.65,
+    1.62,
+    1.55,
+    1.38
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "task": "fifty",
+   "way": "merged",
+   "tool": "virtuoso-bridge-lite",
+   "how": "its tunnel and daemon",
+   "requests": 1,
+   "waits": 1,
+   "n": 15,
+   "median_ms": 44.28,
+   "min_ms": 42.65,
+   "max_ms": 49.98,
+   "errors": 0,
+   "samples_ms": [
+    43.13,
+    46.49,
+    43.96,
+    43.13,
+    46.71,
+    43.64,
+    46.61,
+    43.31,
+    42.65,
+    46.91,
+    49.98,
+    46.86,
+    44.4,
+    44.28,
+    44.13
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "task": "fifty",
+   "way": "merged",
+   "tool": "skillbridge",
+   "how": "Unix socket (its default), through ssh -N -L",
+   "requests": 1,
+   "waits": 1,
+   "n": 15,
+   "median_ms": 1.25,
+   "min_ms": 1.04,
+   "max_ms": 2.02,
+   "errors": 0,
+   "samples_ms": [
+    1.34,
+    1.69,
+    1.25,
+    1.17,
+    1.09,
+    2.02,
+    1.62,
+    1.1,
+    1.21,
+    1.04,
+    1.26,
+    1.07,
+    1.59,
+    1.48,
+    1.2
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "task": "fifty",
+   "way": "pipelined",
+   "tool": "Bifrost",
+   "how": "SKILL relay over SSH (paramiko)",
+   "requests": 50,
+   "waits": 1,
+   "n": 15,
+   "median_ms": 12.97,
+   "min_ms": 11.04,
+   "max_ms": 19.13,
+   "errors": 0,
+   "samples_ms": [
+    13.83,
+    12.17,
+    12.11,
+    11.04,
+    13.64,
+    12.12,
+    19.13,
+    12.97,
+    14.18,
+    11.98,
+    11.62,
+    18.44,
+    11.65,
+    13.02,
+    13.52
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "task": "review",
+   "way": "one",
+   "tool": "Bifrost",
+   "how": "SKILL relay over SSH (paramiko)",
+   "requests": 9,
+   "waits": 9,
+   "n": 15,
+   "median_ms": 211.23,
+   "min_ms": 207.73,
+   "max_ms": 222.34,
+   "errors": 0,
+   "samples_ms": [
+    210.18,
+    214.0,
+    208.56,
+    207.73,
+    209.51,
+    212.44,
+    209.0,
+    221.12,
+    213.18,
+    211.2,
+    208.49,
+    211.23,
+    211.23,
+    212.98,
+    222.34
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "task": "review",
+   "way": "one",
+   "tool": "virtuoso-bridge-lite",
+   "how": "its tunnel and daemon",
+   "requests": 9,
+   "waits": 9,
+   "n": 15,
+   "median_ms": 809.51,
+   "min_ms": 802.07,
+   "max_ms": 817.74,
+   "errors": 0,
+   "samples_ms": [
+    803.93,
+    809.87,
+    808.95,
+    802.07,
+    809.51,
+    814.06,
+    809.81,
+    808.83,
+    807.5,
+    804.87,
+    807.52,
+    813.52,
+    811.71,
+    814.5,
+    817.74
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "task": "review",
+   "way": "one",
+   "tool": "skillbridge",
+   "how": "Unix socket (its default), through ssh -N -L",
+   "requests": 9,
+   "waits": 9,
+   "n": 15,
+   "median_ms": 199.58,
+   "min_ms": 197.66,
+   "max_ms": 283.98,
+   "errors": 0,
+   "samples_ms": [
+    198.21,
+    199.58,
+    199.59,
+    197.66,
+    198.89,
+    199.76,
+    198.51,
+    198.55,
+    283.98,
+    198.26,
+    200.15,
+    205.03,
+    198.4,
+    202.94,
+    201.05
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "task": "review",
+   "way": "merged",
+   "tool": "Bifrost",
+   "how": "SKILL relay over SSH (paramiko)",
+   "requests": 3,
+   "waits": 3,
+   "n": 15,
+   "median_ms": 73.01,
+   "min_ms": 71.51,
+   "max_ms": 81.87,
+   "errors": 0,
+   "samples_ms": [
+    72.56,
+    73.01,
+    73.27,
+    72.93,
+    72.28,
+    74.12,
+    71.71,
+    71.51,
+    81.87,
+    72.54,
+    73.03,
+    74.91,
+    72.34,
+    73.35,
+    73.66
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "task": "review",
+   "way": "merged",
+   "tool": "virtuoso-bridge-lite",
+   "how": "its tunnel and daemon",
+   "requests": 3,
+   "waits": 3,
+   "n": 15,
+   "median_ms": 276.54,
+   "min_ms": 273.13,
+   "max_ms": 290.0,
+   "errors": 0,
+   "samples_ms": [
+    284.66,
+    275.18,
+    275.13,
+    280.22,
+    276.54,
+    273.82,
+    273.63,
+    273.69,
+    290.0,
+    273.13,
+    274.77,
+    279.99,
+    277.2,
+    277.25,
+    277.17
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "task": "review",
+   "way": "merged",
+   "tool": "skillbridge",
+   "how": "Unix socket (its default), through ssh -N -L",
+   "requests": 3,
+   "waits": 3,
+   "n": 15,
+   "median_ms": 66.86,
+   "min_ms": 65.82,
+   "max_ms": 110.42,
+   "errors": 0,
+   "samples_ms": [
+    66.86,
+    68.28,
+    66.4,
+    65.82,
+    70.55,
+    69.52,
+    66.29,
+    68.34,
+    66.65,
+    66.39,
+    66.59,
+    67.52,
+    66.68,
+    110.42,
+    67.06
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "task": "review",
+   "way": "pipelined",
+   "tool": "Bifrost",
+   "how": "SKILL relay over SSH (paramiko)",
+   "requests": 9,
+   "waits": 3,
+   "n": 15,
+   "median_ms": 76.61,
+   "min_ms": 74.53,
+   "max_ms": 83.18,
+   "errors": 0,
+   "samples_ms": [
+    78.08,
+    76.61,
+    76.11,
+    76.42,
+    76.99,
+    74.74,
+    74.53,
+    78.7,
+    79.08,
+    83.18,
+    76.62,
+    77.99,
+    76.23,
+    76.06,
+    76.0
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "task": "resize",
+   "way": "one",
+   "tool": "Bifrost",
+   "how": "SKILL relay over SSH (paramiko)",
+   "requests": 10,
+   "waits": 10,
+   "n": 15,
+   "median_ms": 227.71,
+   "min_ms": 224.91,
+   "max_ms": 241.13,
+   "errors": 0,
+   "samples_ms": [
+    228.94,
+    227.39,
+    228.87,
+    225.54,
+    225.72,
+    241.13,
+    224.91,
+    225.58,
+    231.55,
+    227.03,
+    227.13,
+    230.39,
+    231.74,
+    230.66,
+    227.71
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "task": "resize",
+   "way": "one",
+   "tool": "virtuoso-bridge-lite",
+   "how": "its tunnel and daemon",
+   "requests": 10,
+   "waits": 10,
+   "n": 15,
+   "median_ms": 879.75,
+   "min_ms": 874.43,
+   "max_ms": 892.14,
+   "errors": 0,
+   "samples_ms": [
+    889.94,
+    891.52,
+    884.27,
+    892.14,
+    874.51,
+    874.43,
+    878.16,
+    875.35,
+    882.5,
+    883.16,
+    877.46,
+    879.75,
+    877.12,
+    877.13,
+    884.52
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "task": "resize",
+   "way": "one",
+   "tool": "skillbridge",
+   "how": "Unix socket (its default), through ssh -N -L",
+   "requests": 10,
+   "waits": 10,
+   "n": 15,
+   "median_ms": 223.35,
+   "min_ms": 218.73,
+   "max_ms": 266.45,
+   "errors": 0,
+   "samples_ms": [
+    223.35,
+    218.73,
+    262.2,
+    261.67,
+    219.21,
+    220.96,
+    219.99,
+    225.64,
+    225.03,
+    220.71,
+    266.3,
+    221.4,
+    263.59,
+    266.45,
+    221.13
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "task": "resize",
+   "way": "merged",
+   "tool": "Bifrost",
+   "how": "SKILL relay over SSH (paramiko)",
+   "requests": 3,
+   "waits": 3,
+   "n": 15,
+   "median_ms": 68.65,
+   "min_ms": 67.65,
+   "max_ms": 72.07,
+   "errors": 0,
+   "samples_ms": [
+    72.07,
+    67.65,
+    68.76,
+    68.73,
+    68.01,
+    68.9,
+    68.21,
+    68.64,
+    68.65,
+    68.52,
+    68.11,
+    68.54,
+    69.13,
+    71.24,
+    68.75
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "task": "resize",
+   "way": "merged",
+   "tool": "virtuoso-bridge-lite",
+   "how": "its tunnel and daemon",
+   "requests": 3,
+   "waits": 3,
+   "n": 15,
+   "median_ms": 265.31,
+   "min_ms": 256.99,
+   "max_ms": 270.24,
+   "errors": 0,
+   "samples_ms": [
+    265.01,
+    269.58,
+    256.99,
+    265.36,
+    264.74,
+    266.19,
+    264.0,
+    265.31,
+    266.08,
+    262.84,
+    261.52,
+    265.91,
+    263.27,
+    266.28,
+    270.24
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "task": "resize",
+   "way": "merged",
+   "tool": "skillbridge",
+   "how": "Unix socket (its default), through ssh -N -L",
+   "requests": 3,
+   "waits": 3,
+   "n": 15,
+   "median_ms": 66.38,
+   "min_ms": 65.78,
+   "max_ms": 71.31,
+   "errors": 0,
+   "samples_ms": [
+    66.6,
+    66.01,
+    66.38,
+    65.78,
+    65.82,
+    66.23,
+    67.77,
+    70.25,
+    66.44,
+    71.31,
+    66.07,
+    66.6,
+    66.95,
+    65.99,
+    65.79
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "task": "resize",
+   "way": "pipelined",
+   "tool": "Bifrost",
+   "how": "SKILL relay over SSH (paramiko)",
+   "requests": 10,
+   "waits": 3,
+   "n": 15,
+   "median_ms": 70.99,
+   "min_ms": 69.37,
+   "max_ms": 82.45,
+   "errors": 0,
+   "samples_ms": [
+    72.8,
+    70.08,
+    71.1,
+    69.37,
+    73.6,
+    69.92,
+    71.33,
+    70.36,
+    69.62,
+    70.99,
+    70.25,
+    73.64,
+    72.13,
+    82.45,
+    70.31
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "task": "fifty",
+   "way": "one",
+   "tool": "Bifrost",
+   "how": "SKILL relay over SSH (paramiko)",
+   "requests": 50,
+   "waits": 50,
+   "n": 15,
+   "median_ms": 1141.11,
+   "min_ms": 1129.04,
+   "max_ms": 1174.86,
+   "errors": 0,
+   "samples_ms": [
+    1167.25,
+    1140.98,
+    1132.76,
+    1129.04,
+    1146.26,
+    1141.11,
+    1133.37,
+    1138.61,
+    1137.17,
+    1147.32,
+    1132.16,
+    1153.73,
+    1174.86,
+    1154.66,
+    1154.84
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "task": "fifty",
+   "way": "one",
+   "tool": "virtuoso-bridge-lite",
+   "how": "its tunnel and daemon",
+   "requests": 50,
+   "waits": 50,
+   "n": 15,
+   "median_ms": 4428.34,
+   "min_ms": 4402.56,
+   "max_ms": 4443.37,
+   "errors": 0,
+   "samples_ms": [
+    4420.52,
+    4410.57,
+    4436.47,
+    4423.66,
+    4422.11,
+    4402.56,
+    4443.37,
+    4432.57,
+    4439.85,
+    4427.04,
+    4419.05,
+    4437.89,
+    4441.71,
+    4428.34,
+    4440.79
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "task": "fifty",
+   "way": "one",
+   "tool": "skillbridge",
+   "how": "Unix socket (its default), through ssh -N -L",
+   "requests": 50,
+   "waits": 50,
+   "n": 15,
+   "median_ms": 1129.03,
+   "min_ms": 1104.39,
+   "max_ms": 1209.25,
+   "errors": 0,
+   "samples_ms": [
+    1104.39,
+    1150.5,
+    1195.3,
+    1194.47,
+    1110.13,
+    1104.7,
+    1139.24,
+    1113.57,
+    1156.53,
+    1185.84,
+    1116.66,
+    1129.03,
+    1117.15,
+    1109.86,
+    1209.25
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "task": "fifty",
+   "way": "merged",
+   "tool": "Bifrost",
+   "how": "SKILL relay over SSH (paramiko)",
+   "requests": 1,
+   "waits": 1,
+   "n": 15,
+   "median_ms": 22.93,
+   "min_ms": 22.56,
+   "max_ms": 25.04,
+   "errors": 0,
+   "samples_ms": [
+    22.78,
+    22.56,
+    23.53,
+    22.99,
+    22.93,
+    23.05,
+    23.54,
+    22.74,
+    23.5,
+    22.89,
+    22.76,
+    22.61,
+    24.14,
+    22.78,
+    25.04
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "task": "fifty",
+   "way": "merged",
+   "tool": "virtuoso-bridge-lite",
+   "how": "its tunnel and daemon",
+   "requests": 1,
+   "waits": 1,
+   "n": 15,
+   "median_ms": 87.35,
+   "min_ms": 84.79,
+   "max_ms": 93.67,
+   "errors": 0,
+   "samples_ms": [
+    84.79,
+    87.4,
+    90.07,
+    86.96,
+    86.95,
+    88.08,
+    84.8,
+    87.49,
+    86.74,
+    85.96,
+    93.67,
+    88.04,
+    90.99,
+    87.35,
+    87.02
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "task": "fifty",
+   "way": "merged",
+   "tool": "skillbridge",
+   "how": "Unix socket (its default), through ssh -N -L",
+   "requests": 1,
+   "waits": 1,
+   "n": 15,
+   "median_ms": 22.12,
+   "min_ms": 21.91,
+   "max_ms": 23.14,
+   "errors": 0,
+   "samples_ms": [
+    21.91,
+    22.12,
+    22.09,
+    21.95,
+    22.74,
+    23.14,
+    23.03,
+    22.11,
+    22.07,
+    22.07,
+    22.84,
+    22.17,
+    22.37,
+    22.06,
+    22.22
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "task": "fifty",
+   "way": "pipelined",
+   "tool": "Bifrost",
+   "how": "SKILL relay over SSH (paramiko)",
+   "requests": 50,
+   "waits": 1,
+   "n": 15,
+   "median_ms": 34.72,
+   "min_ms": 30.89,
+   "max_ms": 38.62,
+   "errors": 0,
+   "samples_ms": [
+    34.15,
+    35.6,
+    37.08,
+    38.32,
+    38.62,
+    33.84,
+    30.89,
+    37.13,
+    33.76,
+    33.76,
+    35.41,
+    34.72,
+    33.56,
+    33.76,
+    38.33
+   ]
+  }
+ ]
+}

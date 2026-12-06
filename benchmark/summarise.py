@@ -1430,6 +1430,264 @@ taskset -c 0,1 /opt/bench/venv/bin/python benchmark/competitors/bench.py \\
 ```"""
 
 
+# ------------------------------------------------------------ the task race
+#: Each tool's ways, in the order the picture and the table show them.
+RACE_LANES = (("Bifrost", "one"), ("Bifrost", "pipelined"), ("Bifrost", "merged"),
+              ("virtuoso-bridge-lite", "one"), ("virtuoso-bridge-lite", "merged"),
+              ("skillbridge", "one"), ("skillbridge", "merged"))
+WAY_NAMES = {"one": "one at a time", "pipelined": "pipelined", "merged": "merged by hand"}
+RACE_TASKS = {"review": "Review a cell", "resize": "Resize a differential pair",
+              "fifty": "Fifty independent short calls"}
+
+
+def _task_row(tasks: dict, rtt: int, task: str, tool: str, way: str) -> dict | None:
+    return next((r for r in tasks["rows"] if (r["rtt_ms"], r["task"], r["tool"], r["way"])
+                 == (rtt, task, tool, way)), None)
+
+
+def _far(tasks: dict) -> int:
+    return max(c["rtt_ms"] for c in tasks["conditions"])
+
+
+def _paid(tasks: dict, task: str, tool: str, way: str) -> float | None:
+    """Round trips a task paid, measured: its extra time over the delayed link
+    against loopback, divided by the round trip added."""
+    near, far = _task_row(tasks, 0, task, tool, way), _task_row(tasks, _far(tasks), task, tool, way)
+    if not near or not far or not _far(tasks):
+        return None
+    return (far["median_ms"] - near["median_ms"]) / _far(tasks)
+
+
+def _bytes(n: int) -> str:
+    return f"{n // 1000} kB" if n >= 1000 else f"{n} B"
+
+
+def _shape(task: dict) -> str:
+    waves = task["waves"]
+    calls = sum(map(len, waves))
+    return f"{calls} calls in {len(waves)} wave{'s' if len(waves) > 1 else ''}"
+
+
+def _wave_text(wave: list[dict]) -> str:
+    sizes = {c["answer_bytes"] for c in wave}
+    if len(wave) <= 2:
+        return "; ".join(f"{c['call']} ({_bytes(c['answer_bytes'])})" for c in wave)
+    each = f"{_bytes(sizes.pop())} each" if len(sizes) == 1 else "sizes vary"
+    return f"{len(wave)} calls like \"{wave[0]['call']}\" ({each})"
+
+
+def task_rows(tasks: dict) -> list[dict]:
+    out = []
+    for name in tasks["tasks"]:
+        for tool, way in RACE_LANES:
+            for c in tasks["conditions"]:
+                r = _task_row(tasks, c["rtt_ms"], name, tool, way)
+                if r:
+                    out.append({k: r[k] for k in ("rtt_ms", "task", "tool", "way", "requests",
+                                                  "waits", "n", "median_ms", "min_ms",
+                                                  "max_ms", "errors")})
+    return out
+
+
+def task_race_figure(tasks: dict, path: Path) -> None:
+    """Whole tasks over the delayed link: a panel per task, a bar per tool and way."""
+    far = _far(tasks)
+    left, way_x, base, bar_max = 16, 168, 278, 250
+    title = f"Over a network ({far} ms round trip): how long whole tasks took"
+    body = [f"<text x='{left}' y='30' font-size='17' font-weight='bold' fill='{INK}'>"
+            f"{_esc(title)}</text>",
+            f"<text x='{left}' y='52' fill='{INK_2}'>Median of {tasks['repeats']} runs of each "
+            "task, the same calls through every tool. Shorter is faster.</text>",
+            f"<text x='{left}' y='70' fill='{INK}'>Against a stand-in Virtuoso, not a real one. "
+            f"<tspan fill='{INK_2}'>Each task has its own scale.</tspan></text>"]
+    y, desc = 84, []
+    for name, task in tasks["tasks"].items():
+        lanes = [(t, w) for t, w in RACE_LANES if _task_row(tasks, far, name, t, w)]
+        y += 24
+        body.append(f"<text x='{left}' y='{y}' font-weight='bold' fill='{INK}'>"
+                    f"{_esc(RACE_TASKS.get(name, name))}<tspan font-weight='normal' "
+                    f"fill='{INK_2}'>: {_shape(task)}</tspan></text>")
+        top_v = max(_task_row(tasks, far, name, t, w)["median_ms"] for t, w in lanes)
+        body.append(f"<line x1='{base}' x2='{base}' y1='{y + 8}' y2='{y + 8 + 24 * len(lanes)}' "
+                    f"stroke='{HAIR}'/>")
+        shown = None
+        for j, (tool, way) in enumerate(lanes):
+            cy = y + 20 + j * 24
+            r = _task_row(tasks, far, name, tool, way)
+            v, paid = r["median_ms"], _paid(tasks, name, tool, way)
+            if tool != shown:
+                body.append(f"<text x='{left}' y='{cy + 4.5:.1f}' fill='{INK}'>{tool}</text>")
+                shown = tool
+            body.append(f"<text x='{way_x}' y='{cy + 4.5:.1f}' fill='{INK_2}'>"
+                        f"{WAY_NAMES[way]}</text>")
+            length = max(3.0, bar_max * v / top_v)
+            trips = (f", {paid:.0f} trip{'' if round(paid) == 1 else 's'}"
+                     if paid is not None else "")
+            tip = f"{tool}, {WAY_NAMES[way]}: {_ms(v)} ms{trips}"
+            body.append(f"<path d='{_rounded_bar(base, cy - 7, length)}' "
+                        f"fill='{TOOL_COLOURS[tool]}'><title>{_esc(tip)}</title></path>")
+            body.append(f"<text x='{base + length + 8:.1f}' y='{cy + 4.5:.1f}' fill='{INK}'>"
+                        f"{_ms(v)} ms<tspan fill='{INK_2}'>{trips}</tspan></text>")
+            desc.append(f"{RACE_TASKS.get(name, name)}, {tip}")
+        y += 8 + 24 * len(lanes)
+    y += 34
+    _legend(body, left, y)
+    notes = [(INK_2, f"Trips: round trips the task paid, measured: its extra time at {far} ms "
+                     f"over loopback,\ndivided by {far} ms."),
+             (INK_2, "Merged by hand: each wave rewritten into one SKILL expression that returns "
+                     "a list;\nany tool can carry it. Pipelined: Bifrost sends a wave's calls "
+                     "together, each still\nits own call with its own checksum and status."),
+             (INK_2, STAND_IN)]
+    y = _notes(body, left, y + 26, notes)
+    out = _svg(FIG_W, y - 8, "fig-tasks", title, ". ".join(desc) + ".")
+    path.write_text("\n".join(out + body + ["</svg>"]) + "\n")
+
+
+def task_race_table(tasks: dict) -> str:
+    far = _far(tasks)
+    lines = ["| Task | Tool | Way | SKILL expressions | Waits for an answer | Loopback | "
+             f"{far} ms round trip | Round trips paid | Runs with an error |",
+             "|---|---|---|---|---|---|---|---|---|"]
+    for name in tasks["tasks"]:
+        for tool, way in RACE_LANES:
+            near, r = _task_row(tasks, 0, name, tool, way), _task_row(tasks, far, name, tool, way)
+            if not r:
+                continue
+            paid = _paid(tasks, name, tool, way)
+            errors = (near["errors"] if near else 0) + r["errors"]
+            runs = (near["n"] if near else 0) + r["n"]
+            lines.append(f"| {RACE_TASKS.get(name, name)} | {tool} | {WAY_NAMES[way]} | "
+                         f"{r['requests']} | {r['waits']} | "
+                         + (f"{_ms(near['median_ms'])} ms" if near else "-")
+                         + f" | {_ms(r['median_ms'])} ms | "
+                         + (f"{paid:.1f}" if paid is not None else "-")
+                         + f" | {errors} of {runs} |")
+    return "\n".join(lines)
+
+
+def task_race_section(tasks: dict, n: int, comp_n: int | None) -> str:
+    far, env = _far(tasks), tasks["environment"]
+    commit = tasks["tools"]["Bifrost"]["commit"][:7]
+    dirty = tasks["tools"]["Bifrost"].get("uncommitted_changes")
+
+    def ms(task: str, tool: str, way: str) -> float:
+        return _task_row(tasks, far, task, tool, way)["median_ms"]
+
+    def x(a: float, b: float) -> str:
+        return _x(a / b)
+
+    plan = ["| Task | Wave | Calls (assumed answer size) |", "|---|---|---|"]
+    for name, task in tasks["tasks"].items():
+        for k, wave in enumerate(task["waves"], 1):
+            plan.append(f"| {RACE_TASKS.get(name, name) if k == 1 else ''} | {k} | "
+                        f"{_wave_text(wave)} |")
+    wrong = sum(r["errors"] for r in tasks["rows"])
+    runs = sum(r["n"] for r in tasks["rows"])
+    b1, v1, s1 = (ms("review", t, "one") for t in TOOLS)
+    bm, vm, sm = (ms("review", t, "merged") for t in TOOLS)
+    bp, bp2 = ms("review", "Bifrost", "pipelined"), ms("resize", "Bifrost", "pipelined")
+    bm2 = ms("resize", "Bifrost", "merged")
+    f1, fp, fm = (ms("fifty", "Bifrost", w) for w in ("one", "pipelined", "merged"))
+    v_calls = sum(map(len, tasks["tasks"]["fifty"]["waves"]))
+    v_trips = _paid(tasks, "fifty", "virtuoso-bridge-lite", "one")
+    b_trips = _paid(tasks, "fifty", "Bifrost", "one")
+    met = "met" if fp < 60 else "not met"
+    best = {name: min((ms(name, t, w), t, w) for t, w in RACE_LANES
+                      if _task_row(tasks, far, name, t, w)) for name in tasks["tasks"]}
+    winners = {(t, w) for _, t, w in best.values()}
+    if len(winners) == 1:
+        t, w = winners.pop()
+        fastest = f"The fastest run of every task was {t}'s, {WAY_NAMES[w]}."
+    else:
+        fastest = "The fastest runs: " + "; ".join(
+            f"{RACE_TASKS.get(n, n).lower()}, {t} {WAY_NAMES[w]} ({_ms(v)} ms)"
+            for n, (v, t, w) in best.items()) + "."
+    def at_best(name: str, tool: str) -> float:
+        return min(ms(name, t, w) for t, w in RACE_LANES
+                   if t == tool and _task_row(tasks, far, name, t, w))
+    names = list(tasks["tasks"])
+    bs_gap = max(abs(at_best(n, "Bifrost") - at_best(n, "skillbridge")) for n in names)
+    v_ratio = [at_best(n, "virtuoso-bridge-lite") / best[n][0] for n in names]
+    p_gap = [ms(n, "Bifrost", "pipelined") - best[n][0] for n in names]
+    gaps = [ms(n, "Bifrost", w) / ms(n, "skillbridge", w) - 1
+            for n in tasks["tasks"] for w in ("one", "merged")]
+    span = f"{100 * min(map(abs, gaps)):.0f} to {100 * max(map(abs, gaps)):.0f} %"
+    same = (f"Run the same way, skillbridge was ahead of Bifrost at every task, by {span}."
+            if all(g > 0 for g in gaps) else
+            f"Run the same way, Bifrost was ahead of skillbridge at every task, by {span}."
+            if all(g < 0 for g in gaps) else
+            f"Run the same way, Bifrost and skillbridge were within {span} of each other, "
+            "each ahead at some tasks.")
+    where = f"section {comp_n}" if comp_n else "the competitor benchmark"
+    return f"""## {n}. The task race (scripted): whole tasks, not single calls
+
+**Question.** An agent does not make one SKILL call; it makes a task's
+worth, and many of them do not depend on each other. How long does a whole
+task take through each tool, and how many round trips does it pay? This is
+the scripted mode of the task race in `ROADMAP.md`: no model, the same calls
+through every tool, so it times the bridge and nothing else.
+
+**Setup.** The calls a careful agent makes for each task, replayed through
+each tool on the rig of {where} (the same SSH server, cores and stand-in
+Virtuoso; loopback, and {far} ms of round trip added by `delay.py`). A task
+is a list of waves: the calls in a wave do not depend on each other; each
+wave depends on the answers before it. Each tool ran each task **one call at
+a time**, and **merged by hand**: each wave rewritten into one SKILL
+expression that returns a list of the answers, which any tool can carry.
+Bifrost also ran each task **pipelined**: each wave's calls sent together
+over its SKILL relay (`SkillRelay.call_many`), each still its own call with
+its own token, checksum and status, vetted and journalled as `Ciw.run` does.
+Bifrost used its default path (the SKILL relay over SSH, paramiko);
+virtuoso-bridge-lite its tunnel and daemon; skillbridge its Unix socket
+through `ssh -N -L`. {tasks['repeats']} runs of each, interleaved; every answer
+checked byte for byte. Bifrost commit {commit}{' (with changes not yet committed)' if dirty else ''}; {env['date']}.
+
+{chr(10).join(plan)}
+
+The answer sizes are assumptions. A write is timed as a call with a
+one-character answer: the stand-in changes nothing, so the race times a
+write's traffic, not its effect.
+
+![Whole tasks over a network, through each tool and each way](figures/tasks_network.svg)
+
+*Median time of each task over a {far} ms round trip, a bar per tool and
+way (Bifrost blue, virtuoso-bridge-lite orange, skillbridge green); each
+task on its own scale. Trips: round trips the task paid, measured as its
+extra time at {far} ms over loopback, divided by {far} ms. Against a stand-in
+Virtuoso, not a real one.*
+
+**Reading.** One call at a time over {far} ms, reviewing the cell took
+Bifrost {_ms(b1)} ms, skillbridge {_ms(s1)} ms and virtuoso-bridge-lite
+{_ms(v1)} ms ({x(v1, b1)} as long as Bifrost). Merged by hand, each tool waits
+once per wave: Bifrost took {_ms(bm)} ms, skillbridge {_ms(sm)} ms and
+virtuoso-bridge-lite {_ms(vm)} ms. Pipelined, Bifrost took
+{_ms(bp)} ms to review and {_ms(bp2)} ms to resize ({_ms(bm2)} ms merged by
+hand) without the calls being rewritten into one. Fifty independent calls
+took Bifrost {_ms(f1)} ms one at a time, {_ms(fp)} ms pipelined and {_ms(fm)} ms
+merged by hand; `ROADMAP.md` set under 60 ms pipelined as the mark for
+pipelining: {met}. One at a time, virtuoso-bridge-lite paid about
+{v_trips / v_calls:.1f} round trips a call, Bifrost about {b_trips / v_calls:.1f}.
+{same} {fastest} Each at its best, Bifrost and skillbridge finished every
+task within {_ms(bs_gap)} ms of each other, and virtuoso-bridge-lite took
+{_x(min(v_ratio))} to {_x(max(v_ratio))} as long. Pipelined, Bifrost was
+{_ms(min(p_gap))} to {_ms(max(p_gap))} ms behind the fastest run, without the
+calls being rewritten into one. {wrong} of {runs} runs had an error.
+
+{task_race_table(tasks)}
+
+**What this does not show.** There is no model here: an agent's turns,
+seconds each, are not in these times, and the live mode of the race (the
+same model driving each tool) is still to be built. There is no real
+Virtuoso: its evaluation time would add the same to every tool. The calls
+and their answer sizes are assumptions, and no write's effect is checked.
+Pipelining is in Bifrost's relay client but not yet offered to agents as a
+tool; here the race vets, checksums and journals each call itself, as
+`Ciw.run` does. Merging by hand needs the agent to write the merged SKILL,
+and the wave then succeeds or fails as one expression. Calling the other
+tools from several threads at once was not tried. Only Bifrost's default
+path was raced; over its TCP relay, `call_many` sends one call at a time."""
+
+
 # ------------------------------------------------------------------ report
 def write_csv(path: Path, rows: list[dict]) -> None:
     with path.open("w", newline="") as fh:
@@ -1485,7 +1743,7 @@ def _sky_reading(sky: dict) -> str:
 
 
 def report(opt: dict, hs: dict, sky: dict | None, before: dict | None,
-           ch: dict | None, comp: dict | None = None) -> str:
+           ch: dict | None, comp: dict | None = None, tasks: dict | None = None) -> str:
     opt_table, f = optimiser_table(opt)
     hs_table, _ = highsigma_table(hs)
     o5, b5 = f[("ota_5t", "pattern_search")], f[("ota_5t", "bayesian")]
@@ -1517,6 +1775,10 @@ def report(opt: dict, hs: dict, sky: dict | None, before: dict | None,
          + ("measured, loopback and a 20 ms round trip | each tool's own code over one SSH "
             "server; SKILL calls against a stand-in Virtuoso, not a real one |"
             if comp else "not measured | how each works is cited from its own pages |")),
+        ("| The task race, scripted: whole tasks through each tool | "
+         + ("measured, loopback and a 20 ms round trip | the same SKILL calls through each "
+            "tool, with no model; against a stand-in Virtuoso, not a real one |"
+            if tasks else "not measured yet | |")),
     ]
     out = ["""# Bifrost benchmark: what is measured so far
 
@@ -1832,6 +2094,7 @@ adds a round trip per frame and per batch of keystrokes, and a slower link
 lowers every number above. Only the channels the rig has are measured; SSH,
 a shared filesystem and a real desktop's clipboard are not.""")
         n += 1
+    comp_n = n if comp else None
     if comp:
         out.append(competitor_section(comp, n))
     else:
@@ -1841,6 +2104,9 @@ Not measured: run `benchmark/competitors/bench.py`. How each works, from its
 own pages:
 
 {competitor_table()}""")
+
+    if tasks:
+        out.append(task_race_section(tasks, n + 1, comp_n))
 
     out.append("""## Reproduce
 
@@ -1853,6 +2119,7 @@ tests/integration/rig.sh start
 PYTHONPATH=server/src python3 benchmark/channels/bench.py 3
 tests/integration/rig.sh stop
 taskset -c 0,1 /opt/bench/venv/bin/python benchmark/competitors/bench.py --vbl <dir> --skillbridge <dir> --key <key>
+taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/race.py --vbl <dir> --skillbridge <dir> --key <key>
 python3 benchmark/summarise.py
 ```
 """)
@@ -1875,9 +2142,14 @@ def web_page(report_text: str) -> str:
     # the other tools over SSH is on the site. The sections are numbered again
     # so the page has no gap.
     rest = re.sub(r"^## \d+\. Channels[^\n]*\n.*?(?=^## )", "", rest, flags=re.M | re.S)
+    # The task race stays in REPORT.md until the owner asks for it on the site.
+    rest = re.sub(r"^## \d+\. The task race[^\n]*\n.*?(?=^## )", "", rest, flags=re.M | re.S)
     rest = "\n".join(line for line in rest.split("\n")
                      if not line.startswith(("| Channels", "tests/integration/rig.sh",
-                                             "PYTHONPATH=server/src python3 benchmark/channels")))
+                                             "PYTHONPATH=server/src python3 benchmark/channels",
+                                             "| The task race",
+                                             "taskset -c 0,1 /opt/bench/venv/bin/python "
+                                             "benchmark/tasks/")))
     counter = iter(range(1, 100))
     rest = re.sub(r"^## \d+\. ", lambda m: f"## {next(counter)}. ", rest, flags=re.M)
 
@@ -1926,6 +2198,7 @@ def main() -> None:
     sky, ch = _load("design_sky130.json"), _load("channels.json")
     before = _load("channels_before_v2.json")
     comp = _load("competitors.json")
+    tasks = _load("tasks.json")
     write_csv(RESULTS / "optimisers.csv", optimiser_rows(opt))
     write_csv(RESULTS / "highsigma.csv", highsigma_table(hs)[1])
     optimiser_figure(opt, FIGURES / "optimisers.svg")
@@ -1944,7 +2217,10 @@ def main() -> None:
                                              "network")):
             speed_figure(comp, rtt, FIGURES / f"competitors_{name}.svg")
             speed_figure(comp, rtt, FIGURES / f"competitors_skill_{name}.svg", SKILL_OPS)
-    text = report(opt, hs, sky, before, ch, comp)
+    if tasks:
+        write_csv(RESULTS / "tasks.csv", task_rows(tasks))
+        task_race_figure(tasks, FIGURES / "tasks_network.svg")
+    text = report(opt, hs, sky, before, ch, comp, tasks)
     (HERE / "REPORT.md").write_text(text)
     print("wrote REPORT.md, results/*.csv, figures/*.svg")
     if len(sys.argv) == 3 and sys.argv[1] == "--web":
