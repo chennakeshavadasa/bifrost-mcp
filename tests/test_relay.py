@@ -262,3 +262,193 @@ def test_an_answer_without_a_line_count_still_comes_back_whole(tmp_path) -> None
         stream.close()
     finally:
         stand_in.stop()
+
+
+# ------------------------------------------------------------ several at once
+def _batch(n: int, code: str = "ag_ping()") -> tuple[list[tuple[str, str]], list[str]]:
+    from bifrost_mcp.ciw import Ciw
+    toks = [f"{i:04x}" for i in range(n)]
+    return [(Ciw.__new__(Ciw).build_call(code, t), t) for t in toks], toks
+
+
+def test_a_batch_goes_through_the_pipes_and_comes_back_in_order(stand_in) -> None:
+    """Fifty calls written back to back: each reaches Virtuoso once, in order,
+    and each answer carries its own call's token."""
+    from bifrost_mcp.ciw import Ciw
+    relay = relay_mod.SkillRelay()
+    relay.attach(stand_in.bridge(), "test")
+    calls, toks = _batch(50)
+    replies = relay.call_many(calls, timeout_s=10)
+    assert [r.token for r in replies] == toks and {r.status for r in replies} == {"OK"}
+    assert stand_in.requests == [line for line, _ in calls]
+    assert relay.calls == 50 and relay.failures == 0
+    line = Ciw.__new__(Ciw).build_call("ag_ping()", "beef")     # the channel stays open
+    assert relay.call(line, "beef", timeout_s=10).status == "OK"
+    relay.close()
+
+
+def test_a_batch_of_long_and_short_answers_stays_in_step(tmp_path) -> None:
+    """Answers of 20,000 lines and of none, one after another in one batch:
+    every line arrives once, in order, under its own call."""
+    from bifrost_mcp.ciw import Ciw
+    stand_in = StandIn(tmp_path / "relay", _ManyLines())
+    try:
+        relay = relay_mod.SkillRelay()
+        relay.attach(stand_in.bridge(), "test")
+        sizes = (20_000, 3, 33, 32, 0, 5_000, 1)
+        toks = [f"b{i:03x}" for i in range(len(sizes))]
+        calls = [(Ciw.__new__(Ciw).build_call(f"lines{n}()", tok), tok)
+                 for n, tok in zip(sizes, toks)]
+        replies = relay.call_many(calls, timeout_s=30)
+        for n, tok, reply in zip(sizes, toks, replies):
+            assert reply.token == tok and reply.status == "OK"
+            assert reply.lines == [f"{i:06d}" + "x" * 100 for i in range(n)]
+        relay.close()
+    finally:
+        stand_in.stop()
+
+
+class _Script(relay_mod.Stream):
+    """A bridge played from a script: what it prints for each line it is
+    given, in order (None: nothing). Records each write and the most lines
+    ever written and not yet answered."""
+
+    pipelines = True
+
+    def __init__(self, answers) -> None:
+        self.answers, self.writes, self.out = list(answers), [], ["AGRELAY up"]
+        self.fail_on_write: int | None = None
+        self.written = self.answered = self.peak = 0
+
+    def send(self, text: str) -> None:
+        if self.fail_on_write == len(self.writes):
+            raise relay_mod.NotSent("the SSH channel to the bridge is closed")
+        self.writes.append(text)
+        self.written += text.count("\n")
+        self.peak = max(self.peak, self.written - self.answered)
+        for _ in range(text.count("\n")):
+            said = self.answers.pop(0) if self.answers else None
+            self.out.extend(said or [])
+
+    def readline(self, timeout_s: float) -> str | None:
+        if not self.out:
+            raise TimeoutError("no answer from the relay in time")
+        line = self.out.pop(0)
+        self.answered += line.startswith("AGEND")
+        return line
+
+    def close(self) -> None:
+        pass
+
+
+def _ok(tok: str) -> list[str]:
+    return [f"AGRS {tok} OK 1", "t", f"AGEND {tok}"]
+
+
+def _attached(stream: _Script) -> relay_mod.SkillRelay:
+    relay = relay_mod.SkillRelay()
+    relay.attach(stream, "test")
+    return relay
+
+
+def test_a_batch_writes_its_first_line_alone_then_the_rest_at_once() -> None:
+    """The first line alone, so that a stream failing at once has sent no
+    line whole; then everything that fits, before any answer is read."""
+    calls, toks = _batch(20)
+    stream = _Script([_ok(t) for t in toks])
+    replies = _attached(stream).call_many(calls, timeout_s=1)
+    assert [r.token for r in replies] == toks
+    assert [w.count("\n") for w in stream.writes] == [1, 19]
+
+
+def test_a_batch_keeps_no_more_than_the_window_on_the_wire(monkeypatch) -> None:
+    """Writing must never wait on answers this side has not read yet."""
+    calls, toks = _batch(40)
+    monkeypatch.setattr(relay_mod, "MAX_IN_FLIGHT", 5 * min(len(c) + 1 for c, _ in calls))
+    stream = _Script([_ok(t) for t in toks])
+    replies = _attached(stream).call_many(calls, timeout_s=1)
+    assert [r.token for r in replies] == toks
+    assert stream.peak <= 5 and len(stream.writes) > 8
+
+
+def test_a_batch_stops_where_the_bridge_found_the_helper_gone() -> None:
+    """The bridge checks the helper before each line and stops there: the
+    calls after the last answer did not run."""
+    calls, toks = _batch(5)
+    stream = _Script([_ok(toks[0]), _ok(toks[1]), ["AGRELAY down"]])
+    relay = _attached(stream)
+    with pytest.raises(relay_mod.RelayDown, match="did not run") as got:
+        relay.call_many(calls, timeout_s=1)
+    assert got.value.sent is False and [r.token for r in got.value.done] == toks[:2]
+    assert relay.ready is False and relay.calls == 2 and relay.failures == 1
+
+
+def test_a_batch_that_loses_an_answer_says_the_rest_may_have_run() -> None:
+    calls, toks = _batch(5)
+    stream = _Script([_ok(toks[0]), _ok(toks[1]), None])
+    relay = _attached(stream)
+    with pytest.raises(relay_mod.RelayDown, match="may have run") as got:
+        relay.call_many(calls, timeout_s=1)
+    assert got.value.sent is True and [r.token for r in got.value.done] == toks[:2]
+    assert relay.ready is False
+
+
+@pytest.mark.parametrize("write, sent", [(0, False), (1, True)])
+def test_a_batch_whose_stream_fails_says_whether_anything_left(write, sent) -> None:
+    """Failing on the first write, the first line on its own: nothing left
+    whole. Failing on the second: the first line was on its way."""
+    calls, toks = _batch(5)
+    stream = _Script([_ok(t) for t in toks])
+    stream.fail_on_write = write
+    with pytest.raises(relay_mod.RelayDown) as got:
+        _attached(stream).call_many(calls, timeout_s=1)
+    assert got.value.sent is sent and list(got.value.done) == []
+
+
+def test_an_answer_out_of_step_stops_a_batch() -> None:
+    calls, toks = _batch(3)
+    stream = _Script([_ok(toks[0]), _ok("ffff"), _ok(toks[2])])
+    relay = _attached(stream)
+    with pytest.raises(relay_mod.RelayDown, match="out of step") as got:
+        relay.call_many(calls, timeout_s=1)
+    assert got.value.sent is True and [r.token for r in got.value.done] == toks[:1]
+    assert relay.ready is False
+
+
+def test_a_stream_that_cannot_pipeline_gets_one_line_at_a_time() -> None:
+    """The TCP relay makes one request of each line it is given: a batch over
+    it waits for each answer before the next line."""
+    calls, toks = _batch(6)
+    stream = _Script([_ok(t) for t in toks])
+    stream.pipelines = False
+    replies = _attached(stream).call_many(calls, timeout_s=1)
+    assert [r.token for r in replies] == toks
+    assert [w.count("\n") for w in stream.writes] == [1] * 6 and stream.peak == 1
+
+
+def test_only_the_byte_streams_pipeline() -> None:
+    from bifrost_mcp.tcprelay import FrameSkillStream
+    assert relay_mod.ChannelStream.pipelines and relay_mod.ProcessStream.pipelines
+    assert not FrameSkillStream.pipelines and not relay_mod.Stream.pipelines
+
+
+def test_the_channel_stream_turns_nagle_off() -> None:
+    """Otherwise a batch's second write waits for the first to be acknowledged."""
+    import socket
+
+    class Sock:
+        options: list = []
+
+        def setsockopt(self, *option) -> None:
+            self.options.append(option)
+
+    class Transport:
+        sock = Sock()
+
+    class Channel:
+        def get_transport(self):
+            return Transport()
+
+    relay_mod.ChannelStream(Channel())
+    assert Sock.options == [(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)]
+    relay_mod.ChannelStream(object())         # no transport (a test double): no error
