@@ -231,6 +231,13 @@ BACKLOG items 31 and 32 say what is left. For Channel v2: calibration now choose
       3.5 %), against 0.8 to 13 ms with the shell helper. Nearer, not ahead,
       as predicted. Still not shipped; the experiment's two faults (its
       process name, and removing a newer serve's pipes) are fixed in it.
+      The shipped `skill/ag_relay.sh` removes the pipes the same
+      unconditional way: a serve stopped late (its trap, or its watcher once
+      Virtuoso has gone) removes them even if a newer serve made them since.
+      Unlikely in use, as a new serve would have to start inside that
+      window; the experiment's check (remove them only while `serve.pid`
+      names this serve) would close it. Not changed overnight: shipped code,
+      the owner's call.
    d. Not without the owner: a `skill_batch` tool and `Ciw.run_many` (ciw.py
       is session A's, docs/ the other session's); the race on the website.
    e. Done (code 74a9a85; results with the next commit): race task 5, the
