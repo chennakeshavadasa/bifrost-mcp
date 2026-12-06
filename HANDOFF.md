@@ -187,8 +187,10 @@ BACKLOG items 31 and 32 say what is left. For Channel v2: calibration now choose
    at a time, 38.2 ms pipelined (ROADMAP mark: under 60). Honestly: run the
    same way, skillbridge was 3 to 11 % ahead of Bifrost; each at its best
    the two finished every task within 7.17 ms of each other;
-   virtuoso-bridge-lite took 4.0× to 4.1× as long. The section is kept off
-   the website (`web_page` drops it) until the owner asks. Left: a
+   virtuoso-bridge-lite took 4.0× to 4.1× as long. On the website since
+   2026-12-06 (owner: "put the race on the website"): section 5 of the
+   benchmark page, its full table folded under the reading (summarise.py
+   5047ab0, portfolio 3dca959, Cloudflare deploy succeeded). Left: a
    `skill_batch` tool and `Ciw.run_many` (ciw.py is session A's file: ask
    first), race tasks 3 and 4, task 5 with nothing but the VNC desktop, the
    live mode. Rerun: `taskset -c 0,1 /opt/bench/venv/bin/python
@@ -231,15 +233,20 @@ BACKLOG items 31 and 32 say what is left. For Channel v2: calibration now choose
       3.5 %), against 0.8 to 13 ms with the shell helper. Nearer, not ahead,
       as predicted. Still not shipped; the experiment's two faults (its
       process name, and removing a newer serve's pipes) are fixed in it.
-      The shipped `skill/ag_relay.sh` removes the pipes the same
-      unconditional way: a serve stopped late (its trap, or its watcher once
-      Virtuoso has gone) removes them even if a newer serve made them since.
-      Unlikely in use, as a new serve would have to start inside that
-      window; the experiment's check (remove them only while `serve.pid`
-      names this serve) would close it. Not changed overnight: shipped code,
-      the owner's call.
+      The shipped `skill/ag_relay.sh` removed the pipes the same
+      unconditional way. Fixed on the owner's word ("fix the pipe cleanup",
+      8e8b8a7): serve removes them only while `serve.pid` names it. The case
+      it closes is two Virtuosos of one account: when the first exited, its
+      serve took the second's pipes and the second's calls went back to
+      typing (measured on the old helper first). Its watcher now ends with
+      it too: a serve killed outright (`ag_relayStop`) left the watcher
+      running until Virtuoso exited, which then sent TERM to the serve's old
+      process number (still running 6.5 s after the kill, before the fix).
+      Two tests in `tests/test_relay.py`, failing on the old helper; site
+      test count 1,563 (portfolio 3dca959).
    d. Not without the owner: a `skill_batch` tool and `Ciw.run_many` (ciw.py
-      is session A's, docs/ the other session's); the race on the website.
+      is session A's, docs/ the other session's). The race on the website:
+      done when asked (item 5).
    e. Done (code 74a9a85; results with the next commit): race task 5, the
       review with SSH closed and the network open. Bifrost through its TCP
       relay; virtuoso-bridge-lite straight to its daemon over the network:
