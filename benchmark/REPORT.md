@@ -295,7 +295,7 @@ evaluation, and Bifrost's SKILL relay has never run against a real Virtuoso.
 
 **Commands and files.** Over a network, Bifrost was faster than virtuoso-bridge-lite at connecting and running a first command, running a command and downloading a 1 MB file; virtuoso-bridge-lite at uploading a 100 kB file. Bifrost's upload transfer alone (65.0 ms) was quicker than virtuoso-bridge-lite's whole upload (73.3 ms); Bifrost then reads the file back to check it arrived intact, and virtuoso-bridge-lite does not. On one machine, where the network costs nothing, virtuoso-bridge-lite was faster at downloading a 1 MB file and Bifrost was faster at uploading a 100 kB file.
 
-**SKILL calls.** Over a network, Bifrost was fastest at opening a SKILL connection and making a first call, calls with a 100 kB answer and calls with a 1 MB answer; skillbridge was fastest at short SKILL calls. A short call took 21.6 ms through Bifrost's relay, 21.0 ms through skillbridge and 85.4 ms through virtuoso-bridge-lite. Bifrost was faster than virtuoso-bridge-lite at all four. skillbridge's calls with a 100 kB answer fell into two groups: 5 of 10 took 21.5 to 22.5 ms and 5 took 63.2 to 65.4 ms, so its median (42.8 ms) depends on how many calls land in the slow group. Its quick calls were faster than Bifrost's median (24.5 ms) and virtuoso-bridge-lite's median (64.8 ms).
+**SKILL calls.** Over a network, Bifrost was fastest at opening a SKILL connection and making a first call and calls with a 1 MB answer; skillbridge was fastest at short SKILL calls. Calls with a 100 kB answer had no clear winner. A short call took 21.6 ms through Bifrost's relay, 21.0 ms through skillbridge and 85.4 ms through virtuoso-bridge-lite. Bifrost was faster than virtuoso-bridge-lite at all four. skillbridge's calls with a 100 kB answer fell into two groups: 5 of 10 took 21.5 to 22.5 ms and 5 took 63.2 to 65.4 ms, so its median (42.8 ms) depends on how many calls land in the slow group. Its quick calls were faster than Bifrost's median (24.5 ms) and virtuoso-bridge-lite's median (64.8 ms).
 
 **Where SSH is closed.** Bifrost's TCP relay, started only when asked for, carried the same tasks over the same 20 ms round trip: a command in 22.5 ms, a 1 MB download in 33.3 ms, a checked 100 kB upload in 22.6 ms and a short SKILL call in 21.4 ms. It is in the table at the end rather than in the pictures, which compare each tool's default path where SSH is open.
 
@@ -435,7 +435,7 @@ milliseconds; the fastest median of each task in bold.
 |  | Bifrost | SKILL relay over SSH, ssh binary ‡ | 2.94 (2.67 to 4.80) | 23.7 (23.2 to 24.2) | 10 | 0 |
 |  | Bifrost | SKILL relay over the TCP relay ‡ | 3.37 (2.90 to 4.56) | **23.6** (23.3 to 24.6) | 10 | 0 |
 |  | virtuoso-bridge-lite | its tunnel and daemon | 26.1 (24.1 to 73.2) | 64.8 (64.2 to 106) | 10 | 0 |
-|  | skillbridge | Unix socket, its default | **1.42** (1.24 to 42.4) | 42.8 (21.5 to 65.4) | 10 | 0 |
+|  | skillbridge | Unix socket, its default | **1.42** (1.24 to 42.4) | 42.8 § (21.5 to 65.4) | 10 | 0 |
 |  | skillbridge | TCP | 66.2 (43.6 to 88.3) | 64.1 (62.5 to 104) | 10 | 0 |
 | A SKILL call returning 1 MB | Bifrost | SKILL relay over SSH, paramiko ‡ | 14.6 (12.1 to 18.3) | 35.4 (33.0 to 38.8) | 10 | 0 |
 |  | Bifrost | SKILL relay over SSH, ssh binary ‡ | 10.3 (8.81 to 12.6) | **33.9** (30.0 to 37.8) | 10 | 0 |
@@ -448,6 +448,8 @@ milliseconds; the fastest median of each task in bold.
 relay, the far side returns the hash of the file on disk in its reply.
 ‡ Checksummed: the SKILL expression carries a checksum, checked before it
 is evaluated.
+§ Two groups: this tool's calls fell into a quick and a slow group, so its
+median depends on how many landed in each.
 
 ### How to run it again
 

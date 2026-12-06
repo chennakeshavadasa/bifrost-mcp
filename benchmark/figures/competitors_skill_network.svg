@@ -1,6 +1,6 @@
 <svg xmlns='http://www.w3.org/2000/svg' width='700' height='628' viewBox='0 0 700 628' font-family="system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size='13' role='img' aria-labelledby='fig-skill-20-t fig-skill-20-d'>
 <title id='fig-skill-20-t'>Over a network (20 ms round trip): how long SKILL calls took</title>
-<desc id='fig-skill-20-d'>Open SKILL connection, first call, Bifrost: 253 ms, fastest. Open SKILL connection, first call, virtuoso-bridge-lite: 1,675 ms, 6.6× slower. Open SKILL connection, first call, skillbridge: 296 ms, 1.2× slower. SKILL call, short reply, Bifrost: 21.6 ms, 1.0× slower. SKILL call, short reply, virtuoso-bridge-lite: 85.4 ms, 4.1× slower. SKILL call, short reply, skillbridge: 21.0 ms, fastest. SKILL call, 100 kB reply, Bifrost: 24.5 ms, fastest. SKILL call, 100 kB reply, virtuoso-bridge-lite: 64.8 ms, 2.6× slower. SKILL call, 100 kB reply, skillbridge: 42.8 ms, 1.7× slower. SKILL call, 1 MB reply, Bifrost: 35.4 ms, fastest. SKILL call, 1 MB reply, virtuoso-bridge-lite: 292 ms, 8.2× slower. SKILL call, 1 MB reply, skillbridge: 50.4 ms, 1.4× slower.</desc>
+<desc id='fig-skill-20-d'>Open SKILL connection, first call, Bifrost: 253 ms, fastest. Open SKILL connection, first call, virtuoso-bridge-lite: 1,675 ms, 6.6× slower. Open SKILL connection, first call, skillbridge: 296 ms, 1.2× slower. SKILL call, short reply, Bifrost: 21.6 ms, 1.0× slower. SKILL call, short reply, virtuoso-bridge-lite: 85.4 ms, 4.1× slower. SKILL call, short reply, skillbridge: 21.0 ms, fastest. SKILL call, 100 kB reply, Bifrost: 24.5 ms, no clear winner. SKILL call, 100 kB reply, virtuoso-bridge-lite: 64.8 ms, no clear winner. SKILL call, 100 kB reply, skillbridge: 42.8 ms, no clear winner. SKILL call, 1 MB reply, Bifrost: 35.4 ms, fastest. SKILL call, 1 MB reply, virtuoso-bridge-lite: 292 ms, 8.2× slower. SKILL call, 1 MB reply, skillbridge: 50.4 ms, 1.4× slower.</desc>
 <rect width='700' height='628' fill='white'/>
 <text x='16' y='30' font-size='17' font-weight='bold' fill='#191919'>Over a network (20 ms round trip): how long SKILL calls took</text>
 <text x='16' y='52' fill='#666666'>Median of the attempts, each tool on its default path. Shorter is faster.</text>
@@ -27,17 +27,17 @@
 <text x='146' y='280.5' text-anchor='end' fill='#191919'>skillbridge</text>
 <path d='M154.0,269.0 H223.7 Q227.7,269.0 227.7,273.0 V279.0 Q227.7,283.0 223.7,283.0 H154.0 Z' fill='#00b894'><title>skillbridge, sKILL call, short reply: 21.0 ms, fastest</title></path>
 <text x='235.7' y='280.5' fill='#191919'>21.0 ms <tspan fill='#191919' font-weight='bold'>fastest</tspan></text>
-<text x='16' y='310' font-weight='bold' fill='#191919'>SKILL call, 100 kB reply</text>
+<text x='16' y='310' font-weight='bold' fill='#191919'>SKILL call, 100 kB reply<tspan font-weight='normal' fill='#666666'>: no clear winner</tspan></text>
 <line x1='154' x2='154' y1='318' y2='390' stroke='#d9d9d9'/>
 <text x='146' y='334.5' text-anchor='end' fill='#191919'>Bifrost</text>
-<path d='M154.0,323.0 H263.5 Q267.5,323.0 267.5,327.0 V333.0 Q267.5,337.0 263.5,337.0 H154.0 Z' fill='#257de0'><title>Bifrost, sKILL call, 100 kB reply: 24.5 ms, fastest</title></path>
-<text x='275.5' y='334.5' fill='#191919'>24.5 ms ‡ <tspan fill='#191919' font-weight='bold'>fastest</tspan></text>
+<path d='M154.0,323.0 H263.5 Q267.5,323.0 267.5,327.0 V333.0 Q267.5,337.0 263.5,337.0 H154.0 Z' fill='#257de0'><title>Bifrost, sKILL call, 100 kB reply: 24.5 ms, no clear winner</title></path>
+<text x='275.5' y='334.5' fill='#191919'>24.5 ms ‡</text>
 <text x='146' y='358.5' text-anchor='end' fill='#191919'>virtuoso-bridge-lite</text>
-<path d='M154.0,347.0 H450.0 Q454.0,347.0 454.0,351.0 V357.0 Q454.0,361.0 450.0,361.0 H154.0 Z' fill='#f47230'><title>virtuoso-bridge-lite, sKILL call, 100 kB reply: 64.8 ms, 2.6× slower</title></path>
-<text x='462.0' y='358.5' fill='#191919'>64.8 ms <tspan fill='#666666'>2.6× slower</tspan></text>
+<path d='M154.0,347.0 H450.0 Q454.0,347.0 454.0,351.0 V357.0 Q454.0,361.0 450.0,361.0 H154.0 Z' fill='#f47230'><title>virtuoso-bridge-lite, sKILL call, 100 kB reply: 64.8 ms, no clear winner</title></path>
+<text x='462.0' y='358.5' fill='#191919'>64.8 ms</text>
 <text x='146' y='382.5' text-anchor='end' fill='#191919'>skillbridge</text>
-<path d='M154.0,371.0 H348.4 Q352.4,371.0 352.4,375.0 V381.0 Q352.4,385.0 348.4,385.0 H154.0 Z' fill='#00b894'><title>skillbridge, sKILL call, 100 kB reply: 42.8 ms, 1.7× slower</title></path>
-<text x='360.4' y='382.5' fill='#191919'>42.8 ms § <tspan fill='#666666'>1.7× slower</tspan></text>
+<path d='M154.0,371.0 H348.4 Q352.4,371.0 352.4,375.0 V381.0 Q352.4,385.0 348.4,385.0 H154.0 Z' fill='#00b894'><title>skillbridge, sKILL call, 100 kB reply: 42.8 ms, no clear winner</title></path>
+<text x='360.4' y='382.5' fill='#191919'>42.8 ms §</text>
 <text x='16' y='412' font-weight='bold' fill='#191919'>SKILL call, 1 MB reply</text>
 <line x1='154' x2='154' y1='420' y2='492' stroke='#d9d9d9'/>
 <text x='146' y='436.5' text-anchor='end' fill='#191919'>Bifrost</text>

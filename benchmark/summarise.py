@@ -802,6 +802,7 @@ def competitor_measured_table(comp: dict, ops=None, tools=None) -> str:
                      and (not tools or r["tool"] in tools)]
             if cands:
                 best[(op, rtt)] = min(r["median_ms"] for r in cands)
+    split = {(sp["op"], sp["tool"], rtt) for rtt in rtts for sp in splits(comp, rtt)}
     head = ["Operation", "Tool", "Path"] + [
         "Loopback, ms" if rtt == 0 else f"{rtt} ms round trip, ms" for rtt in rtts] + ["n", "Errors"]
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
@@ -820,6 +821,8 @@ def competitor_measured_table(comp: dict, ops=None, tools=None) -> str:
             med = _ms(r["median_ms"])
             if best.get((op, rtt)) == r["median_ms"]:
                 med = f"**{med}**"
+            if (op, tool, rtt) in split and (tool, how) in DEFAULT_PATHS:
+                med += " §"
             cells.append(f"{med} ({_ms(r['min_ms'])} to {_ms(r['max_ms'])})")
         parts = [(_comp_row(comp, rtt, op, tool, how) or {}).get("parts") or {} for rtt in rtts]
         mark = (" †" if any(p.get("verify_ms") or p.get("check_in_reply") for p in parts)
@@ -851,7 +854,8 @@ def race(comp: dict, rtt: int, op: str) -> dict:
     parts = {t: r.get("parts") or {} for t, r in rows.items()}
     return {"times": times, "winner": winner, "margin": margin, "parts": parts,
             "checked": {t for t, p in parts.items() if p.get("verify_ms")},
-            "summed": {t for t, p in parts.items() if "checksum_ms" in p}}
+            "summed": {t for t, p in parts.items() if "checksum_ms" in p},
+            "unclear": _unclear(comp, rtt, op, ran)}
 
 
 def _mark(r: dict, tool: str) -> str:
@@ -929,11 +933,31 @@ def splits(comp: dict, rtt: int) -> list[dict]:
     return found
 
 
+#: Under the table of every measurement, when a median sits between two groups.
+SPLIT_KEY = ("\n§ Two groups: this tool's calls fell into a quick and a slow group, so its\n"
+             "median depends on how many landed in each.")
+
+
 def _split_note(sp: dict, rtt: int) -> str:
     where = "Over the network" if rtt else "On one machine"
     return (f"§ {where}, {sp['tool']}'s {PHRASES[sp['op']]} fell into two groups,\n"
             f"{len(sp['lo'])} of {sp['n']} near {st.median(sp['lo']):.0f} ms and {len(sp['hi'])} near "
             f"{st.median(sp['hi']):.0f} ms; its median sits between the two.")
+
+
+def _unclear(comp: dict, rtt: int, op: str, ran: list) -> dict | None:
+    """The split (see splits) that leaves a task with no clear winner: a tool
+    whose quick calls all beat the winner's median, or a winner whose slow calls
+    all lost to the next tool's median. Its median alone would then pick the
+    winner by how many calls happened to land in each group."""
+    if len(ran) < 2:
+        return None
+    (win_v, win_t), (next_v, _) = ran[0], ran[1]
+    for sp in splits(comp, rtt):
+        if sp["op"] == op and ((sp["tool"] != win_t and sp["lo"][-1] < win_v) or
+                               (sp["tool"] == win_t and sp["hi"][0] > next_v)):
+            return sp
+    return None
 
 
 def winners_figure(comp: dict, path: Path) -> None:
@@ -971,10 +995,24 @@ def winners_figure(comp: dict, path: Path) -> None:
             body.append(f"<text x='{left}' y='{cy + 4.5:.1f}' fill='{INK}'>{_esc(TASKS[op])}"
                         f"{mark}</text>")
             for k, r in enumerate(races):
-                t = r["winner"]
-                col = TOOL_COLOURS[t]
                 tip = "; ".join(f"{name}: {_ms(v)} ms" for name, v in r["times"].items()
                                 if v is not None)
+                if r["unclear"]:
+                    body.append(f"<g><title>{_esc(TASKS[op])}, {heads[k][0].lower()} "
+                                f"({heads[k][1]}): no clear winner, as {r['unclear']['tool']}'s "
+                                f"calls fell into two groups. {_esc(tip)}</title>")
+                    body.append(f"<rect x='{cx[k]}' y='{cy - 14}' width='{colw}' height='28' "
+                                f"rx='6' fill='{INK_2}' fill-opacity='0.08'/>")
+                    body.append(f"<rect x='{cx[k]}' y='{cy - 14}' width='6' height='28' rx='2' "
+                                f"fill='{INK_2}'/>")
+                    body.append(f"<text x='{cx[k] + 15}' y='{cy + 4.5:.1f}' fill='{INK}'>"
+                                "No clear winner</text>")
+                    body.append(f"<text x='{cx[k] + colw - 10}' y='{cy + 4.5:.1f}' "
+                                f"text-anchor='end' fill='{INK_2}'>§</text></g>")
+                    desc.append(f"{TASKS[op]}, {heads[k][0]}: no clear winner")
+                    continue
+                t = r["winner"]
+                col = TOOL_COLOURS[t]
                 margin = _x(r["margin"]) if r["margin"] else "only one"
                 body.append(f"<g><title>{_esc(TASKS[op])}, {heads[k][0].lower()} "
                             f"({heads[k][1]}): {t} fastest, by {margin}. {_esc(tip)}</title>")
@@ -1025,7 +1063,9 @@ def speed_figure(comp: dict, rtt: int, path: Path, ops: tuple = FILE_OPS) -> Non
         tools = [t for t in TOOLS if r["times"].get(t) is not None]
         y += 22
         body.append(f"<text x='{left}' y='{y}' font-weight='bold' fill='{INK}'>"
-                    f"{_esc(TASKS[op])}</text>")
+                    f"{_esc(TASKS[op])}" + (f"<tspan font-weight='normal' fill='{INK_2}'>: "
+                                            "no clear winner</tspan>" if r["unclear"] else "")
+                    + "</text>")
         top_v = max(r["times"][t] for t in tools)
         body.append(f"<line x1='{base}' x2='{base}' y1='{y + 8}' y2='{y + 8 + 24 * len(tools)}' "
                     f"stroke='{HAIR}'/>")
@@ -1040,9 +1080,11 @@ def speed_figure(comp: dict, rtt: int, path: Path, ops: tuple = FILE_OPS) -> Non
             mark = _mark(r, tool)
             if any(sp["op"] == op and sp["tool"] == tool for sp in splits(comp, rtt)):
                 mark += " §"
-            verdict = ("fastest" if tool == r["winner"] else
+            won = tool == r["winner"] and not r["unclear"]
+            verdict = ("" if r["unclear"] else "fastest" if won else
                        f"{_x(v / r['times'][r['winner']])} slower")
-            tip = f"{tool}, {_esc(TASKS[op][0].lower() + TASKS[op][1:])}: {_ms(v)} ms, {verdict}"
+            said = verdict or "no clear winner"
+            tip = f"{tool}, {_esc(TASKS[op][0].lower() + TASKS[op][1:])}: {_ms(v)} ms, {said}"
             parts = r["parts"][tool]
             if "checksum_ms" in parts:
                 checksums.append(parts["checksum_ms"])
@@ -1059,11 +1101,12 @@ def speed_figure(comp: dict, rtt: int, path: Path, ops: tuple = FILE_OPS) -> Non
             else:
                 body.append(f"<path d='{_rounded_bar(base, y0, length)}' "
                             f"fill='{TOOL_COLOURS[tool]}'><title>{tip}</title></path>")
-            weight = " font-weight='bold'" if tool == r["winner"] else ""
-            tag = INK if tool == r["winner"] else INK_2
+            weight = " font-weight='bold'" if won else ""
+            tag = INK if won else INK_2
             body.append(f"<text x='{x2 + 8:.1f}' y='{cy + 4.5:.1f}' fill='{INK}'>"
-                        f"{_ms(v)} ms{mark} <tspan fill='{tag}'{weight}>{verdict}</tspan></text>")
-            desc.append(f"{TASKS[op]}, {tool}: {_ms(v)} ms, {verdict}")
+                        f"{_ms(v)} ms{mark}" + (f" <tspan fill='{tag}'{weight}>{verdict}</tspan>"
+                                                if verdict else "") + "</text>")
+            desc.append(f"{TASKS[op]}, {tool}: {_ms(v)} ms, {said}")
         y += 8 + 24 * len(tools)
     y += 34
     _legend(body, left, y, TOOLS if skill else RACERS)
@@ -1148,9 +1191,14 @@ def competitor_section(comp: dict, n: int) -> str:
     # SKILL calls: all three.
     wins: dict[str, list[str]] = {}
     for op in SKILL_OPS:
-        wins.setdefault(net[op]["winner"], []).append(PHRASES[op])
+        if not net[op]["unclear"]:
+            wins.setdefault(net[op]["winner"], []).append(PHRASES[op])
     skill = "**SKILL calls.** Over a network, " + "; ".join(
         f"{t} was fastest at {_said(p)}" for t, p in wins.items()) + "."
+    open_ = [PHRASES[op] for op in SKILL_OPS if net[op]["unclear"]]
+    if open_:
+        said = _said(open_)
+        skill += f" {said[0].upper() + said[1:]} had no clear winner."
     small = net["skill_small"]["times"]
     skill += (f" A short call took {_ms(small['Bifrost'])} ms through Bifrost's relay, "
               f"{_ms(small['skillbridge'])} ms through skillbridge and "
@@ -1349,7 +1397,7 @@ milliseconds; the fastest median of each task in bold.
 † Checked: Bifrost reads the file back and compares its hash; over the TCP
 relay, the far side returns the hash of the file on disk in its reply.
 ‡ Checksummed: the SKILL expression carries a checksum, checked before it
-is evaluated.
+is evaluated.{SPLIT_KEY if any(splits(comp, r) for r in rtts) else ""}
 
 ### How to run it again
 

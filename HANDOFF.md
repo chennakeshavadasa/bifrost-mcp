@@ -190,14 +190,16 @@ TCP relay's hash in the reply (client half 0.07 ms), the ag_rq checksum
 (0.01 ms on the client; the far side's check is the stand-in's, not timed).
 
 Over 20 ms: Bifrost fastest at connecting (commands 1.6×, SKILL
-1.2×), running a command (1.5×), a 1 MB download (1.7×), a 100 kB
-SKILL answer (1.7×, see below) and a 1 MB SKILL answer (1.4×: 35.4 ms,
-skillbridge 50.4, virtuoso-bridge-lite 292); virtuoso-bridge-lite at the
-checked upload (2.6×); skillbridge at short SKILL calls (1.0×: 21.0 ms
-against 21.6). skillbridge's 100 kB answers fell into two groups in this
-run (5 of 10 near 22 ms, 5 near 65 ms; median 42.8, the run before 22.4):
-the report and both SKILL pictures say so (§), and its quick calls beat
-Bifrost's 24.5 ms. Bifrost beat virtuoso-bridge-lite at all four SKILL tasks. The
+1.2×), running a command (1.5×), a 1 MB download (1.7×) and a 1 MB SKILL
+answer (1.4×: 35.4 ms, skillbridge 50.4, virtuoso-bridge-lite 292);
+virtuoso-bridge-lite at the checked upload (2.6×); skillbridge at short
+SKILL calls (1.0×: 21.0 ms against 21.6). A 100 kB SKILL answer has no
+clear winner (owner, 2026-12-06): skillbridge's calls fell into two groups
+in this run (5 of 10 near 22 ms, 5 near 65 ms; median 42.8), its quick
+calls beat Bifrost's 24.5 ms, and in two later runs all of them were quick
+(22.0 and 22.3 ms). summarise.py now calls a task "no clear winner" when a
+split like this decides it (`_unclear`), in the text, the winners picture
+and the speed picture. Bifrost beat virtuoso-bridge-lite at all four SKILL tasks. The
 pictures are 700 px wide, the website's text column. The website's
 benchmark page carries it as section 4; the pixel channel section stays in
 REPORT.md only. Rerun with the recipe below, then
