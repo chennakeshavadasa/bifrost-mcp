@@ -33,6 +33,8 @@ server/src/bifrost_mcp/
   session.py       ties it together; bootstrap; transport selection
   transport.py     capability vs channel; which one serves what
   sshlink.py       SSH, SFTP and SCP: the fast channel, verified
+  tcprelay.py      the TCP relay: TLS, pinned certificate, token; off until asked
+  relay.py         SKILL through two pipes, over SSH or the TCP relay
   clipboard.py     RFB cut text as a read channel, where it is on
   pdk.py           the PDK boundary: attached by path, never opened
   ciw.py           the SKILL call protocol and the typed verbs

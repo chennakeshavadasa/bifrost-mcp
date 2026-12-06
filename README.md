@@ -11,8 +11,8 @@ CRC-checked, byte for byte. A bridge made of colour, between two machines
 that have no other way to speak.
 
 That is the floor it is built on, not the limit. Where a site allows more —
-a filesystem both machines already mount, SSH, the clipboard — Bifrost finds
-it, uses it, and runs thousands of times faster with identical guarantees.
+a filesystem both machines already mount, SSH, a TCP port, the clipboard —
+Bifrost finds it, uses it, and runs thousands of times faster with identical guarantees.
 
 ---
 
@@ -36,8 +36,8 @@ And it does both over a channel that should not be able to support them: a
 clipboard. Keystrokes and mouse events go in. Screen pixels come out.
 
 That is the floor, not the ceiling. Where a site allows more — a shared
-filesystem both machines already mount, SSH, or the VNC clipboard — the same
-tool uses it and runs thousands of times faster, with identical guarantees.
+filesystem both machines already mount, SSH, the TCP relay where SSH is
+closed (only when you ask), or the VNC clipboard — the same tool uses it and runs thousands of times faster, with identical guarantees.
 Which channels exist is measured, never assumed.
 
 ![architecture](docs/architecture.png)
@@ -337,7 +337,7 @@ most serious open attempt at agent-native Virtuoso control that we know of.
 
 | | bifrost-mcp | virtuoso-bridge-lite | skillbridge |
 |---|---|---|---|
-| Transport | VNC as the floor (keys in, pixels out); SSH, a shared filesystem or the clipboard where a site allows them | TCP + SSH tunnel, jump hosts, multi-profile | local IPC socket |
+| Transport | VNC as the floor (keys in, pixels out); SSH, a shared filesystem or the clipboard where a site allows them; a TCP relay with a pinned certificate where SSH is closed, only on request | TCP + SSH tunnel, jump hosts, multi-profile | local IPC socket |
 | Works with no SSH / no file copy | **yes** | no | no |
 | Remote shell | **yes — exact stdout, stderr, exit code** | yes, over SSH | no |
 | Scope | schematic, hierarchy, layout, symbol, OCEAN, **anything that is a shell command** | schematic, layout, Maestro, Spectre + PSF, SOS check-in/out, GDS | general SKILL RPC |

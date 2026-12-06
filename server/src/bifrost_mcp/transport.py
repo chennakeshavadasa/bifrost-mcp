@@ -11,12 +11,15 @@ wants done -- run a command, read a file, write a file. A *transport* is how
 the bytes move. The capabilities are identical on every transport; only the
 latency differs.
 
-    capability      VNC            clipboard      SSH
-    ------------    -----------    -----------    -----------
-    run a command   typed, read    --             native
+    capability      VNC            clipboard      SSH            TCP relay       shared FS
+    ------------    -----------    -----------    -----------    ------------    ----------
+    run a command   typed, read    --             native         TLS frame       --
                     back as pixels
-    read a file     pixel codec    cut-text       native
-    write a file    typed base64   --             SFTP / SCP
+    read a file     pixel codec    cut-text       native         TLS frame       open()
+    write a file    typed base64   --             SFTP / SCP     TLS, SHA-256    write()
+
+The TCP relay is the one channel that listens on a port, so it exists only
+after tcp_relay('start', confirm=true) (tcprelay.py).
 
 What does **not** change with the transport:
 

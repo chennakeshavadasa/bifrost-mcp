@@ -147,7 +147,7 @@ ax, aw = AX + 18, AW - 36
 card(*place("client", ax, PY_ + 42, aw, 60), ORANGE, ORANGE_FILL,
      "Claude Code", "or any MCP client")
 card(*place("mcp", ax, PY_ + 142, aw, 60), ORANGE, ORANGE_FILL,
-     "bifrost-mcp", "112 tools, one server")
+     "bifrost-mcp", "144 tools, one server")
 listbox(*place("adds", ax, PY_ + 242, aw, 148), "What it adds", [
     "topology options, ranked",
     "schematic review, with reasons",
@@ -167,12 +167,14 @@ CHANNELS = [
     ("fs", "Shared filesystem", "read · write",
      "a mount you already have", "1"),
     ("ssh", "SSH · SFTP", "exec · read · write", "~20 MB/s", "2"),
-    ("clip", "Clipboard", "read, byte-exact", "RFB server cut text", "3"),
+    ("tcp", "TCP relay", "exec · read · write · SKILL",
+     "TLS; only when you ask", "3"),
+    ("clip", "Clipboard", "read, byte-exact", "RFB server cut text", "4"),
     ("vnc", "VNC pixel channel", "exec · read · write",
-     "~4.5 kB/s, needs nothing", "4"),
+     "~50 kB/s on text, needs nothing", "5"),
 ]
 SRV_L = CX + 20
-CY, CHH, CGAP = PY_ + 44, 80, 22
+CY, CHH, CGAP = PY_ + 44, 68, 14
 for i, (key, name, caps, note, rank) in enumerate(CHANNELS):
     y = CY + i * (CHH + CGAP)
     card(*place(key, bx, y, bw, CHH), BLUE, BLUE_FILL, name, caps, note, ts=17)
@@ -193,7 +195,7 @@ c2x, c2w = CX + 352, 258
 card(*place("xterm", c1x, PY_ + 42, c1w, 74), GREEN, GREEN_FILL, "xterm",
      "ag_px.sh · remote shell", "nothing installed", ts=17)
 card(*place("ciw", c2x, PY_ + 42, c2w, 74), GREEN, GREEN_FILL, "Virtuoso CIW",
-     "agent.il, 48 procedures", ts=17)
+     "agent.il, 59 procedures", ts=17)
 card(*place("px", c1x, PY_ + 158, c1w, 74), GREEN, GREEN_FILL, "AGENT_PX",
      "bytes as coloured cells", "CRC-verified", ts=17)
 card(*place("files", c2x, PY_ + 158, c2w, 74), GREEN, GREEN_FILL, "Files",

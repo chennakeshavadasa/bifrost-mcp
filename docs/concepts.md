@@ -58,8 +58,9 @@ asks for never changes, only how the bytes move.
 |---|---|---|---|
 | shared filesystem | read, write | a directory both machines mount | local |
 | SSH · SFTP | all three | SSH opened for the account | ~20 MB/s |
+| TCP relay | all three, and SKILL | a TCP port open to the server; off until you ask (`docs/tcp-relay.md`) | network speed |
 | clipboard | read | the VNC server forwarding cut text | fast |
-| VNC pixel channel | all three | nothing | ~4.5 kB/s |
+| VNC pixel channel | all three | nothing | ~50 kB/s on text (test rig) |
 
 Try the **share** first. An EDA shop almost always has one — `/proj`,
 `/home` — mounted on the designer's workstation already, which makes it the
