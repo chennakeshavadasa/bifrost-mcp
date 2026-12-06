@@ -129,12 +129,17 @@ def sshd_cores(port: int) -> str:
     return "unknown"
 
 
+#: What the run executes from this repository: the client, the scripts put on
+#: the EDA host, and this harness. The report generator is not among them.
+RUN_PATHS = ("server/src", "skill", "benchmark/competitors")
+
+
 def git_dirty(path: Path) -> bool:
-    """Whether the checkout had changes not in its commit: then the commit
-    alone does not say what ran."""
+    """Whether the code that ran had changes not in its commit: then the
+    commit alone does not say what ran."""
     try:
         return bool(subprocess.run(["git", "-C", str(path), "status", "--porcelain",
-                                    "--untracked-files=no"],
+                                    "--untracked-files=no", "--", *RUN_PATHS],
                                    capture_output=True, text=True, check=True).stdout.strip())
     except (OSError, subprocess.CalledProcessError):
         return True
