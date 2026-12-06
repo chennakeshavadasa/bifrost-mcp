@@ -2247,19 +2247,22 @@ def web_page(report_text: str) -> str:
     first, rest = body.lstrip("\n").split("\n\n", 1)
     # The pixel-channel section stays in REPORT.md (owner, 2026-12-05: the
     # pixel channel is too slow to be worth comparing); the comparison with
-    # the other tools over SSH is on the site. The sections are numbered again
-    # so the page has no gap.
+    # the other tools and the task race are on the site (the race since the
+    # owner asked, 2026-12-06).
     rest = re.sub(r"^## \d+\. Channels[^\n]*\n.*?(?=^## )", "", rest, flags=re.M | re.S)
-    # The task race stays in REPORT.md until the owner asks for it on the site.
-    rest = re.sub(r"^## \d+\. The task race[^\n]*\n.*?(?=^## )", "", rest, flags=re.M | re.S)
     rest = "\n".join(line for line in rest.split("\n")
                      if not line.startswith(("| Channels", "tests/integration/rig.sh",
-                                             "PYTHONPATH=server/src python3 benchmark/channels",
-                                             "| The task race",
-                                             "taskset -c 0,1 /opt/bench/venv/bin/python "
-                                             "benchmark/tasks/")))
-    counter = iter(range(1, 100))
-    rest = re.sub(r"^## \d+\. ", lambda m: f"## {next(counter)}. ", rest, flags=re.M)
+                                             "PYTHONPATH=server/src python3 benchmark/channels")))
+    # The sections are numbered again so the page has no gap, and the text's
+    # references to them with them.
+    new = {int(n): i for i, n in enumerate(re.findall(r"^## (\d+)\. ", rest, flags=re.M), 1)}
+
+    def section(m):
+        if int(m.group(2)) not in new:
+            raise SystemExit(f"the site page names {m.group(0)}, which is only in REPORT.md")
+        return f"{m.group(1)}ection {new[int(m.group(2))]}"
+    rest = re.sub(r"\b([Ss])ection (\d+)\b", section, rest)
+    rest = re.sub(r"^## (\d+)\. ", lambda m: f"## {new[int(m.group(1))]}. ", rest, flags=re.M)
 
     def figure(m):
         svg = (FIGURES / m.group(2)).read_text().strip()
@@ -2271,7 +2274,17 @@ def web_page(report_text: str) -> str:
                   lambda m: (m.group(1) + "<details><summary>Every path of every tool, with "
                              "ranges</summary>\n\n" + m.group(2).strip() + "\n\n</details>\n"
                              + m.group(3)), rest, flags=re.S)
+    # The race's full table too: the figure and the reading carry it.
+    # It is followed by text, not a heading, so it takes a paragraph's margin.
+    rest, n = re.subn(r"^(\| Task \| Tool \| Way \|.*?\n)(?=\n)",
+                      lambda m: ('<details style="margin: 0 0 1rem"><summary>Every task, tool '
+                                 "and way, loopback and 20 ms</summary>\n\n" + m.group(1)
+                                 + "\n</details>\n"),
+                      rest, count=1, flags=re.M | re.S)
+    if "The task race" in rest and not n:
+        raise SystemExit("the task race's table was not found for the site page")
     rest = re.sub(r"^\[(\d)\] (https://\S+?)(  )?$", r"[\1] [\2](\2)\3", rest, flags=re.M)
+    rest = rest.replace("`ROADMAP.md`", f"[`ROADMAP.md`]({REPO}/blob/main/ROADMAP.md)")
     rest = rest.replace("## Reproduce\n", f"## Reproduce\n\nThe harness, the result files and "
                         f"this report as markdown are in the repository's "
                         f"[benchmark directory]({REPO}/tree/main/benchmark).\n")
@@ -2282,7 +2295,7 @@ def web_page(report_text: str) -> str:
     return f"""---
 layout: ../../layouts/BifrostLayout.astro
 title: "Benchmark - Bifrost"
-description: "Measured, not claimed: the optimisers on SKY130 circuits with ngspice, sizing on formulas with a known optimum, high-sigma yield against exact answers, and Bifrost against virtuoso-bridge-lite and skillbridge over SSH."
+description: "Measured, not claimed: the optimisers on SKY130 circuits with ngspice, sizing on formulas with a known optimum, high-sigma yield against exact answers, and Bifrost against virtuoso-bridge-lite and skillbridge, call by call and on whole tasks."
 sidebar: true
 sidebarTitle: "Benchmark"
 ---
