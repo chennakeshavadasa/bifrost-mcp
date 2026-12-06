@@ -232,3 +232,33 @@ def test_long_answers_come_back_whole_and_in_step(tmp_path) -> None:
         relay.close()
     finally:
         stand_in.stop()
+
+
+class _Uncounted(StandIn):
+    """A Virtuoso whose answer header does not count its lines."""
+
+    def _loop(self) -> None:
+        for raw in self.child.stdout:
+            tok = re.match(r'ag_rq\("([^"]*)"', raw.decode()).group(1)
+            reply = (f"AGRS {tok} OK many\n" + "".join(f"{i:04d}\n" for i in range(100))
+                     + f"AGEND {tok}\n")
+            self.child.stdin.write(reply.encode())
+            self.child.stdin.flush()
+
+
+def test_an_answer_without_a_line_count_still_comes_back_whole(tmp_path) -> None:
+    """Both ends gather a short answer and write it at once; one that does
+    not count its lines is passed on as it comes, and stays in step."""
+    from bifrost_mcp.ciw import Ciw
+    stand_in = _Uncounted(tmp_path / "relay", None)
+    try:
+        stream = stand_in.bridge()
+        assert stream.readline(10) == "AGRELAY up"
+        for tok in ("ab12", "cd34"):
+            stream.send(Ciw.__new__(Ciw).build_call("x()", tok) + "\n")
+            got = [stream.readline(10) for _ in range(102)]
+            assert got[0] == f"AGRS {tok} OK many" and got[-1] == f"AGEND {tok}"
+            assert got[1:-1] == [f"{i:04d}" for i in range(100)]
+        stream.close()
+    finally:
+        stand_in.stop()

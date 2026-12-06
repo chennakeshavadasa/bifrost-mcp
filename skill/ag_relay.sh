@@ -18,6 +18,54 @@
 set -u
 DIR=${AG_RELAY_DIR:-$HOME/.bifrost/relay}
 
+# answer: copy one answer from standard input to standard output, the header,
+# the lines it counts and the end marker; serve copies Virtuoso's answer to the
+# resp pipe with it, bridge copies it from the pipe to SSH. got is 1 when the
+# end marker came, 0 when the input ended first, 3 when head copied a long one.
+#
+# No process is started for a short answer: starting one (a cat for every
+# call, as bridge did) cost a millisecond, more than the rest of the call. The
+# shell's read takes one byte per system call (it must not read past its line),
+# which is cheap for a few lines but made a megabyte take a third of a second,
+# so an answer over 32 lines goes through head, which copies in blocks: the
+# header says how many lines follow; head copies them and the end marker, and
+# stops. Nothing follows an answer until the next request, so its blocks hold
+# nothing of another answer. A short answer goes out in one write, not one per
+# line, so it crosses SSH in one packet.
+answer() {
+    got=0
+    IFS= read -r r || return 0
+    n=${r##* }
+    case "$r" in
+        "AGRS "*" "*)
+            case "$n" in
+                ''|*[!0-9]*) ;;
+                *) if [ "$n" -gt 32 ]; then
+                       printf '%s\n' "$r"
+                       head -n "$((n + 1))"
+                       got=3
+                       return 0
+                   fi ;;
+            esac ;;
+    esac
+    out=$r
+    k=1
+    while :; do
+        case "$r" in AGEND*) got=1; break ;; esac
+        IFS= read -r r || break
+        if [ "$k" -lt 40 ]; then
+            out="$out
+$r"
+            k=$((k + 1))
+        else
+            # Not a header that counts its lines: pass them on as they come.
+            printf '%s\n' "$out"
+            out=$r
+        fi
+    done
+    printf '%s\n' "$out"
+}
+
 serve() {
     umask 077
     mkdir -p "$DIR" && chmod 700 "$DIR" || exit 1
@@ -34,36 +82,11 @@ serve() {
     while :; do
         IFS= read -r line < "$DIR/req" || continue
         printf '%s\n' "$line"
-        got=0
-        {
-            # A long answer goes through head, which copies in blocks: the
-            # shell's read takes one byte per system call (it must not read
-            # past its line), which made a megabyte take a third of a second.
-            # The header says how many lines follow; head copies them and the
-            # end marker, and stops. Nothing follows an answer until the next
-            # request, so its blocks hold nothing of another answer. A short
-            # answer stays in the loop, cheaper than starting head.
-            if IFS= read -r r; then
-                printf '%s\n' "$r"
-                n=${r##* }
-                case "$r" in
-                    AGEND*) got=1 ;;
-                    "AGRS "*" "*)
-                        case "$n" in
-                            ''|*[!0-9]*) ;;
-                            *) if [ "$n" -gt 32 ]; then
-                                   head -n "$((n + 1))"
-                                   # Stopped short only if Virtuoso has gone.
-                                   if kill -0 "$parent" 2>/dev/null; then got=1; else got=2; fi
-                               fi ;;
-                        esac ;;
-                esac
-                [ "$got" != 0 ] || while IFS= read -r r; do
-                    printf '%s\n' "$r"
-                    case "$r" in AGEND*) got=1; break ;; esac
-                done
-            fi
-        } > "$DIR/resp"
+        answer > "$DIR/resp"
+        # head stopped short only if Virtuoso has gone.
+        if [ "$got" = 3 ]; then
+            if kill -0 "$parent" 2>/dev/null; then got=1; else got=2; fi
+        fi
         # No AGEND: standard input closed, so Virtuoso has gone.
         [ "$got" = 1 ] || { cleanup; exit 0; }
     done
@@ -84,7 +107,7 @@ bridge() {
             exit 1
         fi
         printf '%s\n' "$line" > "$DIR/req"
-        cat "$DIR/resp"
+        answer < "$DIR/resp"
     done
 }
 
