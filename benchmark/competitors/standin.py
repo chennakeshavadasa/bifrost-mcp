@@ -101,14 +101,12 @@ def adler_pair(text: bytes) -> tuple[int, int]:
 
 def wrap(text: bytes, width: int = PAGE_COLS) -> list[bytes]:
     """agent.il's ag_wrap: split at newlines, then cut into lines of *width*."""
-    if not text:
-        return [b""]
     out = []
     for piece in text.split(b"\n"):
-        while len(piece) > width:
-            out.append(piece[:width])
-            piece = piece[width:]
-        out.append(piece)
+        # Sliced by offset: cutting the front off the rest each time copies
+        # the rest, which made a megabyte cost the stand-in a tenth of a
+        # second; the stand-in must answer at once for every tool.
+        out += [piece[i:i + width] for i in range(0, len(piece), width)] or [b""]
     return out
 
 
