@@ -779,6 +779,10 @@ def rig(args, work: Path, blob: bytes | None = None, python_helper: Path | None 
     them). benchmark/tasks/race.py runs on the same rig. *python_helper*: also
     the relay helper in Python (benchmark/experiments), as ~/.bifrost/py/ag_relay.sh
     with its own relay directory and stand-in, for an experiment."""
+    if not listening(args.port):
+        # A container that clears its processes takes the SSH server with it.
+        raise SystemExit(f"nothing listens on port {args.port}: start the benchmark's SSH "
+                         "server first (benchmark/REPORT.md, section 5, has the commands)")
     setup = Setup(args, work)
     # Bifrost's two scripts go where Bifrost puts them, ~/.bifrost.
     setup.ssh("rm -rf ~/bench ~/.virtuoso-bridge ~/.bifrost && "
