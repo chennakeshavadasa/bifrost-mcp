@@ -133,32 +133,44 @@ BACKLOG items 31 and 32 say what is left. For Channel v2: calibration now choose
 
 1. ~~Website: draw the fifth channel.~~ Done 2026-12-06: the TCP relay is in
    both site figures and the repo's architecture figure, on an even grid
-   (portfolio f03c3e7, bifrost-mcp 4e18729).
-2. **The competitor benchmark with Bifrost's relays in the SKILL race**
-   (BACKLOG 35). Rebuild the harness below. Then add the rows to
-   `benchmark/competitors/bench.py`:
-   - Bifrost's SKILL relay over SSH: `ag_relay.sh serve` started under a
-     stand-in Virtuoso, as `tests/test_relay.py`'s `StandIn` does, with the
-     bridge over the benchmark's sshd;
-   - the TCP relay: `skill/ag_tcp.py` on 127.0.0.1, as
-     `tests/test_tcprelay.py` starts it, for commands, files and SKILL.
+   (portfolio f03c3e7, bifrost-mcp 4e18729). The README now shows the site's
+   architecture and design-flow figures, rendered to `docs/readme-*.png` (owner,
+   2026-12-06; how, in docs/README.md).
+2. ~~The competitor benchmark with Bifrost's relays in the SKILL race~~
+   (BACKLOG 35). Done 2026-12-06: see below.
+3. **The SKILL relay's big answers.** A 1 MB answer took 427 ms over the
+   relay against 53.7 ms for skillbridge, because `ag_relay.sh serve` reads
+   the answer with the shell's `read`, a line at a time. Passing it through
+   in one piece (for example `cat` up to the end marker, or a length line
+   first) is the next speed-up; then re-run the benchmark.
 
-   Re-run the benchmark, then `benchmark/summarise.py` (with `--web` for the
-   site page). Put SKILL back into the comparison pictures now that Bifrost
-   takes part, and only where it does.
+## Done: the competitor comparison, with Bifrost's relays (2026-12-06)
 
-## Done: the competitor comparison over SSH
+Measured 2026-12-06 at bifrost-mcp 7d067ae (88 rows, both conditions, no
+errors, in `benchmark/results/competitors.json`) and written up as section 5
+of `benchmark/REPORT.md` by `benchmark/summarise.py`, pictures first: who is
+fastest at each task (commands and files: Bifrost against
+virtuoso-bridge-lite; SKILL calls: all three), then bar panels per task for
+each condition (one picture for commands and files, one for SKILL calls),
+then the full table. Bifrost's rows: commands and files over paramiko, the
+ssh binary and the TCP relay; SKILL through its relay over SSH (paramiko,
+ssh binary) and over the TCP relay. The pictures compare default paths
+(Bifrost: paramiko, its SKILL relay over it); the TCP relay is in the text
+and the table. The SKILL numbers are against a stand-in Virtuoso
+(`standin.py`, which for Bifrost also does agent.il's checksum check and
+108-column lines), never a real one, and every picture says so. Bifrost's
+verification is reported apart: upload read-back (transfer and check), the
+TCP relay's hash in the reply (client half 0.07 ms), the ag_rq checksum
+(0.01 ms on the client; the far side's check is the stand-in's, not timed).
 
-Measured 2026-12-05 (56 rows, both conditions, no errors, in
-`benchmark/results/competitors.json`) and written up as section 5 of
-`benchmark/REPORT.md` by `benchmark/summarise.py`, as pictures first: who is
-faster at each task (both conditions), then a bar panel per task, then the
-full table. It compares Bifrost with virtuoso-bridge-lite on commands and
-files only. SKILL calls are timed but not compared, by the owner's decision
-(2026-12-05): Bifrost does not send SKILL over SSH, so it is not in that
-race yet (BACKLOG 35). The pictures are drawn 700 px wide, the website's
-text column, so they show at full size there. The website's benchmark page carries it as section 4; the pixel
-channel section stays in REPORT.md only. Rerun with the recipe below, then
+Over 20 ms: Bifrost fastest at connecting (commands 1.7 times, SKILL 1.2
+times), running a command (1.5 times) and a 1 MB download (1.6 times);
+virtuoso-bridge-lite at the checked upload (2.5 times); skillbridge at
+short SKILL calls (1.1 times), 100 kB answers (2.2 times) and 1 MB answers
+(6.1 times), where Bifrost was slowest of the three (item 3 above). The
+pictures are 700 px wide, the website's text column. The website's
+benchmark page carries it as section 4; the pixel channel section stays in
+REPORT.md only. Rerun with the recipe below, then
 `python3 benchmark/summarise.py --web <portfolio>/src/pages/bifrost/benchmark.md`.
 
 Fixed 2026-12-06, after the benchmark found 4-bit cells reading faster than
@@ -180,6 +192,12 @@ times as fast. On the rig it does: REPORT.md section 4 has the new numbers.
 - virtuoso-bridge-lite's paramiko backend refuses "StrictHostKeyChecking
   yes", because OpenSSH 9.6 reports it as "true". The harness leaves that
   option at its default.
+- Starting a background job over SSH: `cd dir && nohup job &` backgrounds the
+  whole list in a subshell that keeps the session's output open, so the SSH
+  command never returns. Use `cd dir; nohup job > log 2>&1 < /dev/null &`.
+- `delay.py` holds its connection tasks and ignores a half-close on a socket
+  already gone; short-lived TLS connections to the TCP relay used to print
+  tracebacks (no timing was affected).
 
 ### Setup recipe (the container is not kept)
 ```
@@ -189,20 +207,22 @@ ssh-keygen -t ed25519 -N "" -f /root/.ssh/bench_key
 install -d -m700 -o eda -g eda /home/eda/.ssh
 install -m600 -o eda -g eda /root/.ssh/bench_key.pub /home/eda/.ssh/authorized_keys
 ssh-keygen -A && mkdir -p /run/sshd
-/usr/sbin/sshd -p 2222 -o ListenAddress=127.0.0.1 -o PasswordAuthentication=no \
+taskset -c 2,3 /usr/sbin/sshd -p 2222 -o ListenAddress=127.0.0.1 -o PasswordAuthentication=no \
     -o PermitRootLogin=no -o AllowUsers=eda
 mkdir -p /opt/bench && cd /opt/bench
 git clone https://github.com/Arcadia-1/virtuoso-bridge-lite && git -C virtuoso-bridge-lite checkout 78a616f
 git clone https://github.com/unihd-cag/skillbridge && git -C skillbridge checkout 48f625c
-python3 -m venv venv && venv/bin/pip install -e ./skillbridge -e ./virtuoso-bridge-lite -e <bifrost>/server paramiko
+python3 -m venv venv && venv/bin/pip install -e ./skillbridge -e ./virtuoso-bridge-lite -e "<bifrost>/server[dev,ssh]"
 ```
 Then, from the bifrost repo, on an otherwise idle machine (it is a timing
 run, so nothing else should be using the CPU):
 ```
-/opt/bench/venv/bin/python benchmark/competitors/bench.py \
+taskset -c 0,1 /opt/bench/venv/bin/python benchmark/competitors/bench.py \
     --vbl /opt/bench/virtuoso-bridge-lite --skillbridge /opt/bench/skillbridge \
     --key /root/.ssh/bench_key
 ```
-About 11 minutes. Add `--cold 2 --repeats 3 --repeats-big 2` for a smoke run.
+About 4 minutes on four cores (client on 0,1, sshd and the delay proxies on
+2,3). The harness copies `ag_relay.sh` and `ag_tcp.py` to the account and
+starts them itself (the account needs python3 and openssl). Add `--cold 2 --repeats 3 --repeats-big 2` for a smoke run.
 `--server-cores` defaults to 2,3 and is ignored with a note when the machine
 does not have them.

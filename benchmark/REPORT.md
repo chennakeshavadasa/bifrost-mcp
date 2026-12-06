@@ -11,7 +11,7 @@ table says what each part is.
 | Sizing on formulas with a known optimum | measured | evaluations of analytic circuit models (square-law OTAs), not simulations |
 | High-sigma yield against exact failure rates | measured | full runs on formulas whose failure rate is known exactly |
 | Channels: bytes/s, frames/s, error rate, before and after Channel v2 | measured, loopback | the server's own channel code on a live Xvnc desktop, the VNC server and client on one machine, so no network latency |
-| Against virtuoso-bridge-lite over SSH: commands and files | measured, loopback and a 20 ms round trip | each tool's own code over one SSH server. SKILL calls are not compared: Bifrost does not send SKILL over SSH |
+| Against virtuoso-bridge-lite and skillbridge: commands, files and SKILL calls | measured, loopback and a 20 ms round trip | each tool's own code over one SSH server; SKILL calls against a stand-in Virtuoso, not a real one |
 
 ## 1. Design tasks on SKY130: from a spec to a verified design
 
@@ -278,35 +278,53 @@ adds a round trip per frame and per batch of keystrokes, and a slower link
 lowers every number above. Only the channels the rig has are measured; SSH,
 a shared filesystem and a real desktop's clipboard are not.
 
-## 5. Against virtuoso-bridge-lite over SSH: commands and files
+## 5. Against virtuoso-bridge-lite and skillbridge: commands, files and SKILL calls
 
-Where a site allows SSH, Bifrost runs commands and moves files over it. So
-does virtuoso-bridge-lite, so the two are compared here, each through its own
-published code, unmodified, on one SSH server: on one machine (loopback) and
-over a network with a 20 ms round trip.
+Where a site allows SSH, Bifrost runs commands, moves files and, through its
+SKILL relay, calls SKILL over it. virtuoso-bridge-lite does all three over
+SSH; skillbridge calls SKILL only, through a socket forwarded over SSH. So
+the three are compared here, each through its own published code,
+unmodified, on one SSH server: on one machine (loopback) and over a network
+with a 20 ms round trip.
 
-SKILL calls are not compared. Bifrost does not send SKILL over SSH: it types
-SKILL into the CIW, so that nothing of its own listens on the design server.
-skillbridge carries SKILL only, so it has no commands or files to compare. A
-faster SKILL path where a site allows SSH is future work.
+**The SKILL numbers are against a stand-in Virtuoso, not a real one.**
+There is no Virtuoso on the benchmark machine: a small program plays
+Virtuoso's part of each tool's pipe and answers every call at once. So the
+SKILL times are each tool's own path to Virtuoso and back, not Virtuoso's
+evaluation, and Bifrost's SKILL relay has never run against a real Virtuoso.
 
-**In short.** Over a network, Bifrost was faster at connecting and running a first command, running a command and downloading a 1 MB file; virtuoso-bridge-lite at uploading a 100 kB file. Bifrost's upload transfer alone (65.6 ms) was quicker than virtuoso-bridge-lite's whole upload (79.8 ms); Bifrost then reads the file back to check it arrived intact, and virtuoso-bridge-lite does not. On one machine, where the network costs nothing, virtuoso-bridge-lite was faster at downloading a 1 MB file and Bifrost was faster at uploading a 100 kB file.
+**Commands and files.** Over a network, Bifrost was faster than virtuoso-bridge-lite at connecting and running a first command, running a command and downloading a 1 MB file; virtuoso-bridge-lite at uploading a 100 kB file. Bifrost's upload transfer alone (64.0 ms) was quicker than virtuoso-bridge-lite's whole upload (75.9 ms); Bifrost then reads the file back to check it arrived intact, and virtuoso-bridge-lite does not. On one machine, where the network costs nothing, virtuoso-bridge-lite was faster at downloading a 1 MB file and Bifrost was faster at uploading a 100 kB file.
 
-![Bifrost against virtuoso-bridge-lite over SSH: who is faster](figures/competitors_winners.svg)
+**SKILL calls.** Over a network, Bifrost was fastest at opening a SKILL connection and making a first call; skillbridge was fastest at short SKILL calls, calls with a 100 kB answer and calls with a 1 MB answer. A short call took 23.6 ms through Bifrost's relay, 21.2 ms through skillbridge and 84.4 ms through virtuoso-bridge-lite. Bifrost was faster than virtuoso-bridge-lite at opening a SKILL connection and making a first call, short SKILL calls and calls with a 100 kB answer. With a 1 MB answer Bifrost was the slowest of the three (427 ms, against 327 ms for virtuoso-bridge-lite and 53.7 ms for skillbridge): agent.il prints a value as lines 108 characters wide, and the relay's shell helper passes them on one line at a time. The connection is not the cause: over the TCP relay the same answer took 373 ms.
 
-*Who was faster at each task, on one machine and over a network, and by how
-many times. Hover a cell for both tools' times.*
+**Where SSH is closed.** Bifrost's TCP relay, started only when asked for, carried the same tasks over the same 20 ms round trip: a command in 22.3 ms, a 1 MB download in 32.1 ms, a checked 100 kB upload in 23.2 ms and a short SKILL call in 22.2 ms. It is in the table at the end rather than in the pictures, which compare each tool's default path where SSH is open.
 
-![Over a network: how long each task took](figures/competitors_network.svg)
+![Bifrost, virtuoso-bridge-lite and skillbridge: who is faster](figures/competitors_winners.svg)
 
-*Over a network (20 ms round trip): a panel per task, shorter is faster.
-The faster bar is marked; the other says how many times slower it was.
-Bifrost's upload bar shows the transfer (solid) and the check (light).*
+*Who was fastest at each task, on one machine and over a network, and by how
+many times against the next tool. skillbridge carries SKILL only. Hover a
+cell for every tool's time.*
 
-![On one machine: how long each task took](figures/competitors_loopback.svg)
+![Over a network: how long commands and files took](figures/competitors_network.svg)
 
-*The same tasks on one machine (loopback), where the network costs nothing
-and each tool's own overhead shows.*
+*Commands and files over a network (20 ms round trip): a panel per task,
+shorter is faster. The fastest bar is marked; each other says how many times
+slower it was. Bifrost's upload bar shows the transfer (solid) and the check
+(light).*
+
+![Over a network: how long SKILL calls took](figures/competitors_skill_network.svg)
+
+*SKILL calls over the same network, answered by a stand-in Virtuoso, not a
+real one: each tool's own path to Virtuoso and back.*
+
+![On one machine: how long commands and files took](figures/competitors_loopback.svg)
+
+*Commands and files on one machine (loopback), where the network costs
+nothing and each tool's own overhead shows.*
+
+![On one machine: how long SKILL calls took](figures/competitors_skill_loopback.svg)
+
+*SKILL calls on one machine (loopback), against the same stand-in Virtuoso.*
 
 ### What each tool can do
 
@@ -314,9 +332,9 @@ and each tool's own overhead shows.*
 |---|---|---|---|
 | Run commands on the server | yes | yes [1, 2] | no [3, 4] |
 | Move files | yes, and checks each upload arrived | yes [1, 2] | no [3, 4] |
-| Call SKILL | yes, typed into the CIW, never over SSH | yes, through a daemon over an SSH tunnel [1, 2] | yes, through an IPC server over a socket [3, 4] |
+| Call SKILL | yes: through its SKILL relay over SSH or the TCP relay, else typed into the CIW | yes, through a daemon over an SSH tunnel [1, 2] | yes, through an IPC server over a socket [3, 4] |
 | Works with nothing but a VNC desktop | yes | no: needs SSH [1, 2] | no: needs a socket the client can reach [3, 4] |
-| Runs a server inside Virtuoso | no: nothing of its own listens | yes, a daemon loaded from the CIW, on 127.0.0.1 [1, 2] | yes, an IPC server loaded into Virtuoso [3, 4] |
+| Runs a server inside Virtuoso | no: its SKILL relay's helper passes calls through two named pipes and listens on nothing | yes, a daemon loaded from the CIW, on 127.0.0.1 [1, 2] | yes, an IPC server loaded into Virtuoso [3, 4] |
 | Simulation and sizing it ships | OCEAN, Maestro, corners, Monte Carlo, two optimisers, high-sigma yield | Maestro, Spectre with PSF parsing, an optimizer workflow [1, 2] | none stated [3, 4] |
 | Licence | Apache-2.0 | MIT [1] | LGPL-3.0 [3] |
 
@@ -327,27 +345,48 @@ and each tool's own overhead shows.*
 
 ### How it was measured
 
-- **Same server, same conditions.** Bifrost 957fe5a, virtuoso-bridge-lite 78a616f, each through its own code,
+- **Same server, same conditions.** Bifrost 7d067ae, virtuoso-bridge-lite 78a616f, skillbridge 48f625c, each through its own code,
   against one OpenSSH server, the same account and key. The 20 ms round
   trip came from `delay.py`, a proxy in front of the SSH server (10 ms
-  each way), and both tools' traffic went through it. It adds latency only,
-  not limited bandwidth or loss.
-- **Every answer checked.** Command output and the SHA-256 of every file
-  moved: 0 wrong in 480 timed operations. The pictures show
-  medians of 10 or 30 attempts.
-- **Bifrost's upload checks what arrived.** It reads the file back and
-  compares its hash; virtuoso-bridge-lite does not. Over the network that is
-  65.6 ms of transfer and 128 ms of checking.
+  each way) that every tool's traffic went through, tunnels included; a
+  second one sat in front of Bifrost's TCP relay. It adds latency only, not
+  limited bandwidth or loss.
+- **A stand-in for Virtuoso.** `standin.py` starts each tool's own helper the
+  way the tool's SKILL file does (virtuoso-bridge-lite's daemon, skillbridge's
+  IPC server, Bifrost's `ag_relay.sh serve`) and answers every call at once
+  with a fixed value. For Bifrost it also does agent.il's part of the
+  protocol: it checks each call's checksum and prints the answer as lines 108
+  characters wide.
+- **Every answer checked.** Command output, the SHA-256 of every file moved
+  and the exact reply of every SKILL call: 0 wrong in 1,320 timed
+  operations. A Bifrost call that fell back to typing into the CIW would have
+  failed, so every Bifrost SKILL time went through the relay. The pictures
+  show medians of 10 or 30 attempts.
+- **What Bifrost's checks cost.** Over SSH, Bifrost reads every upload back
+  and compares its hash; over the network that is 64.0 ms
+  of transfer and 127 ms of checking. Over the TCP relay the
+  far side hashes the file on disk and returns the hash in the same reply;
+  the client's half took 0.07 ms. Every SKILL call carries a
+  checksum of its expression, checked before it is evaluated: 0.01 ms
+  on the client. The far side's check was done by the stand-in, so its cost
+  inside Virtuoso is not measured.
 - **Default paths.** The pictures use each tool's default way of working:
-  Bifrost's paramiko connection, virtuoso-bridge-lite's OpenSSH with
-  ControlMaster. The other ways (Bifrost's fallback to the `ssh` binary
-  without paramiko, virtuoso-bridge-lite's paramiko backend) are in the table
-  below.
-- **The machine.** x86_64, 2 cores; client on cores [0, 1]; SSH server on cores 0-1; delay proxy unpinned, because the cores asked for (2,3) do not exist here. Client and server therefore share cores, so each measurement carries scheduling noise and absolute times run higher than on a machine with cores to spare. Comparisons between tools remain like for like: every tool ran under the same arrangement. Python 3.13.18,
+  Bifrost's paramiko connection, with its SKILL relay over it;
+  virtuoso-bridge-lite's OpenSSH with ControlMaster, and its tunnel and
+  daemon for SKILL; skillbridge's Unix socket, forwarded with `ssh -N -L`.
+  The other ways (Bifrost over the `ssh` binary and over the TCP relay,
+  virtuoso-bridge-lite's paramiko backend, skillbridge over TCP) are in the
+  table below.
+- **The machine.** x86_64, 4 cores; client on cores [0, 1]; SSH server on cores 2-3; delay proxy pinned to cores [2, 3]. Python 3.13.18,
   paramiko 5.1.0, OpenSSH_9.6p1 Ubuntu-3ubuntu13.20.
 
 ### Found while measuring
 
+- Bifrost's SKILL relay is slow with big answers. agent.il prints a value as
+  lines 108 characters wide, and `ag_relay.sh serve` reads Virtuoso's answer
+  with the shell's `read`, a line at a time, before passing it on: about ten
+  thousand lines for a megabyte. Passing the answer through in one piece is
+  the next step.
 - Bifrost's own checked upload was slow and is fixed: unpipelined SFTP
   writes, a new SFTP channel per call, and a remote checksum that stalled
   the next write. A file under a megabyte is now read back over the same
@@ -358,37 +397,65 @@ and each tool's own overhead shows.*
 
 ### Every measurement
 
-Every path of both tools: median, with the fastest and slowest attempt, in
-milliseconds; the faster median of each task in bold.
+Every path of every tool: median, with the fastest and slowest attempt, in
+milliseconds; the fastest median of each task in bold.
 
 | Operation | Tool | Path | Loopback, ms | 20 ms round trip, ms | n | Errors |
 |---|---|---|---|---|---|---|
-| Connect and run a first command (cold) | Bifrost | paramiko | **127** (120 to 563) | **228** (224 to 236) | 10 | 0 |
-|  | Bifrost | ssh binary | 216 (210 to 228) | 354 (348 to 373) | 10 | 0 |
-|  | virtuoso-bridge-lite | OpenSSH, ControlMaster | 219 (209 to 227) | 379 (370 to 399) | 10 | 0 |
-|  | virtuoso-bridge-lite | paramiko | 180 (172 to 229) | 308 (302 to 348) | 10 | 0 |
-| Run a short command (connected) | Bifrost | paramiko | **2.90** (2.45 to 6.08) | **44.9** (44.3 to 48.5) | 30 | 0 |
-|  | Bifrost | ssh binary | 219 (207 to 235) | 360 (350 to 374) | 30 | 0 |
-|  | virtuoso-bridge-lite | OpenSSH, ControlMaster | 9.61 (8.70 to 14.9) | 69.8 (68.7 to 72.8) | 30 | 0 |
-|  | virtuoso-bridge-lite | paramiko | 51.8 (51.5 to 53.5) | 114 (106 to 116) | 30 | 0 |
-| Download a 1 MB file | Bifrost | paramiko | 47.5 (46.0 to 52.4) | **177** (173 to 244) | 10 | 0 |
-|  | Bifrost | ssh binary | 222 (209 to 266) | 370 (353 to 395) | 10 | 0 |
-|  | virtuoso-bridge-lite | OpenSSH, ControlMaster | **14.7** (13.8 to 17.9) | 290 (287 to 304) | 10 | 0 |
-|  | virtuoso-bridge-lite | paramiko | 52.0 (50.3 to 55.2) | 262 (220 to 267) | 10 | 0 |
-| Upload a 100 kB file | Bifrost | paramiko, verified † | **3.78** (2.93 to 47.6) | 194 (191 to 237) | 10 | 0 |
-|  | Bifrost | ssh binary, verified † | 440 (421 to 498) | 914 (869 to 949) | 10 | 0 |
-|  | virtuoso-bridge-lite | OpenSSH, ControlMaster | 21.7 (19.4 to 30.3) | 79.8 (75.0 to 87.7) | 10 | 0 |
-|  | virtuoso-bridge-lite | paramiko | 26.9 (24.3 to 57.1) | **77.7** (76.2 to 126) | 10 | 0 |
+| Connect and run a first command (cold) | Bifrost | paramiko | 129 (120 to 135) | 230 (228 to 236) | 10 | 0 |
+|  | Bifrost | ssh binary | 213 (204 to 220) | 359 (352 to 384) | 10 | 0 |
+|  | Bifrost | TCP relay (TLS) | **47.7** (44.0 to 50.4) | **129** (128 to 132) | 10 | 0 |
+|  | virtuoso-bridge-lite | OpenSSH, ControlMaster | 235 (220 to 258) | 381 (340 to 407) | 10 | 0 |
+|  | virtuoso-bridge-lite | paramiko | 180 (176 to 183) | 306 (300 to 308) | 10 | 0 |
+| Run a short command (connected) | Bifrost | paramiko | 3.49 (3.15 to 7.90) | 45.6 (44.7 to 47.8) | 30 | 0 |
+|  | Bifrost | ssh binary | 217 (206 to 246) | 356 (345 to 382) | 30 | 0 |
+|  | Bifrost | TCP relay (TLS) | **1.61** (1.43 to 2.44) | **22.3** (22.1 to 23.1) | 30 | 0 |
+|  | virtuoso-bridge-lite | OpenSSH, ControlMaster | 12.8 (11.8 to 21.8) | 68.3 (67.6 to 74.2) | 30 | 0 |
+|  | virtuoso-bridge-lite | paramiko | 51.8 (51.5 to 54.4) | 114 (113 to 119) | 30 | 0 |
+| Download a 1 MB file | Bifrost | paramiko | 47.7 (8.68 to 53.6) | 175 (173 to 239) | 10 | 0 |
+|  | Bifrost | ssh binary | 232 (217 to 264) | 365 (355 to 388) | 10 | 0 |
+|  | Bifrost | TCP relay (TLS) | **12.7** (11.7 to 19.4) | **32.1** (31.1 to 37.9) | 10 | 0 |
+|  | virtuoso-bridge-lite | OpenSSH, ControlMaster | 16.7 (14.7 to 18.3) | 286 (283 to 289) | 10 | 0 |
+|  | virtuoso-bridge-lite | paramiko | 55.0 (12.6 to 60.0) | 259 (257 to 264) | 10 | 0 |
+| Upload a 100 kB file | Bifrost | paramiko † | 3.79 (3.09 to 55.4) | 191 (190 to 234) | 10 | 0 |
+|  | Bifrost | ssh binary † | 449 (431 to 473) | 880 (872 to 896) | 10 | 0 |
+|  | Bifrost | TCP relay (TLS) † | **1.62** (1.48 to 1.81) | **23.2** (22.8 to 67.3) | 10 | 0 |
+|  | virtuoso-bridge-lite | OpenSSH, ControlMaster | 19.9 (18.5 to 26.1) | 75.9 (73.4 to 77.7) | 10 | 0 |
+|  | virtuoso-bridge-lite | paramiko | 23.5 (22.9 to 53.5) | 75.3 (74.6 to 126) | 10 | 0 |
+| Open the SKILL path and make a first call (cold) | Bifrost | SKILL relay over SSH, paramiko | 130 (124 to 136) | 259 (255 to 268) | 10 | 0 |
+|  | Bifrost | SKILL relay over SSH, ssh binary | 233 (211 to 272) | 386 (383 to 403) | 10 | 0 |
+|  | Bifrost | SKILL relay over the TCP relay | **48.0** (45.0 to 50.6) | **151** (149 to 155) | 10 | 0 |
+|  | virtuoso-bridge-lite | its tunnel and daemon | 1,591 (1,591 to 1,619) | 1,675 (1,674 to 1,685) | 10 | 0 |
+|  | skillbridge | Unix socket, its default | 215 (203 to 231) | 319 (309 to 336) | 10 | 0 |
+|  | skillbridge | TCP | 221 (211 to 231) | 312 (304 to 320) | 10 | 0 |
+| A SKILL call with a short reply | Bifrost | SKILL relay over SSH, paramiko ‡ | 2.95 (2.43 to 4.63) | 23.6 (23.2 to 25.0) | 30 | 0 |
+|  | Bifrost | SKILL relay over SSH, ssh binary ‡ | 2.26 (1.84 to 3.01) | 23.2 (22.9 to 25.1) | 30 | 0 |
+|  | Bifrost | SKILL relay over the TCP relay ‡ | 1.17 (0.95 to 5.72) | 22.2 (22.0 to 23.0) | 30 | 0 |
+|  | virtuoso-bridge-lite | its tunnel and daemon | 45.0 (41.7 to 49.5) | 84.4 (83.3 to 89.0) | 30 | 0 |
+|  | skillbridge | Unix socket, its default | **0.67** (0.52 to 2.74) | **21.2** (21.0 to 23.7) | 30 | 0 |
+|  | skillbridge | TCP | 43.7 (0.54 to 47.4) | 65.2 (21.2 to 69.2) | 30 | 0 |
+| A SKILL call returning 100 kB | Bifrost | SKILL relay over SSH, paramiko ‡ | 41.6 (34.4 to 54.0) | 48.0 (45.2 to 54.1) | 10 | 0 |
+|  | Bifrost | SKILL relay over SSH, ssh binary ‡ | 28.8 (24.9 to 42.8) | 48.3 (43.9 to 82.3) | 10 | 0 |
+|  | Bifrost | SKILL relay over the TCP relay ‡ | 28.7 (27.5 to 35.2) | 48.5 (48.1 to 50.7) | 10 | 0 |
+|  | virtuoso-bridge-lite | its tunnel and daemon | 28.4 (27.4 to 69.2) | 74.5 (68.3 to 146) | 10 | 0 |
+|  | skillbridge | Unix socket, its default | **1.67** (1.26 to 46.3) | **22.2** (21.8 to 65.8) | 10 | 0 |
+|  | skillbridge | TCP | 45.8 (42.7 to 88.7) | 85.3 (62.9 to 107) | 10 | 0 |
+| A SKILL call returning 1 MB | Bifrost | SKILL relay over SSH, paramiko ‡ | 538 (388 to 611) | 427 (392 to 605) | 10 | 0 |
+|  | Bifrost | SKILL relay over SSH, ssh binary ‡ | 388 (361 to 482) | 383 (358 to 405) | 10 | 0 |
+|  | Bifrost | SKILL relay over the TCP relay ‡ | 371 (340 to 447) | 373 (358 to 410) | 10 | 0 |
+|  | virtuoso-bridge-lite | its tunnel and daemon | 281 (267 to 309) | 327 (304 to 336) | 10 | 0 |
+|  | skillbridge | Unix socket, its default | **10.1** (9.22 to 54.5) | **53.7** (32.1 to 56.4) | 10 | 0 |
+|  | skillbridge | TCP | 53.5 (51.3 to 97.0) | 96.0 (93.8 to 97.3) | 10 | 0 |
 
-† Checked: Bifrost reads the file back and compares its hash.
-
-The harness also timed SKILL calls through virtuoso-bridge-lite and
-skillbridge; they are in `benchmark/results/competitors.json` and not
-compared here.
+† Checked: Bifrost reads the file back and compares its hash; over the TCP
+relay, the far side returns the hash of the file on disk in its reply.
+‡ Checksummed: the SKILL expression carries a checksum, checked before it
+is evaluated.
 
 ### How to run it again
 
-The SSH server, as set up for this run:
+The SSH server, as set up for this run (its cores kept apart from the
+client's):
 
 ```
 apt-get install -y openssh-server openssh-client
@@ -397,18 +464,20 @@ ssh-keygen -t ed25519 -N "" -f /root/.ssh/bench_key
 install -d -m700 -o eda -g eda /home/eda/.ssh
 install -m600 -o eda -g eda /root/.ssh/bench_key.pub /home/eda/.ssh/authorized_keys
 ssh-keygen -A && mkdir -p /run/sshd
-/usr/sbin/sshd -p 2222 -o ListenAddress=127.0.0.1 -o PasswordAuthentication=no \
+taskset -c 2,3 /usr/sbin/sshd -p 2222 -o ListenAddress=127.0.0.1 -o PasswordAuthentication=no \
     -o PermitRootLogin=no -o AllowUsers=eda
 mkdir -p /opt/bench && cd /opt/bench
 git clone https://github.com/Arcadia-1/virtuoso-bridge-lite && git -C virtuoso-bridge-lite checkout 78a616f
 git clone https://github.com/unihd-cag/skillbridge && git -C skillbridge checkout 48f625c
-python3 -m venv venv && venv/bin/pip install -e ./skillbridge -e ./virtuoso-bridge-lite -e <bifrost>/server paramiko
+python3 -m venv venv && venv/bin/pip install -e ./skillbridge -e ./virtuoso-bridge-lite -e "<bifrost>/server[ssh]"
 ```
 
-Then, from the repository, on an otherwise idle machine (about 11 minutes):
+Then, from the repository, on an otherwise idle machine (about 4 minutes on
+four cores). The harness copies Bifrost's relay scripts to the account and
+starts them itself:
 
 ```
-/opt/bench/venv/bin/python benchmark/competitors/bench.py \
+taskset -c 0,1 /opt/bench/venv/bin/python benchmark/competitors/bench.py \
     --vbl /opt/bench/virtuoso-bridge-lite --skillbridge /opt/bench/skillbridge \
     --key /root/.ssh/bench_key
 ```
@@ -423,6 +492,6 @@ PYTHONPATH=server/src python3 benchmark/yield/coverage.py 30
 tests/integration/rig.sh start
 PYTHONPATH=server/src python3 benchmark/channels/bench.py 3
 tests/integration/rig.sh stop
-/opt/bench/venv/bin/python benchmark/competitors/bench.py --vbl <dir> --skillbridge <dir> --key <key>
+taskset -c 0,1 /opt/bench/venv/bin/python benchmark/competitors/bench.py --vbl <dir> --skillbridge <dir> --key <key>
 python3 benchmark/summarise.py
 ```
