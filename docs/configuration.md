@@ -68,7 +68,7 @@ The exact read channel: geometry learned by calibration.
 | `cols` | `None` |  |
 | `rows` | `None` |  |
 | `palette` | `'(list)'` | Learned palette: index -> [r, g, b] as measured on this desktop. |
-| `try_8bit` | `True` | Try 8-bit cells at calibration: all 256 xterm colours, used only if every one is proven distinct on this desktop (twice the bytes of 4). |
+| `try_8bit` | `True` | Try 8-bit cells at calibration: all 256 xterm colours must be proven distinct on this desktop, and then a full frame is timed at 4 and at 8 bits; 8 is used only if it moves data at least 1.25 times as fast. An 8-bit frame holds twice the bytes but paints slower, so it wins where each screen capture is slow, not where painting is most of the time. |
 | `palette8` | `'(list)'` | The 256 colours as measured, when 8-bit cells were proven. |
 | `read_retries` | `4` | Frames to capture before giving up on a CRC match. |
 | `poll_s` | `0.35` | Seconds between capture attempts while waiting for a frame. |

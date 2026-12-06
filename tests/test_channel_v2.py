@@ -218,3 +218,86 @@ def test_frames_that_mix_gzipped_and_plain_are_refused(tmp_path) -> None:
     assert len(gzip.compress(text, mtime=0)) > cap       # more than one frame, or no mix
     with pytest.raises(ChannelDecodeError, match="gzipped and some were not"):
         ch.read_file("/r/log.txt")
+
+
+# ------------------------------------------------ the depth, chosen by measurement
+def test_eight_bits_is_chosen_only_when_it_moves_data_clearly_faster() -> None:
+    cap4, cap8 = 4960, 9937
+    bits, why = cc.choose_bits(0.28, 0.40, cap4, cap8)       # 8 bits 1.4 times as fast
+    assert bits == 8 and "so 8 bits" in why
+    bits, why = cc.choose_bits(0.29, 0.52, cap4, cap8)       # about a tie: 4 bits
+    assert bits == 4 and "so 4 bits" in why
+    assert cc.choose_bits(None, 0.4, cap4, cap8)[0] == 4     # could not time: 4 bits
+    assert cc.choose_bits(0.3, None, cap4, cap8)[0] == 4
+
+
+def test_full_frames_are_timed_by_streaming_the_probe_file(tmp_path) -> None:
+    data = random.Random(9).randbytes(60000)
+    desktop = FakeDesktop({PixelChannel.PROBE_FILE: data})
+    ch = channel(desktop, tmp_path)
+    geom = ch._geometry()
+    seconds = ch._frame_seconds(geom, 8)
+    assert seconds is not None and seconds >= 0
+    (command,) = desktop.commands
+    assert f" stream {PixelChannel.PROBE_FILE} " in command and command.endswith(" 8 0")
+    assert desktop.keys.count("n") == 3 and desktop.keys[-2:] == ["q", "ctrl-u"]
+
+
+def test_a_probe_file_too_short_to_fill_two_frames_gives_no_time(tmp_path) -> None:
+    desktop = FakeDesktop({PixelChannel.PROBE_FILE: b"#!/bin/sh\n"})
+    ch = channel(desktop, tmp_path)
+    assert ch._frame_seconds(ch._geometry(), 8) is None
+    assert desktop.keys[-2:] == ["q", "ctrl-u"]
+
+
+def test_the_measured_depth_is_kept_and_its_reason_recorded(tmp_path, monkeypatch) -> None:
+    ch = channel(FakeDesktop({}), tmp_path, bits=4)
+    times = {4: 0.28, 8: 0.40}
+    monkeypatch.setattr(ch, "_frame_seconds", lambda geom, bits: times[bits])
+    out = ch._choose_depth(ch._geometry())
+    assert ch.cfg.pixel_channel.bits == 8 and out["frame_seconds"] == {"4": 0.28, "8": 0.4}
+    times[8] = 0.55
+    out = ch._choose_depth(ch._geometry())
+    assert ch.cfg.pixel_channel.bits == 4 and "so 4 bits" in out["why"]
+
+
+def test_the_render_alias_is_used_once_defined(tmp_path) -> None:
+    # It never was: a stray line at the end of _define_alias set the spec back
+    # to None, so every read typed the full command.
+    ch = channel(FakeDesktop({}), tmp_path)
+    sent: list[str] = []
+    ch.terminal = type("Recorder", (), {"region_name": "pixel", "send": lambda self, c: sent.append(c)})()
+    ch._define_alias(COLS, ROWS, 8)
+    assert sent and sent[0].startswith("agpx() {")
+    assert ch._alias_spec == (COLS, ROWS, 8, 1)
+    geom = ch._geometry()
+    assert ch._paint_cmd("/r/f.dat", 7, 0, geom, 8, None, 0.0, stream=True) == "agpxs /r/f.dat 7"
+    assert ch._paint_cmd("/r/f.dat", 7, 2, geom, 8, None, 0.0) == "agpx /r/f.dat 7 2"
+    # A read at another depth (the automatic fallback) types the full command.
+    assert ch._paint_cmd("/r/f.dat", 7, 0, geom, 4, None, 0.0, stream=True).startswith("sh ")
+
+
+# ------------------------------------------- ag_px.sh: the palette, once per read
+def _run_paint(tmp_path, args: list[str], keys: bytes = b"") -> bytes:
+    import subprocess
+    from pathlib import Path
+    script = Path(__file__).resolve().parents[1] / "skill" / "ag_px.sh"
+    out = subprocess.run(["sh", str(script), *args], input=keys, capture_output=True,
+                         timeout=60, env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path),
+                                          "TMPDIR": str(tmp_path)})
+    return out.stdout
+
+
+def test_an_eight_bit_read_sets_the_palette_once_and_leaves_it(tmp_path) -> None:
+    f = tmp_path / "data.bin"
+    f.write_bytes(random.Random(4).randbytes(25000))           # three frames at 8 bits
+    out = _run_paint(tmp_path, ["stream", str(f), "77", "60", "40", "8", "0"], b"nnq")
+    assert out.count(b"\x1b]4;") == 256                          # the lattice, once
+    assert b"\x1b]104\x07" not in out                            # and left in place
+
+
+def test_a_four_bit_read_puts_the_default_colours_back_first(tmp_path) -> None:
+    f = tmp_path / "data.bin"
+    f.write_bytes(b"x" * 3000)
+    out = _run_paint(tmp_path, ["stream", str(f), "77", "60", "40", "4", "0"], b"q")
+    assert out.startswith(b"\x1b]104\x07") and b"\x1b]4;" not in out

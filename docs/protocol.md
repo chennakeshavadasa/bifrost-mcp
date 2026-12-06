@@ -108,19 +108,33 @@ xterm's 256 colours are not all distinct out of the box (0 and 16 are both
 black, 9 and 196 both red) and some sit three levels apart (95,95,95 and
 98,98,98). For 8-bit frames `ag_px.sh` sets all 256 (OSC 4) to an 8 × 8 × 4
 lattice, red and green in eight steps and blue in four, so every pair is at
-least 36 levels apart on some channel. Every other frame, the calibration frame
-and every signal bar reset the palette first (OSC 104), and a stream resets it
-when it ends, so the 16 colours learned at calibration stay true and the window
-looks normal afterwards.
+least 36 levels apart on some channel. An 8-bit read sets the lattice once,
+before its first frame, and leaves it in place when it ends. Setting the 256
+colours makes the terminal repaint for every one that changes, which cost about
+0.7 s on the test rig when the defaults were put back after every read; left in
+place, the next 8-bit read changes nothing when it sets them again. Every 4-bit
+frame, the calibration frame and every signal bar reset the palette first (OSC
+104), so the 16 colours learned at calibration stay true.
 
 8-bit cells are proven, never assumed: after the normal calibration, `cal8`
 paints the 256 colours one per cell, the reader samples them, and 8 bits are
-used only if the closest pair is at least `MIN_SEPARATION_8` apart (squared
-distance 300). The lattice measures 1296 on a 24-bit desktop; xterm's own
-defaults measure 27, so a terminal that ignored the palette sequences is
-refused, and so is a desktop whose colour depth merges colours. Otherwise the
-channel stays at 4 bits and the calibration result says why. On repeated CRC
-failures a read steps down 8 → 4 → 2 → 1.
+possible only if the closest pair is at least `MIN_SEPARATION_8` apart
+(squared distance 300). The lattice measures 1296 on a 24-bit desktop; xterm's
+own defaults measure 27, so a terminal that ignored the palette sequences is
+refused, and so is a desktop whose colour depth merges colours.
+
+Possible is not the same as faster. An 8-bit frame holds twice the bytes of a
+4-bit one, but its colour codes (`ESC[48;5;Nm` against `ESC[4Nm`) are twice as
+long, so the terminal takes longer to paint it. So calibration then times it:
+it streams the first frames of `/bin/sh` (read only; every Unix machine has
+it, and its bytes change colour from cell to cell as real data does) at 4 and
+at 8 bits, uncompressed, and measures the time from one decoded full frame to
+the next. 8 bits is kept only if it moves data at least 1.25 times as fast
+(`colorchan.choose_bits`); otherwise 4 bits, which also paints a one-frame read
+a little sooner. On the test rig, where a screen capture costs almost nothing,
+8 bits moves about 1.4 times as much; over a link where every capture is slow,
+halving the frames counts for more. The calibration result records both times
+and the reason. On repeated CRC failures a read steps down 8 → 4 → 2 → 1.
 
 ### Compression (frame version 2)
 
@@ -135,7 +149,11 @@ stream exactly. Netlists, logs and PSF text shrink several times.
 ### Streaming
 
 Typing a command for every frame was most of the cost of a read (about 1.5 s
-of a 1.65 s frame on the test rig). `ag_px.sh stream FILE SEQ COLS ROWS BITS Z`
+of a 1.65 s frame on the test rig). The command itself is a one-word shell
+function (`agpxs FILE SEQ`) defined at calibration, so the grid's geometry is
+not retyped with every read. Until 2026-12-06 a stray line reset the record of
+that function as soon as it was defined, so every read typed the full
+command; with the function in use a short read takes about 1 s on the rig. `ag_px.sh stream FILE SEQ COLS ROWS BITS Z`
 paints frame 0 and waits for one keystroke, with the terminal in raw mode
 (`stty -icanon -echo`, read with `dd bs=1 count=1`): `n` paints the next frame,
 `q` stops, anything else repaints the same frame. So a read is one typed
@@ -152,10 +170,12 @@ On the test rig (Xvnc and xterm on the same machine, 200×51 cells), reading a
 | | seconds | bytes/s | frames |
 |---|---|---|---|
 | 4-bit, one command per frame (before) | 117.2 | 2,561 | 61 |
-| 8-bit, compressed, streamed | 5.7 | 52,493 | 10 |
+| 4-bit, compressed, streamed | 6.2 | 48,663 | 19 |
+| 8-bit, compressed, streamed (calibration's choice on the rig) | 5.2 | 57,985 | 10 |
 
-Every byte exact in both. The fixed cost of a read (typing one command, the
-first frame) is about 2 s, so small files gain less; incompressible data gains
+Every byte exact in all three (medians of three, from `benchmark/results/channels.json`,
+2026-12-06). The fixed cost of a read (typing one command, the first frame) is
+about 1 s, so small files gain less; incompressible data gains
 from streaming and 8-bit cells only. Over a VPN the capture of each frame takes
 longer, which narrows the gap per frame but leaves the typing saved.
 `scripts/channel_bench.py` measures these on the rig; `--repo` points it at an

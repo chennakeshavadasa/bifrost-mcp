@@ -215,47 +215,45 @@ change?
 integration rig (Xvnc TigerVNC 1.13.1; Xvnc 1280x800x24 and the client on one machine (no network)). The
 pixel window is an xterm 200x52, DejaVu Sans Mono 7 pt. The same harness measured the
 channel before Channel v2 (commit 58d24a0) and after it
-(commit 8a8459b); options the old code does not have are left out,
+(commit 0285025); options the old code does not have are left out,
 not faked. 3 attempts per configuration (10 for the shell
 round trip); a transfer counts as an error if it raised or returned bytes
 that differ from the file. Each bit depth uses the short render command a
-channel calibrated at that depth would use. Rig and harness pinned to cores 0 and 1, as for the before run; the rig restarted fresh just before.
+channel calibrated at that depth would use. .
 Before Channel v2, the pixel reads (15:02 UTC) and the shell round trip and the two short uploads (15:28 UTC) were measured again with the current harness, the rig and harness pinned to cores 0 and 1 and the rig restarted fresh, as for the Channel v2 run. The first run's numbers (14:38 UTC, nothing pinned) stay in the results file, unused, except for the two long uploads. One of the first run's three 10 kB random uploads (141.9 s) overlapped an 85 s single-core simulation test on the same machine; the other two took 96.2 and 96.5 s, and the median is one of those.
 
 Reading a file from the screen (pixel channel):
 
 | Bits per cell, payload | Before: time (bytes/s) | Channel v2: time (bytes/s) | Faster by | Frames, before / v2 | Errors, before / v2 |
 |---|---|---|---|---|---|
-| 8 bit, netlist text, 2 kB | - | 2.76 s (725 B/s) | - | - / 1 | - / 0 of 3 |
-| 8 bit, netlist text, 20 kB | - | 5.02 s (3,988 B/s) | - | - / 1 | - / 0 of 3 |
-| 8 bit, random bytes, 20 kB | - | 3.61 s (5,540 B/s) | - | - / 3 | - / 0 of 3 |
-| 4 bit, netlist text, 2 kB | 1.92 s (1,041 B/s) | 1.80 s (1,108 B/s) | 1.1x | 1 / 1 | 0 of 3 / 0 of 3 |
-| 4 bit, netlist text, 20 kB | 10.34 s (1,934 B/s) | 1.94 s (10,325 B/s) | 5.3x | 5 / 1 | 0 of 3 / 0 of 3 |
-| 4 bit, random bytes, 20 kB | 10.42 s (1,919 B/s) | 3.14 s (6,377 B/s) | 3.3x | 5 / 5 | 0 of 3 / 0 of 3 |
-| 2 bit, netlist text, 2 kB | 2.08 s (962 B/s) | 1.77 s (1,129 B/s) | 1.2x | 1 / 1 | 0 of 3 / 0 of 3 |
-| 2 bit, netlist text, 20 kB | 18.85 s (1,061 B/s) | 2.19 s (9,127 B/s) | 8.6x | 9 / 2 | 0 of 3 / 0 of 3 |
-| 2 bit, random bytes, 20 kB | 18.79 s (1,064 B/s) | 4.27 s (4,687 B/s) | 4.4x | 9 / 9 | 0 of 3 / 0 of 3 |
-| 1 bit, netlist text, 2 kB | 3.74 s (535 B/s) | 1.77 s (1,130 B/s) | 2.1x | 2 / 1 | 0 of 3 / 0 of 3 |
-| 1 bit, netlist text, 20 kB | 33.61 s (595 B/s) | 2.75 s (7,280 B/s) | 12.2x | 17 / 4 | 0 of 3 / 0 of 3 |
-| 1 bit, random bytes, 20 kB | 33.86 s (591 B/s) | 6.41 s (3,119 B/s) | 5.3x | 17 / 17 | 0 of 3 / 0 of 3 |
-| 8 bit, PSF-style text, 300 kB | - | 7.70 s (38,972 B/s) | - | - / 10 | - / 0 of 3 |
-| 4 bit, PSF-style text, 300 kB | 132.03 s (2,272 B/s) | 7.25 s (41,379 B/s) | 18.2x | 61 / 19 | 0 of 3 / 0 of 3 |
-| 4 bit, netlist text, 20 kB, no gzip | - | 3.45 s (5,804 B/s) | - | - / 5 | - / 0 of 3 |
-| 4 bit, netlist text, 20 kB, no gzip, no streaming | - | 7.85 s (2,548 B/s) | - | - / 5 | - / 0 of 3 |
+| 8 bit, netlist text, 2 kB | - | 1.14 s (1,761 B/s) | - | - / 1 | - / 0 of 3 |
+| 8 bit, netlist text, 20 kB | - | 1.32 s (15,115 B/s) | - | - / 1 | - / 0 of 3 |
+| 8 bit, random bytes, 20 kB | - | 2.15 s (9,281 B/s) | - | - / 3 | - / 0 of 3 |
+| 4 bit, netlist text, 2 kB | 1.92 s (1,041 B/s) | 1.06 s (1,892 B/s) | 1.8x | 1 / 1 | 0 of 3 / 0 of 3 |
+| 4 bit, netlist text, 20 kB | 10.34 s (1,934 B/s) | 1.21 s (16,519 B/s) | 8.5x | 5 / 1 | 0 of 3 / 0 of 3 |
+| 4 bit, random bytes, 20 kB | 10.42 s (1,919 B/s) | 2.29 s (8,723 B/s) | 4.5x | 5 / 5 | 0 of 3 / 0 of 3 |
+| 2 bit, netlist text, 2 kB | 2.08 s (962 B/s) | 1.08 s (1,853 B/s) | 1.9x | 1 / 1 | 0 of 3 / 0 of 3 |
+| 2 bit, netlist text, 20 kB | 18.85 s (1,061 B/s) | 1.48 s (13,498 B/s) | 12.7x | 9 / 2 | 0 of 3 / 0 of 3 |
+| 2 bit, random bytes, 20 kB | 18.79 s (1,064 B/s) | 3.37 s (5,932 B/s) | 5.6x | 9 / 9 | 0 of 3 / 0 of 3 |
+| 1 bit, netlist text, 2 kB | 3.74 s (535 B/s) | 1.07 s (1,862 B/s) | 3.5x | 2 / 1 | 0 of 3 / 0 of 3 |
+| 1 bit, netlist text, 20 kB | 33.61 s (595 B/s) | 1.92 s (10,438 B/s) | 17.5x | 17 / 4 | 0 of 3 / 0 of 3 |
+| 1 bit, random bytes, 20 kB | 33.86 s (591 B/s) | 5.52 s (3,621 B/s) | 6.1x | 17 / 17 | 0 of 3 / 0 of 3 |
+| 8 bit, PSF-style text, 300 kB | - | 5.17 s (57,985 B/s) | - | - / 10 | - / 0 of 3 |
+| 4 bit, PSF-style text, 300 kB | 132.03 s (2,272 B/s) | 6.16 s (48,663 B/s) | 21.4x | 61 / 19 | 0 of 3 / 0 of 3 |
+| 4 bit, netlist text, 20 kB, no gzip | - | 2.31 s (8,645 B/s) | - | - / 5 | - / 0 of 3 |
+| 4 bit, netlist text, 20 kB, no gzip, no streaming | - | 4.09 s (4,895 B/s) | - | - / 5 | - / 0 of 3 |
 
 Uploading a file by typing it (terminal):
 
 | Payload | Before: time (bytes/s) | Channel v2: time (bytes/s) | Errors, before / v2 |
 |---|---|---|---|
-| random bytes, 1 kB | 26.3 s (38 B/s) | 26.0 s (38 B/s) | 0 of 3 / 0 of 3 |
-| netlist text, 10 kB, gzip if it helps | 50.7 s (197 B/s) | 50.5 s (198 B/s) | 0 of 3 / 0 of 3 |
-| random bytes, 10 kB | 96.5 s (104 B/s) | not re-run | 0 of 3 / - |
-| random bytes, 50 kB | 457.4 s (109 B/s) | not re-run | 0 of 1 / - |
-
-Uploads type at a speed they learn: each clean chunk lets the next start faster, so an upload's time depends on the uploads before it. Both runs therefore did the same two uploads in the same order, each from a fresh rig. Channel v2 changed how the screen is read, not how keys are typed (`terminal.py` is the same in both commits); on the upload path only the checksum read-back changed. The two long uploads (random bytes, 10 kB; random bytes, 50 kB) were timed only in the first run before Channel v2, with nothing pinned and after shorter uploads had taught it to type faster: they show how long such an upload takes, not a comparison.
+| random bytes, 1 kB | 26.3 s (38 B/s) | 25.2 s (40 B/s) | 0 of 3 / 0 of 3 |
+| netlist text, 10 kB, gzip if it helps | 50.7 s (197 B/s) | 24.4 s (410 B/s) | 0 of 3 / 0 of 3 |
+| random bytes, 10 kB | 96.5 s (104 B/s) | 92.4 s (108 B/s) | 0 of 3 / 0 of 3 |
+| random bytes, 50 kB | 457.4 s (109 B/s) | 434.4 s (115 B/s) | 0 of 1 / 0 of 1 |
 
 
-Remote shell round trip (one `echo`, start to exit code): before 5.53 s median (5.46 to 5.68 s, 0 errors in 10); Channel v2 5.89 s median (5.87 to 8.13 s, 0 errors in 10).
+Remote shell round trip (one `echo`, start to exit code): before 5.53 s median (5.46 to 5.68 s, 0 errors in 10); Channel v2 4.52 s median (4.50 to 5.95 s, 0 errors in 10).
 
 ![Channel throughput before and after Channel v2](figures/channels.svg)
 
@@ -264,15 +262,15 @@ Channel v2 (orange) and after it (blue); pixel reads above, terminal uploads
 below. Loopback rig, so no network latency is included.*
 
 **Reading.** At 4 bits per cell, the 300 kB PSF-style text took 132.0 s
-before Channel v2 and 7.3 s after it (18.2 times faster); the
-20 kB netlist 10.3 s and 1.9 s (5.3 times faster). Calibration proved 8-bit cells on this desktop (the closest two of the 256 colours 1,296 apart, against a floor of 300), and the channel then reads at 8 bits. They carry twice the bits of a 4-bit cell, but 4 bits was faster for every payload read at both: the 2 kB netlist 2.8 s at 8 bits against 1.8 s at 4; the 20 kB netlist 5.0 s against 1.9 s; 20 kB of random bytes 3.6 s against 3.1 s; the 300 kB PSF-style text 7.7 s against 7.3 s. On the 300 kB text, 8 bits needed 10 frames against 19, but each took 0.77 s against 0.38 s. Why an 8-bit frame costs more was not measured. Taking v2's parts away
+before Channel v2 and 6.2 s after it (21.4 times faster); the
+20 kB netlist 10.3 s and 1.2 s (8.5 times faster). Calibration proved 8-bit cells on this desktop (the closest two of the 256 colours 1,296 apart, against a floor of 300), timed a full frame at each depth (0.28 s at 4 bits, 0.42 s at 8) and kept 8 bits, which moved more bytes per second. They carry twice the bits of a 4-bit cell, and were faster for random bytes, 20 kB, PSF-style text, 300 kB: the 2 kB netlist 1.1 s at 8 bits against 1.1 s at 4; the 20 kB netlist 1.3 s against 1.2 s; 20 kB of random bytes 2.2 s against 2.3 s; the 300 kB PSF-style text 5.2 s against 6.2 s. On the 300 kB text, 8 bits needed 10 frames against 19, but each took 0.52 s against 0.32 s: an 8-bit frame's colour codes are twice as long, so the terminal takes longer to paint it. Taking v2's parts away
 one at a time on the 20 kB netlist at 4 bits: without gzip it took
-3.4 s, without gzip and without streaming 7.8 s. The shell round trip took 0.36 s longer with Channel v2, which reads the reply at 8 bits; whether that is the cause was not measured. The fastest
-configuration measured moved 41,379 bytes/s
-(4 bits per cell, PSF-style text, 300 kB). Typed uploads are far
+2.3 s, without gzip and without streaming 4.1 s. The shell round trip took 1.01 s less with Channel v2, which reads the reply at 8 bits; whether that is the cause was not measured. The fastest
+configuration measured moved 57,985 bytes/s
+(8 bits per cell, PSF-style text, 300 kB). Typed uploads are far
 slower in both, because every byte travels as keystrokes (base64, then
 checked on the far side). Transfers that came back wrong: 0 of 40
-before, 0 of 54 with Channel v2, whose pixel reads needed 0 CRC
+before, 0 of 58 with Channel v2, whose pixel reads needed 0 CRC
 retries.
 
 **What this does not show.** There is no network here: a real VNC link

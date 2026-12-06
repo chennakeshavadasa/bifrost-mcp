@@ -450,6 +450,34 @@ def frame_capacity(geom: Geometry, bits: int) -> int:
     return max(0, (cells * bits) // 8 - 4 - HEADER_LEN)
 
 
+#: How much faster 8-bit cells must move data before they are used. An 8-bit
+#: frame carries twice the bytes of a 4-bit one but takes longer to paint (its
+#: colour codes are twice as long), and most reads are a single frame, which
+#: 4 bits paints sooner. So 8 bits must clearly win, not just tie.
+EIGHT_BIT_GAIN = 1.25
+
+
+def choose_bits(seconds4: float | None, seconds8: float | None, cap4: int, cap8: int,
+                gain: float = EIGHT_BIT_GAIN) -> tuple[int, str]:
+    """4 or 8 bits per cell, from the measured seconds per full frame at each.
+
+    Where the screen capture is cheap (a desktop on the same machine or a
+    fast link) painting dominates and the two move data about equally fast,
+    so 4 bits wins on the short reads that are most reads. Where every
+    capture is slow, halving the frames is what counts, and 8 bits wins.
+    """
+    if not seconds4 or not seconds8:
+        return 4, ("could not time a full frame at both depths, so 4 bits, which "
+                   "paints a one-frame read soonest")
+    r4, r8 = cap4 / seconds4, cap8 / seconds8
+    if r8 >= gain * r4:
+        return 8, (f"8 bits per cell moved {r8:,.0f} B/s against {r4:,.0f} at 4 bits "
+                   f"(at least {gain:g} times as fast), so 8 bits")
+    return 4, (f"8 bits per cell moved {r8:,.0f} B/s against {r4:,.0f} at 4 bits, not "
+               f"{gain:g} times as fast, and a one-frame read paints sooner at 4 bits, "
+               "so 4 bits")
+
+
 # --------------------------------------------------------------------------
 # signal bars: a self-locating channel that needs no calibration
 # --------------------------------------------------------------------------

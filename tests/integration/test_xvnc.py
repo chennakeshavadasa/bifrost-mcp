@@ -239,9 +239,18 @@ def test_incompressible_data_streams_over_several_frames(pixel: PixelChannel) ->
     assert result.data == data and result.frames >= 4 and not result.compressed
 
 
-def test_eight_bit_cells_were_proven_at_calibration(pixel: PixelChannel, cfg: Config) -> None:
+def test_eight_bit_cells_were_proven_and_the_depth_measured(pixel: PixelChannel,
+                                                             cfg: Config) -> None:
+    """The 256 colours are proven distinct, then a full frame is timed at each
+    depth and the faster kept; the render alias matches what was kept."""
     from bifrost_mcp import colorchan as cc
-    assert cfg.pixel_channel.bits == 8 and len(cfg.pixel_channel.palette8) == 256
+    assert len(cfg.pixel_channel.palette8) == 256 and cfg.pixel_channel.bits in (4, 8)
+    z = 1 if cfg.pixel_channel.compress else 0
+    assert pixel._alias_spec == (cfg.pixel_channel.cols, cfg.pixel_channel.rows,
+                                 cfg.pixel_channel.bits, z)
+    seconds4 = pixel._frame_seconds(pixel._geometry(), 4)
+    seconds8 = pixel._frame_seconds(pixel._geometry(), 8)
+    assert seconds4 and seconds8
     pal = cfg.pixel_channel.palette8
     nearest = min(sum((a - b) ** 2 for a, b in zip(p, q))
                   for i, p in enumerate(pal) for q in pal[i + 1:])

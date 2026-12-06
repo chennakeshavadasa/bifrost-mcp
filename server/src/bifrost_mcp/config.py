@@ -150,8 +150,11 @@ class PixelChannelCfg:
     rows: int | None = None
     #: Learned palette: index -> [r, g, b] as measured on this desktop.
     palette: list[list[int]] = field(default_factory=list)
-    #: Try 8-bit cells at calibration: all 256 xterm colours, used only if
-    #: every one is proven distinct on this desktop (twice the bytes of 4).
+    #: Try 8-bit cells at calibration: all 256 xterm colours must be proven
+    #: distinct on this desktop, and then a full frame is timed at 4 and at 8
+    #: bits; 8 is used only if it moves data at least 1.25 times as fast. An
+    #: 8-bit frame holds twice the bytes but paints slower, so it wins where
+    #: each screen capture is slow, not where painting is most of the time.
     try_8bit: bool = True
     #: The 256 colours as measured, when 8-bit cells were proven.
     palette8: list[list[int]] = field(default_factory=list)

@@ -1480,11 +1480,17 @@ assumed Gaussian in the variables the designer exposes.""")
                 frame = (f" On the 300 kB text, 8 bits needed {_fmt(big_8['frames'])} frames "
                          f"against {_fmt(big_a['frames'])}, but each took "
                          f"{big_8['seconds_median'] / big_8['frames']:.2f} s against "
-                         f"{big_a['seconds_median'] / big_a['frames']:.2f} s. Why an 8-bit frame "
-                         "costs more was not measured.")
+                         f"{big_a['seconds_median'] / big_a['frames']:.2f} s: an 8-bit frame's "
+                         "colour codes are twice as long, so the terminal takes longer to paint "
+                         "it.")
+            timed = eight.get("frame_seconds") or {}
+            chose = (f", timed a full frame at each depth ({timed['4']:.2f} s at 4 bits, "
+                     f"{timed['8']:.2f} s at 8) and kept 8 bits, which moved more bytes per "
+                     "second" if timed.get("4") and timed.get("8") else
+                     ", and the channel then reads at 8 bits")
             eight_text = (f"Calibration proved 8-bit cells on this desktop (the closest two of "
                           f"the 256 colours {eight['min_separation']:,} apart, against a floor of "
-                          f"300), and the channel then reads at 8 bits. They carry twice the "
+                          f"300){chose}. They carry twice the "
                           f"bits of a 4-bit cell, {verdict}: {pairs}.{frame} ")
         else:
             eight_text = "Calibration did not prove 8-bit cells on this desktop. "

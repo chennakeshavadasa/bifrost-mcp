@@ -1,9 +1,9 @@
 {
  "what": "live measurements on the integration rig with the server's own channel code; loopback, so no network latency is included",
  "environment": {
-  "when": "2026-12-05T15:17:00+0000",
-  "commit": "8a8459b",
-  "harness_commit": "8a8459b",
+  "when": "2026-12-06T03:30:38+0000",
+  "commit": "0285025",
+  "harness_commit": "0285025",
   "channel": "v2: streaming, 8-bit cells, compression",
   "python": "3.13.18",
   "machine": "x86_64",
@@ -11,7 +11,7 @@
   "vnc_server": "Xvnc TigerVNC 1.13.1 - built 2024-04-01 08:26",
   "rig": "Xvnc 1280x800x24 and the client on one machine (no network)",
   "pixel_window": "xterm 200x52, DejaVu Sans Mono 7 pt",
-  "note": "rig and harness pinned to cores 0 and 1, as for the before run; the rig restarted fresh just before"
+  "note": ""
  },
  "repeats": 3,
  "calibration": {
@@ -20,8 +20,14 @@
   "bits": 8,
   "bytes_per_frame": 9937,
   "eight_bit": {
-   "used": true,
-   "min_separation": 1296
+   "proven": true,
+   "min_separation": 1296,
+   "frame_seconds": {
+    "4": 0.279,
+    "8": 0.424
+   },
+   "why": "8 bits per cell moved 23,457 B/s against 17,798 at 4 bits (at least 1.25 times as fast), so 8 bits",
+   "used": true
   }
  },
  "complete": true,
@@ -37,12 +43,12 @@
    "attempts": 3,
    "errors": 0,
    "error_rate": 0.0,
-   "seconds_median": 2.7602477909995287,
-   "seconds_min": 2.4290923630005636,
-   "seconds_max": 2.7970232960005887,
-   "bytes_per_s_median": 724.5726295014148,
+   "seconds_median": 1.1357033799999954,
+   "seconds_min": 1.1329310060000353,
+   "seconds_max": 1.1452660679999553,
+   "bytes_per_s_median": 1761.0231995611462,
    "frames": 1,
-   "frames_per_s_median": 0.3622863147507074,
+   "frames_per_s_median": 0.880511599780573,
    "retries_total": 0,
    "bits_used": [
     8
@@ -62,12 +68,12 @@
    "attempts": 3,
    "errors": 0,
    "error_rate": 0.0,
-   "seconds_median": 5.015189196000392,
-   "seconds_min": 2.7570881600004213,
-   "seconds_max": 5.210102631000154,
-   "bytes_per_s_median": 3987.8854452689397,
+   "seconds_median": 1.3231528070000422,
+   "seconds_min": 1.165416935000053,
+   "seconds_max": 1.3410401659999707,
+   "bytes_per_s_median": 15115.412138485803,
    "frames": 1,
-   "frames_per_s_median": 0.199394272263447,
+   "frames_per_s_median": 0.7557706069242901,
    "retries_total": 0,
    "bits_used": [
     8
@@ -87,12 +93,12 @@
    "attempts": 3,
    "errors": 0,
    "error_rate": 0.0,
-   "seconds_median": 3.61012329300047,
-   "seconds_min": 3.3206684790002328,
-   "seconds_max": 6.50920707000023,
-   "bytes_per_s_median": 5539.976997122851,
+   "seconds_median": 2.154977088999999,
+   "seconds_min": 2.1453693079999994,
+   "seconds_max": 2.1890856840000197,
+   "bytes_per_s_median": 9280.841129165252,
    "frames": 3,
-   "frames_per_s_median": 0.8309965495684276,
+   "frames_per_s_median": 1.392126169374788,
    "retries_total": 0,
    "bits_used": [
     8
@@ -112,12 +118,12 @@
    "attempts": 3,
    "errors": 0,
    "error_rate": 0.0,
-   "seconds_median": 1.8043327989998943,
-   "seconds_min": 1.7963115880002078,
-   "seconds_max": 1.8991197019995525,
-   "bytes_per_s_median": 1108.442966346652,
+   "seconds_median": 1.0572544789999938,
+   "seconds_min": 1.05385933499997,
+   "seconds_max": 1.089692631000048,
+   "bytes_per_s_median": 1891.6921514408753,
    "frames": 1,
-   "frames_per_s_median": 0.554221483173326,
+   "frames_per_s_median": 0.9458460757204377,
    "retries_total": 0,
    "bits_used": [
     4
@@ -137,12 +143,12 @@
    "attempts": 3,
    "errors": 0,
    "error_rate": 0.0,
-   "seconds_median": 1.9371159479997004,
-   "seconds_min": 1.9345807600002445,
-   "seconds_max": 1.9399223339996752,
-   "bytes_per_s_median": 10324.627196762458,
+   "seconds_median": 1.21075819400005,
+   "seconds_min": 1.2031637879999835,
+   "seconds_max": 1.2138605499999358,
+   "bytes_per_s_median": 16518.57497154314,
    "frames": 1,
-   "frames_per_s_median": 0.516231359838123,
+   "frames_per_s_median": 0.825928748577157,
    "retries_total": 0,
    "bits_used": [
     4
@@ -162,12 +168,12 @@
    "attempts": 3,
    "errors": 0,
    "error_rate": 0.0,
-   "seconds_median": 3.136450152999714,
-   "seconds_min": 3.090985131000707,
-   "seconds_max": 3.1509118159992795,
-   "bytes_per_s_median": 6376.635694615428,
+   "seconds_median": 2.2928725890000123,
+   "seconds_min": 2.181374063000021,
+   "seconds_max": 2.3520435670000097,
+   "bytes_per_s_median": 8722.682671487897,
    "frames": 5,
-   "frames_per_s_median": 1.5941589236538571,
+   "frames_per_s_median": 2.1806706678719743,
    "retries_total": 0,
    "bits_used": [
     4
@@ -187,12 +193,12 @@
    "attempts": 3,
    "errors": 0,
    "error_rate": 0.0,
-   "seconds_median": 1.772119200999441,
-   "seconds_min": 1.7398524079999333,
-   "seconds_max": 1.7816049450002538,
-   "bytes_per_s_median": 1128.5922520742615,
+   "seconds_median": 1.0791970239999955,
+   "seconds_min": 1.0765617209999618,
+   "seconds_max": 1.0815871539999762,
+   "bytes_per_s_median": 1853.2297212858218,
    "frames": 1,
-   "frames_per_s_median": 0.5642961260371308,
+   "frames_per_s_median": 0.9266148606429109,
    "retries_total": 0,
    "bits_used": [
     2
@@ -212,12 +218,12 @@
    "attempts": 3,
    "errors": 0,
    "error_rate": 0.0,
-   "seconds_median": 2.191315648999989,
-   "seconds_min": 2.187278786999741,
-   "seconds_max": 2.221419262999916,
-   "bytes_per_s_median": 9126.937056798291,
+   "seconds_median": 1.4817155120000507,
+   "seconds_min": 1.3621307140000454,
+   "seconds_max": 1.5109568039999886,
+   "bytes_per_s_median": 13497.86773373492,
    "frames": 2,
-   "frames_per_s_median": 0.9126937056798292,
+   "frames_per_s_median": 1.3497867733734918,
    "retries_total": 0,
    "bits_used": [
     2
@@ -237,12 +243,12 @@
    "attempts": 3,
    "errors": 0,
    "error_rate": 0.0,
-   "seconds_median": 4.266792299999906,
-   "seconds_min": 4.196354483000505,
-   "seconds_max": 4.311384939000163,
-   "bytes_per_s_median": 4687.361979161826,
+   "seconds_median": 3.3717624020000585,
+   "seconds_min": 3.2805915930000538,
+   "seconds_max": 3.3840309630001,
+   "bytes_per_s_median": 5931.616055786262,
    "frames": 9,
-   "frames_per_s_median": 2.109312890622822,
+   "frames_per_s_median": 2.669227225103818,
    "retries_total": 0,
    "bits_used": [
     2
@@ -262,12 +268,12 @@
    "attempts": 3,
    "errors": 0,
    "error_rate": 0.0,
-   "seconds_median": 1.7694150920005995,
-   "seconds_min": 1.763807141000143,
-   "seconds_max": 1.7885781679997308,
-   "bytes_per_s_median": 1130.3170234287356,
+   "seconds_median": 1.0740858079999498,
+   "seconds_min": 1.0688898719999997,
+   "seconds_max": 1.07501512500005,
+   "bytes_per_s_median": 1862.048623213997,
    "frames": 1,
-   "frames_per_s_median": 0.5651585117143678,
+   "frames_per_s_median": 0.9310243116069985,
    "retries_total": 0,
    "bits_used": [
     1
@@ -287,12 +293,12 @@
    "attempts": 3,
    "errors": 0,
    "error_rate": 0.0,
-   "seconds_median": 2.7472457570002007,
-   "seconds_min": 2.6273307419996854,
-   "seconds_max": 2.7804361629996492,
-   "bytes_per_s_median": 7280.018523657161,
+   "seconds_median": 1.9160080110000308,
+   "seconds_min": 1.8835809089999884,
+   "seconds_max": 1.9164640369999688,
+   "bytes_per_s_median": 10438.369717233754,
    "frames": 4,
-   "frames_per_s_median": 1.4560037047314323,
+   "frames_per_s_median": 2.087673943446751,
    "retries_total": 0,
    "bits_used": [
     1
@@ -312,12 +318,12 @@
    "attempts": 3,
    "errors": 0,
    "error_rate": 0.0,
-   "seconds_median": 6.411561938999512,
-   "seconds_min": 6.37706031200014,
-   "seconds_max": 6.479617590000089,
-   "bytes_per_s_median": 3119.3647024364373,
+   "seconds_median": 5.523895416000073,
+   "seconds_min": 5.450867350999943,
+   "seconds_max": 5.547282356999972,
+   "bytes_per_s_median": 3620.633356321266,
    "frames": 17,
-   "frames_per_s_median": 2.651459997070972,
+   "frames_per_s_median": 3.077538352873076,
    "retries_total": 0,
    "bits_used": [
     1
@@ -337,12 +343,12 @@
    "attempts": 3,
    "errors": 0,
    "error_rate": 0.0,
-   "seconds_median": 7.697795185000359,
-   "seconds_min": 7.2262820420000935,
-   "seconds_max": 7.756269511000028,
-   "bytes_per_s_median": 38972.19824509867,
+   "seconds_median": 5.173769619000041,
+   "seconds_min": 5.079707454999948,
+   "seconds_max": 5.669274117999976,
+   "bytes_per_s_median": 57984.80065642785,
    "frames": 10,
-   "frames_per_s_median": 1.2990732748366223,
+   "frames_per_s_median": 1.9328266885475949,
    "retries_total": 0,
    "bits_used": [
     8
@@ -362,12 +368,12 @@
    "attempts": 3,
    "errors": 0,
    "error_rate": 0.0,
-   "seconds_median": 3.4456808750001073,
-   "seconds_min": 3.383126235000418,
-   "seconds_max": 3.4597802430007505,
-   "bytes_per_s_median": 5804.368055413541,
+   "seconds_median": 2.313407739000013,
+   "seconds_min": 2.312254911000082,
+   "seconds_max": 2.3154067809999788,
+   "bytes_per_s_median": 8645.255076671068,
    "frames": 5,
-   "frames_per_s_median": 1.4510920138533852,
+   "frames_per_s_median": 2.161313769167767,
    "retries_total": 0,
    "bits_used": [
     4
@@ -387,12 +393,12 @@
    "attempts": 3,
    "errors": 0,
    "error_rate": 0.0,
-   "seconds_median": 7.848714949999703,
-   "seconds_min": 7.755401164999967,
-   "seconds_max": 7.84893314799956,
-   "bytes_per_s_median": 2548.1878406095966,
+   "seconds_median": 4.086195739999994,
+   "seconds_min": 4.05762728600007,
+   "seconds_max": 4.210087675000068,
+   "bytes_per_s_median": 4894.528131439937,
    "frames": 5,
-   "frames_per_s_median": 0.6370469601523991,
+   "frames_per_s_median": 1.2236320328599843,
    "retries_total": 0,
    "bits_used": [
     4
@@ -412,12 +418,12 @@
    "attempts": 3,
    "errors": 0,
    "error_rate": 0.0,
-   "seconds_median": 7.250126597999952,
-   "seconds_min": 7.193527426999935,
-   "seconds_max": 7.262351452000075,
-   "bytes_per_s_median": 41378.58780048878,
+   "seconds_median": 6.164848497999856,
+   "seconds_min": 6.147629598000094,
+   "seconds_max": 6.236230431999957,
+   "bytes_per_s_median": 48662.996357061005,
    "frames": 19,
-   "frames_per_s_median": 2.6206438940309558,
+   "frames_per_s_median": 3.0819897692805305,
    "retries_total": 0,
    "bits_used": [
     4
@@ -433,9 +439,9 @@
   "attempts": 10,
   "errors": 0,
   "error_rate": 0.0,
-  "seconds_median": 5.889736035500391,
-  "seconds_min": 5.866627567999785,
-  "seconds_max": 8.129472075000194
+  "seconds_median": 4.519520171000067,
+  "seconds_min": 4.497452082999871,
+  "seconds_max": 5.951452333999896
  },
  "upload": [
   {
@@ -446,10 +452,23 @@
    "attempts": 3,
    "errors": 0,
    "error_rate": 0.0,
-   "seconds_median": 26.03325896500064,
-   "seconds_min": 26.00544763400012,
-   "seconds_max": 26.626003594000395,
-   "bytes_per_s_median": 38.412401664517276
+   "seconds_median": 25.227437620999808,
+   "seconds_min": 25.22222028300007,
+   "seconds_max": 25.683755892000136,
+   "bytes_per_s_median": 39.63938054364985
+  },
+  {
+   "channel": "terminal upload (typed, base64, checksum-verified)",
+   "payload": "random bytes, 10 kB",
+   "bytes": 10000,
+   "compression": "none",
+   "attempts": 3,
+   "errors": 0,
+   "error_rate": 0.0,
+   "seconds_median": 92.35053909099997,
+   "seconds_min": 92.10912318300007,
+   "seconds_max": 136.19387705999998,
+   "bytes_per_s_median": 108.28307120271646
   },
   {
    "channel": "terminal upload (typed, base64, checksum-verified)",
@@ -459,13 +478,26 @@
    "attempts": 3,
    "errors": 0,
    "error_rate": 0.0,
-   "seconds_median": 50.47433298600026,
-   "seconds_min": 50.45267222500024,
-   "seconds_max": 50.708001193999735,
-   "bytes_per_s_median": 198.12049824954863
+   "seconds_median": 24.365602884000054,
+   "seconds_min": 24.312212317999865,
+   "seconds_max": 24.43217752800001,
+   "bytes_per_s_median": 410.41463441754655
+  },
+  {
+   "channel": "terminal upload (typed, base64, checksum-verified)",
+   "payload": "random bytes, 50 kB",
+   "bytes": 50000,
+   "compression": "none",
+   "attempts": 1,
+   "errors": 0,
+   "error_rate": 0.0,
+   "seconds_median": 434.35974502199997,
+   "seconds_min": 434.35974502199997,
+   "seconds_max": 434.35974502199997,
+   "bytes_per_s_median": 115.1119563288894
   }
  ],
- "uploads_selected": "r1000,n10000",
+ "uploads_selected": "all",
  "sections": [
   "pixel",
   "shell",

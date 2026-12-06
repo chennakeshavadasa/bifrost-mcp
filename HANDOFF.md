@@ -124,7 +124,7 @@ Also 2026-12-05: learning the circuit (`surrogate.py`, `bayesopt.py`,
 (`benchmark/design/sky130_compare.py`, PDK installed with ciel, path in
 `SKY130_PDK`), the channels before and after Channel v2 on the live rig
 (`benchmark/channels/bench.py --repo` for a baseline), high-sigma coverage.
-BACKLOG items 31 and 32 say what is left. For Channel v2 (session A): on the rig, 4-bit cells were faster than 8-bit for every payload measured (an 8-bit frame took about twice as long), yet calibration switches to 8 bits when it proves them; see `benchmark/REPORT.md` section 4.
+BACKLOG items 31 and 32 say what is left. For Channel v2: calibration now chooses 4 or 8 bits per cell by timing both (see above).
 
 ## Done: the competitor comparison over SSH
 
@@ -140,11 +140,14 @@ text column, so they show at full size there. The website's benchmark page carri
 channel section stays in REPORT.md only. Rerun with the recipe below, then
 `python3 benchmark/summarise.py --web <portfolio>/src/pages/bifrost/benchmark.md`.
 
-Next, found by the benchmark: on the rig, 4-bit cells read faster than
-8-bit for every payload, yet calibration switches to 8 bits when it proves
-them (REPORT.md section 4). An 8-bit frame prints the 256-colour palette and
-longer colour codes before its cells, which is the likely cost; measure
-before changing the default.
+Fixed 2026-12-06, after the benchmark found 4-bit cells reading faster than
+8-bit while calibration chose 8: every 8-bit read reset the 256-colour
+palette when it ended, so the next one paid about 0.7 s to set it again, and
+the one-word render alias was never used (a stray line reset its record).
+Now an 8-bit read leaves the palette in place, the alias is used, and
+calibration times a full frame at each depth (`PixelChannel._choose_depth`,
+`colorchan.choose_bits`) and keeps 8 bits only if it moves data at least 1.25
+times as fast. On the rig it does: REPORT.md section 4 has the new numbers.
 
 ### Findings to keep (measured)
 - skillbridge's server takes one client at a time with a listen backlog of 0.

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import secrets
+import statistics
 import time
 import zlib
 from dataclasses import dataclass
@@ -169,6 +170,15 @@ class PixelChannel:
         px.palette = [list(c) for c in palette]
         want8 = px.try_8bit and (bits is None or int(bits) == 8)
         eight = self._prove_8bit(geom) if want8 else None
+        if eight is None and px.bits == 8:
+            px.bits = 4                  # 8 bits is used only after its colours are proven
+        elif eight is not None and eight.get("proven"):
+            if bits is not None and int(bits) == 8:
+                px.bits = 8
+                eight["why"] = "8 bits per cell, as asked"
+            else:
+                eight.update(self._choose_depth(geom))
+            eight["used"] = px.bits == 8
         self.cfg.save()
         self._define_alias(geom.cols, geom.rows, px.bits)
 
@@ -214,13 +224,64 @@ class PixelChannel:
             px.palette8 = []
             if px.bits == 8:
                 px.bits = 4
-            return {"used": False, "min_separation": separation,
+            return {"proven": False, "used": False, "min_separation": separation,
                     "why": "some of the 256 colours are not distinct on this desktop "
                            "(lower colour depth, or the terminal ignored the palette); "
                            "staying at 4 bits per cell"}
+        # Proven possible, not yet chosen: calibrate times both depths.
         px.palette8 = palette
-        px.bits = 8
-        return {"used": True, "min_separation": separation}
+        return {"proven": True, "min_separation": separation}
+
+    #: Read only, to time full frames at calibration. Every Unix machine has
+    #: it, and its bytes change colour from cell to cell as real data does.
+    PROBE_FILE = "/bin/sh"
+
+    def _choose_depth(self, geom: cc.Geometry) -> dict:
+        """Time a full frame at 4 and at 8 bits, and keep the faster for real reads."""
+        px = self.cfg.pixel_channel
+        t4 = self._frame_seconds(geom, 4)
+        t8 = self._frame_seconds(geom, 8)
+        px.bits, why = cc.choose_bits(t4, t8, cc.frame_capacity(geom, 4),
+                                      cc.frame_capacity(geom, 8))
+        return {"frame_seconds": {"4": None if t4 is None else round(t4, 3),
+                                  "8": None if t8 is None else round(t8, 3)},
+                "why": why}
+
+    def _frame_seconds(self, geom: cc.Geometry, bits: int, frames: int = 4) -> float | None:
+        """Median seconds per full frame at this depth: key, paint, capture, decode.
+
+        Streams the first frames of PROBE_FILE uncompressed, as a long read
+        does, and times the gap between one decoded frame and the next. The
+        first frame waits for a typed command, so it is not counted; neither
+        is a frame that is not full, which paints faster than a full one.
+        """
+        seq = secrets.randbelow(0xFFFF) or 1
+        cap = cc.frame_capacity(geom, bits)
+        self.terminal.send(f"sh {R.sh_path(self.script)} stream {self.PROBE_FILE} {seq} "
+                           f"{geom.cols} {geom.rows} {bits} 0")
+        gaps: list[float] = []
+        last = None
+        try:
+            for index in range(frames):
+                frame = self._await_frame(geom, bits, seq, index, timeout_s=15.0)
+                now = time.monotonic()
+                if last is not None and len(frame.payload) == cap:
+                    gaps.append(now - last)
+                last = now
+                if index + 1 >= min(frames, max(1, frame.total)):
+                    break
+                self._key("n")
+        except (ChannelDecodeError, SkillTimeout, CalibrationInvalid) as exc:
+            log.info("could not time %d-bit frames: %s", bits, exc)
+            return None
+        finally:
+            try:
+                self._key("q")
+                time.sleep(0.2)
+                self._key("ctrl-u")
+            except VVError:
+                pass
+        return statistics.median(gaps) if gaps else None
 
     def _palette(self, bits: int) -> list[list[int]]:
         px = self.cfg.pixel_channel
@@ -248,11 +309,6 @@ class PixelChannel:
             log.warning("could not define the render alias; using full commands")
             self.alias_ready = False
             self._alias_spec = None
-        #: (cols, rows, bits) the alias was defined with. A read at a
-        #: different symbol size -- the automatic fallback does exactly that
-        #: -- must not use it, or the remote side paints one format while
-        #: this side decodes another.
-        self._alias_spec: tuple[int, int, int] | None = None
 
     # -- reading ----------------------------------------------------------
     def read_file(

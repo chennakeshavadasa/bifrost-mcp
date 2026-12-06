@@ -49,6 +49,11 @@ PAL8=$(awk 'BEGIN {
     }
 }')
 PALRESET=$(printf '\033]104\007')
+# Set once a stream has put the lattice in: setting all 256 colours makes the
+# terminal repaint for each that changes, so it is done once per read, and an
+# 8-bit read leaves the lattice in place for the next one. Whatever paints
+# with the default colours puts them back first.
+PAL_SET=0
 
 # Background colour for palette index $1 (0-15).
 _agc() {
@@ -170,7 +175,11 @@ ag_frame() {
     printf "$(_oct $((ck / 16777216 % 256)))$(_oct $((ck / 65536 % 256)))$(_oct $((ck / 256 % 256)))$(_oct $((ck % 256)))" > "$TMPD/frame"
     cat "$TMPD/body" >> "$TMPD/frame"
 
-    if [ "$bits" = 8 ]; then printf '%s' "$PAL8"; else printf '%s' "$PALRESET"; fi
+    if [ "$bits" = 8 ]; then
+        [ "$PAL_SET" = 1 ] || printf '%s' "$PAL8"
+    else
+        printf '%s' "$PALRESET"
+    fi
     od -An -v -tu1 < "$TMPD/frame" | awk -v cols="$cols" -v rows="$rows" \
         -v bits="$bits" -v esc="$ESC" '
     function bg(i) {
@@ -227,6 +236,7 @@ ag_stream() {
     stty -icanon -echo min 1 time 0 2>/dev/null
     idx=0
     total=1
+    if [ "$bits" = 8 ]; then printf '%s' "$PAL8"; PAL_SET=1; fi
     while :; do
         ag_frame "$file" "$seq" "$idx" "$cols" "$rows" "$bits" "$VER"
         k=$(dd bs=1 count=1 2>/dev/null)
@@ -237,8 +247,10 @@ ag_stream() {
         esac
     done
     stty "$old" 2>/dev/null
-    # Every frame has been read: give the window its own colours back.
-    printf '%s' "$PALRESET"
+    # An 8-bit read leaves the lattice in: the next 8-bit read then changes
+    # nothing when it sets it, and a 4-bit frame, a calibration frame or a
+    # signal bar puts the default colours back before it paints.
+    [ "$bits" = 8 ] || printf '%s' "$PALRESET"
 }
 
 # ------------------------------------------------------------------- main
