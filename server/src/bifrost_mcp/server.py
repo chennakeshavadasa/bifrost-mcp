@@ -40,6 +40,8 @@ from .audit import write_artifact as write_audit
 from .opcheck import check as opcheck_devices
 from .opcheck import check_h4 as check_h4_rules
 from .opcheck import parse_op_table
+from .opcheck import device_roles
+from . import smallsignal as smallsignal_mod
 from .opcheck import summarise as opcheck_summary
 from .corners import summarise_corners as corner_summary
 from .corners import vet_spec
@@ -3448,7 +3450,51 @@ def high_sigma_status(name: str) -> str:
     return _dump({**entry["job"].result(), "history": entry["job"].history})
 
 
+@mcp.tool()
+@guarded
+def small_signal(lib: str, cell: str, inputs: list[str], output: str,
+                 op_table: str | None = None, load_cap: str | None = None,
+                 caps: bool = True, ground: list[str] | None = None,
+                 values: dict | None = None, view: str = "schematic") -> str:
+    """A schematic's transfer function as formulas: what sets its gain, poles and zeros.
+
+    Every transistor becomes its small-signal model (gm, gmb, gds and, with
+    caps, Cgs, Cgd, Cdb, Csb); supplies and bias inputs are AC ground; the
+    nodal equations are solved symbolically for Vout/Vin. inputs: one net
+    (single-ended) or two (differential: the first gets +vin/2). Matched
+    devices share symbols, so the answer reads gm_M1/(gds_M1 + gds_M3).
+
+    Give op_table, the file examples/ocean/oppoint.ocn writes (the one
+    check_operating_point reads), for numbers: the DC gain and its formula,
+    every pole and zero exactly, each with the shortest formula within 10 % of
+    it, and this linear model's unity-gain frequency and phase margin. Without
+    it the formulas are exact and uncut. load_cap puts a capacitor on the
+    output ("2p"); values sets any symbol ({"C0": 1e-12}); ground names more
+    AC-ground nets. Reads only. Needs sympy: pip install 'bifrost-mcp[symbolic]'.
+    """
+    circuit, _ = SESSION.read_circuit(lib, cell, view)
+    op = None
+    if op_table:
+        op = parse_op_table(SESSION.read_remote(op_table).text)
+        if not op:
+            return (f"[bad_input] no OP lines in {op_table}: run "
+                    "examples/ocean/oppoint.ocn for this cell first")
+    cl = verify_mod.parse_si(load_cap) if load_cap else None
+    if load_cap and cl is None:
+        return f"[bad_input] load_cap {load_cap!r} is not a capacitance"
+    result = smallsignal_mod.analyse(
+        circuit, list(inputs), output, op=op, caps=caps, load_cap=cl, ground=ground,
+        values=values, roles=device_roles(circuit))
+    result = {"circuit": f"{lib}/{cell}/{view}", **result}
+    if op_table:
+        result["operating_point"] = op_table
+    SESSION.journal.record("small_signal", circuit=result["circuit"], inputs=list(inputs),
+                           output=output, gain=result.get("dc_gain", {}).get("approx"))
+    return _dump(result)
+
+
 # -- gm/ID ------------------------------------------------------------------------
+
 @mcp.tool()
 @guarded
 def gmid_characterise(model: str, polarity: str, lengths: list[float], vdd: float,

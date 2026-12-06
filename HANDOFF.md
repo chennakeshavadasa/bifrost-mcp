@@ -23,7 +23,7 @@ transfer, clipboard off, nothing installable on the EDA box. Bytes come back
 painted as **coloured terminal cells**, CRC-checked. Where a site allows
 more, it finds and uses that instead.
 
-141 tools · 1,300+ unit + 30 integration tests · 8 skills · 17 `/bf-*` commands. The plugin also ships as a Gemini CLI extension (`gemini/`); any MCP client and model works (`docs/any-agent.md`).
+142 tools · 1,300+ unit + 30 integration tests · 8 skills · 17 `/bf-*` commands. The plugin also ships as a Gemini CLI extension (`gemini/`); any MCP client and model works (`docs/any-agent.md`).
 
 Read `docs/concepts.md` for why it is shaped this way, `docs/getting-started.md`
 for a first session.

@@ -11,6 +11,13 @@ placed earlier that day).
 
 ### Added
 
+- **Symbolic small-signal analysis.** `small_signal` solves a schematic's
+  small-signal model for Vout/Vin with sympy (optional extra `symbolic`):
+  matched devices share symbols, supplies and bias inputs are AC ground, and
+  with the operating point every pole and zero is computed exactly with the
+  shortest formula within 10 % of it, the DC gain with its formula, and the
+  model's unity-gain frequency and phase margin. `examples/ocean/oppoint.ocn`
+  also writes `cdb` and `csb`.
 - **A self-validating, release-adaptive SKILL layer.** `skill_selftest` maps
   what agent.il needs from Virtuoso (63 functions over 52 procedures), asks the
   running release which are defined, reads their documented arguments from its

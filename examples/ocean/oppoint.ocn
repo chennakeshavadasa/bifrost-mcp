@@ -37,7 +37,7 @@ procedure( agWriteOpPoint( outPath lib cell )
           ;; Parameters worth having. Anything a device does not define is
           ;; skipped, so this works across device types without a per-PDK table.
           keys = list( "region" "id" "ids" "gm" "gds" "gmb" "vgs" "vds" "vth"
-                       "vdsat" "cgg" "cgs" "cgd" "ron" "i" )
+                       "vdsat" "cgg" "cgs" "cgd" "cdb" "csb" "ron" "i" )
           foreach( inst cv~>instances
             line = ""
             got = nil

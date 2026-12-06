@@ -14,7 +14,7 @@
 
 | | |
 |---|---|
-| [tools.md](tools.md) | All 141 tools, grouped. Generated from the live registry. |
+| [tools.md](tools.md) | All 142 tools, grouped. Generated from the live registry. |
 | [configuration.md](configuration.md) | Every setting and its default. Generated from the dataclasses. |
 | [architecture.md](architecture.md) | The shape of the code, module by module. |
 | [protocol.md](protocol.md) | The wire format: how bytes become coloured cells and back. |

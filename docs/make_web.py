@@ -231,7 +231,7 @@ GROUPS: list[tuple[str, str, list[str]]] = [
     ),
     (
         "Learning the circuit",
-        "A model of every simulation read, sizing by Bayesian optimisation, and rare failure rates by importance sampling, each labelled for what it is.",
+        "A model of every simulation read, sizing by Bayesian optimisation, rare failure rates by importance sampling, and the transfer function as formulas, each labelled for what it is.",
         [
             "surrogate_learn",
             "surrogate_fit",
@@ -242,6 +242,7 @@ GROUPS: list[tuple[str, str, list[str]]] = [
             "high_sigma_start",
             "high_sigma_step",
             "high_sigma_status",
+            "small_signal",
         ],
     ),
     (

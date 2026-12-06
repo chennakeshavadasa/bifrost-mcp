@@ -153,6 +153,17 @@ third of the pattern search's simulations (`benchmark/results/optimisers.json`);
 that is a measurement on formulas, not on a simulator. Its proposal is a point
 that was simulated, never a prediction; report it exactly as above.
 
+## What sets the gain and the poles: the formulas
+
+Before changing a device, know which symbol it is in.
+`small_signal(lib, cell, ["inp", "inn"], "out", op_table=path, load_cap="2p")`
+solves the schematic's small-signal model for Vout/Vin and returns the DC gain
+and every pole and zero, each with the shortest formula within 10 % of the
+exact value (`gm_M1/(gds_M1 + gds_M3)`; matched devices share a symbol). Use
+it to say why a change will help ("the first pole is (gds1+gds3)(gds6+gds7)/
+(Cc*gm6), so raising gm6 moves it down"), and check its phase margin against
+the simulated AC response, which stays the evidence.
+
 ## What the runs so far already say: the surrogate
 
 Every runs table read (`read_sim_table`, `summarise_corners`, `optimise_step`,
