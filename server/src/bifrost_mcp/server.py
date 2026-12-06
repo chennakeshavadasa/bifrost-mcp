@@ -1510,6 +1510,72 @@ def transport_status() -> str:
 
 @mcp.tool()
 @guarded
+def skill_relay(action: str = "status", confirm: bool = False) -> str:
+    """SKILL over SSH with nothing listening on the design server: start, stop, status.
+
+    start (needs confirm=true and a working SSH login): puts ag_relay.sh on the
+    server, has Virtuoso start it as its own child (ag_relayStart, typed once),
+    and keeps one SSH channel open to it. From then on every SKILL call goes
+    through it: the same checksummed ag_rq line that would have been typed,
+    evaluated the same way, with every line of the answer back at once, in
+    one round trip. A call it cannot carry is typed instead. The helper makes
+    two named pipes in ~/.bifrost/relay that only this account can open; no
+    port is opened and no socket listens. stop closes the channel and ends
+    the helper; status says whether it is carrying calls.
+    """
+    from . import assets
+    relay = SESSION.relay
+    if action == "status":
+        return _dump(relay.status())
+    if action == "stop":
+        relay.close()
+        try:
+            out = SESSION.ciw.run("ag_relayStop()", timeout_s=30.0)
+            stopped = out.text
+        except VVError as exc:
+            stopped = f"could not tell Virtuoso to stop it: {exc}"
+        return _dump({"running": False, "virtuoso": stopped})
+    if action != "start":
+        return "[bad_input] action is start, stop or status"
+    SESSION.guard.vet_confirm(confirm, "starting the SKILL relay, a helper process "
+                                       "inside Virtuoso")
+    home = SESSION.cfg.remote.home
+    try:
+        SESSION.ssh.connect()
+    except VVError as exc:
+        return (f"[ssh_unavailable] the relay needs an SSH login to the design server: "
+                f"{exc}. configure_ssh first; until then SKILL is typed, as before")
+    relay.close()
+    upload = SESSION.put_remote(assets.read_asset("ag_relay.sh").encode("ascii"),
+                                f"{home}/ag_relay.sh")
+    started = SESSION.ciw.run("ag_relayStart()", timeout_s=60.0)
+    if not started.ok:
+        return _dump({"running": False, "virtuoso": started.lines,
+                      "note": "Virtuoso could not start the helper; SKILL is typed, as before"})
+    deadline = time.monotonic() + 10.0
+    last = ""
+    while time.monotonic() < deadline:
+        stream, how = SESSION.ssh.open_stream(f"sh {home}/ag_relay.sh bridge")
+        try:
+            relay.attach(stream, f"ssh, {how}")
+            break
+        except VVError as exc:        # the helper is still making its pipes
+            last = str(exc)
+            time.sleep(0.5)
+    if not relay.ready:
+        return _dump({"running": False, "note": last or "the bridge did not answer"})
+    ping = SESSION.ciw.run("ag_ping()")
+    SESSION.journal.record("relay_started", how=relay.how, ping_s=ping.seconds)
+    return _dump({"running": relay.ready, "how": relay.how,
+                  "upload_verified": bool(upload.get("verified", True)),
+                  "ping": {"read_via": ping.source, "seconds": ping.seconds,
+                           "lines": ping.lines},
+                  "note": "every SKILL call now goes through the relay; a call it cannot "
+                          "carry is typed instead"})
+
+
+@mcp.tool()
+@guarded
 def probe_transports() -> str:
     """Measure what this site actually allows, and use what works.
 

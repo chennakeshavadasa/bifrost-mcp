@@ -1,0 +1,180 @@
+"""The SKILL relay: SKILL over SSH with nothing listening on the design server.
+
+There is no Virtuoso here, so a stand-in plays its part: it starts the real
+ag_relay.sh serve as its child (as ag_relayStart does with ipcBeginProcess),
+reads requests from the child's output and answers on its input the way
+agent.il's ag_relayReply does, evaluating each ag_rq line with the fake
+Virtuoso the CIW tests use. The bridge is the real ag_relay.sh bridge,
+started locally instead of over SSH. So the pipes, the framing, the timeouts
+and the fallback to typing are all real; only Virtuoso is not.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+import pytest
+from fake_ciw import FakeVirtuoso
+from test_ciw import build
+
+from bifrost_mcp import relay as relay_mod
+from bifrost_mcp.errors import SkillError
+
+REPO = Path(__file__).resolve().parents[1]
+SCRIPT = REPO / "skill" / "ag_relay.sh"
+AGENT_IL = (REPO / "skill" / "agent.il").read_text()
+
+
+class StandIn:
+    """Virtuoso's side: ag_relay.sh serve as a child, answered like ag_relayReply."""
+
+    def __init__(self, relay_dir: Path, virtuoso: FakeVirtuoso) -> None:
+        self.env = {**os.environ, "AG_RELAY_DIR": str(relay_dir)}
+        self.dir = relay_dir
+        self.virtuoso = virtuoso
+        self.requests: list[str] = []
+        self.child = subprocess.Popen(["sh", str(SCRIPT), "serve"], stdin=subprocess.PIPE,
+                                      stdout=subprocess.PIPE, env=self.env)
+        self.thread = threading.Thread(target=self._loop, daemon=True)
+        self.thread.start()
+        for _ in range(100):
+            if (relay_dir / "serve.pid").exists() and (relay_dir / "req").exists():
+                return
+            time.sleep(0.05)
+        raise AssertionError("ag_relay.sh serve did not make its pipes")
+
+    def _loop(self) -> None:
+        for raw in self.child.stdout:
+            line = raw.decode().rstrip("\n")
+            self.requests.append(line)
+            if line.startswith("ag_rq("):
+                self.virtuoso.feed(line)
+                lines, status = self.virtuoso.lines, self.virtuoso.status
+            else:
+                lines, status = ["relay: refused a line that is not an ag_rq call"], "ERR"
+            tok = self.virtuoso.token
+            reply = f"AGRS {tok} {status} {len(lines)}\n" + "".join(f"{x}\n" for x in lines)
+            reply += f"AGEND {tok}\n"
+            try:
+                self.child.stdin.write(reply.encode())
+                self.child.stdin.flush()
+            except BrokenPipeError:
+                return
+
+    def bridge(self) -> relay_mod.ProcessStream:
+        return relay_mod.ProcessStream(["sh", str(SCRIPT), "bridge"], env=self.env)
+
+    def stop(self) -> None:
+        self.child.kill()
+        self.child.wait()
+
+
+@pytest.fixture
+def stand_in(tmp_path):
+    s = StandIn(tmp_path / "relay", FakeVirtuoso())
+    yield s
+    s.stop()
+
+
+def test_a_call_goes_through_the_pipes_and_comes_back_whole(stand_in) -> None:
+    relay = relay_mod.SkillRelay()
+    relay.attach(stand_in.bridge(), "test")
+    from bifrost_mcp.ciw import Ciw
+    line = Ciw.__new__(Ciw).build_call('ag_getSch("demo_lib" "ota")', "ab12")
+    reply = relay.call(line, "ab12", timeout_s=10)
+    assert reply.status == "OK" and reply.lines[0].startswith("SCH ")
+    assert len(reply.lines) == len(stand_in.virtuoso.netlist())
+    assert stand_in.requests == [line]                        # exactly the line, unchanged
+    for _ in range(5):                                        # the channel stays open
+        assert relay.call(Ciw.__new__(Ciw).build_call("ag_ping()", "cd34"), "cd34",
+                          timeout_s=10).status == "OK"
+    assert relay.calls == 6 and relay.failures == 0
+    relay.close()
+
+
+def test_the_ciw_uses_the_relay_and_types_nothing(stand_in, tmp_path) -> None:
+    ciw, virtuoso, _, _ = build(tmp_path)
+    stand_in.virtuoso = virtuoso
+    typed: list[str] = []
+    original = ciw.link.type_line
+    ciw.link.type_line = lambda text, **kw: (typed.append(text), original(text, **kw))[1]
+    ciw.relay = relay_mod.SkillRelay()
+    ciw.relay.attach(stand_in.bridge(), "test")
+    result = ciw.run("ag_ping()")
+    assert result.source == "relay(test)" and result.ok and result.pages == 1
+    assert typed == [] and virtuoso.calls == ["ag_ping()"]
+    ciw.relay.close()
+
+
+def test_a_corrupted_call_is_refused_through_the_relay_too(stand_in, tmp_path) -> None:
+    ciw, virtuoso, _, _ = build(tmp_path)
+    stand_in.virtuoso = virtuoso
+    ciw.relay = relay_mod.SkillRelay()
+    ciw.relay.attach(stand_in.bridge(), "test")
+    real = ciw.build_call
+
+    def corrupt(expr, token):                     # a wrong checksum: Virtuoso must refuse
+        return re.sub(r'" \d+ ', '" 1 ', real(expr, token), count=1)
+    ciw.build_call = corrupt
+    with pytest.raises(SkillError, match="checksum"):
+        ciw.run("ag_ping()")
+    ciw.relay.close()
+
+
+def test_when_the_helper_goes_calls_are_typed_again(stand_in, tmp_path) -> None:
+    ciw, virtuoso, _, _ = build(tmp_path)
+    stand_in.virtuoso = virtuoso
+    ciw.relay = relay_mod.SkillRelay()
+    ciw.relay.attach(stand_in.bridge(), "test")
+    stand_in.stop()                                   # Virtuoso's helper is gone
+    result = ciw.run("ag_ping()", timeout_s=2.0)
+    assert result.source != "relay(test)" and result.ok   # typed, and still answered
+    assert ciw.relay.ready is False and ciw.relay.failures == 1
+
+
+def test_the_bridge_says_so_when_the_helper_is_not_running(tmp_path) -> None:
+    env = {**os.environ, "AG_RELAY_DIR": str(tmp_path / "none")}
+    relay = relay_mod.SkillRelay()
+    with pytest.raises(relay_mod.RelayDown, match="not running"):
+        relay.attach(relay_mod.ProcessStream(["sh", str(SCRIPT), "bridge"], env=env), "test")
+
+
+def test_the_pipes_are_only_this_accounts(stand_in) -> None:
+    assert oct(stand_in.dir.stat().st_mode & 0o777) == "0o700"
+    for name in ("req", "resp"):
+        st = (stand_in.dir / name).stat()
+        assert oct(st.st_mode & 0o777) == "0o600"
+
+
+# ------------------------------------------------------------- agent.il's half
+def test_agent_il_answers_in_the_format_the_client_reads() -> None:
+    header = re.search(r'sprintf\(nil "(AGRS [^"]*)\\n"', AGENT_IL).group(1)
+    end = re.search(r'sprintf\(nil "(AGEND [^"]*)\\n"', AGENT_IL).group(1)
+    assert relay_mod.HEADER_RE.match(header.replace("%s", "ab12", 1).replace("%s", "OK", 1)
+                                     .replace("%d", "3"))
+    assert relay_mod.END_RE.match(end.replace("%s", "ab12"))
+
+
+def test_agent_il_evaluates_only_ag_rq_lines_and_through_ag_rq() -> None:
+    body = AGENT_IL[AGENT_IL.index("procedure( ag_relayServe("):]
+    body = body[:body.index("\nprocedure(", 1)]
+    assert 'substring(line 1 6) == "ag_rq("' in body and "evalstring(line)" in body
+    assert "refused a line that is not an ag_rq call" in body
+    emit = AGENT_IL[AGENT_IL.index("procedure( ag_emit("):]
+    assert "ag_status = status" in emit[:emit.index("\nprocedure(", 1)]
+
+
+def test_nothing_listens() -> None:
+    text = SCRIPT.read_text() + AGENT_IL[AGENT_IL.index(";; ---------------------------------"
+                                                       "--------------------------------- relay"):]
+    # Code only: the comments say what is not there, and may name it.
+    script = "\n".join(line for line in text.splitlines()
+                       if not line.strip().startswith(("#", ";")))
+    for word in ("socket", "listen", "nc ", "netcat", "socat", "ipcBeginProcess(cmd \"localhost"):
+        assert word not in script
+    assert "mkfifo -m 600" in script and "chmod 700" in script

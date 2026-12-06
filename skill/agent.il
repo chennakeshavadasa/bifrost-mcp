@@ -187,6 +187,7 @@ procedure( ag_writePage(n status)
 procedure( ag_emit(lines @optional (status "OK"))
   ;; Publish LINES as the result of the call in flight.
   ag_lines = if( listp(lines) then lines else list(ag_str(lines)))
+  ag_status = status
   ag_writePage(1 status)
   t)
 
@@ -1046,6 +1047,91 @@ procedure( ag_setDryRun(flag)
   ag_dryRun = flag
   ag_log("dryRun" ag_str(flag))
   ag_emit(list(sprintf(nil "dry run is now %s" ag_str(ag_dryRun)))))
+
+;; ------------------------------------------------------------------ relay
+;;
+;; SKILL over SSH, with nothing listening on this machine.  ag_relayStart()
+;; starts ag_relay.sh as a child of this Virtuoso (ipcBeginProcess).  The
+;; helper passes each request from a named pipe in ag_home/relay (mode 600:
+;; only this account can open it) to ag_relayData, and carries the answer
+;; back.  A request is exactly the line Bifrost would otherwise have typed,
+;; an ag_rq call with its checksum, and is evaluated through ag_rq; any other
+;; line is refused.  Every line of the answer goes back at once, so a long
+;; result needs no paging.  No port is opened.
+
+unless( boundp('ag_relayChild) ag_relayChild = nil)
+ag_relayBuf = ""
+ag_status = "OK"
+
+procedure( ag_relayStart()
+  let( (cmd)
+    if( and(ag_relayChild ag_safe('ipcIsAliveProcess(ag_relayChild))) then
+        ag_emit(list("RELAY already running"))
+      else
+        progn(
+          ag_relayBuf = ""
+          cmd = sprintf(nil "sh %s/ag_relay.sh serve" ag_home)
+          ag_log("relay" cmd)
+          ag_relayChild = ag_safe('ipcBeginProcess(cmd "" 'ag_relayData
+                                                    'ag_relayErr 'ag_relayDone))
+          if( ag_relayChild then
+              ag_emit(list("RELAY started"))
+            else
+              ag_emit(list("RELAY could not start ag_relay.sh") "ERR"))))
+    t))
+
+procedure( ag_relayStop()
+  when( ag_relayChild
+    ag_log("relay" "stop")
+    ag_safe('ipcKillProcess(ag_relayChild))
+    ag_relayChild = nil)
+  ag_emit(list("RELAY stopped")))
+
+procedure( ag_relayData(child data)
+  ;; The helper's output: requests, one per line, possibly in pieces.
+  let( (rest pos line)
+    ag_relayBuf = strcat(ag_relayBuf data)
+    rest = index(ag_relayBuf "\n")
+    while( rest
+      pos = strlen(ag_relayBuf) - strlen(rest)
+      line = if( pos > 0 then substring(ag_relayBuf 1 pos) else "")
+      ag_relayBuf = if( strlen(rest) > 1 then substring(rest 2) else "")
+      ag_relayServe(child line)
+      rest = index(ag_relayBuf "\n"))
+    t))
+
+procedure( ag_relayServe(child line)
+  ;; Only a checksummed call is evaluated, exactly as a typed one would be.
+  if( and(strlen(line) > 7 substring(line 1 6) == "ag_rq(") then
+      progn(
+        ag_status = "ERR"
+        ag_lines = list("relay: the call raised before it answered")
+        errset(evalstring(line) nil))
+    else
+      progn(
+        ag_lines = list("relay: refused a line that is not an ag_rq call")
+        ag_status = "ERR"))
+  ag_relayReply(child))
+
+procedure( ag_relayReply(child)
+  ;; The answer: a header, every line, an end marker; written in pieces of a
+  ;; few kilobytes rather than a line at a time.
+  let( (chunk)
+    chunk = sprintf(nil "AGRS %s %s %d\n" ag_curTok ag_status length(ag_lines))
+    foreach( line ag_lines
+      chunk = strcat(chunk line "\n")
+      when( strlen(chunk) > 4000
+        ipcWriteProcess(child chunk)
+        chunk = ""))
+    ipcWriteProcess(child strcat(chunk sprintf(nil "AGEND %s\n" ag_curTok)))
+    t))
+
+procedure( ag_relayErr(child data)
+  ag_log("relay" data))
+
+procedure( ag_relayDone(child status)
+  ag_log("relay" sprintf(nil "helper ended %L" status))
+  ag_relayChild = nil)
 
 ;; Announce readiness through the normal channel, so that loading this file is
 ;; itself observable from the laptop.

@@ -364,6 +364,19 @@ Two machines that share the simulation directory are enough.
       back (or run `skill_selftest` again).
 - [ ] `bifrost selftest` from a shell exits 0 with one summary line.
 
+### 7s. The SKILL relay (never run against a real Virtuoso)
+
+- [ ] With SSH configured, `skill_relay("start", confirm=true)`: the CIW shows
+      one typed `ag_relayStart()`; the result's ping says `read_via:
+      relay(ssh, ...)`.
+- [ ] `ls -l ~/.bifrost/relay` on the server: two pipes, mode `prw-------`,
+      in a directory `drwx------`; `ss -lntp` shows nothing new listening.
+- [ ] `get_schematic` on a 200-instance cell comes back in one call, every
+      line, and matches the typed read.
+- [ ] A call while a modal form is open times out and is typed instead;
+      `skill_relay("status")` then says it is down; start it again.
+- [ ] Quit Virtuoso: the pipes are gone within a few seconds.
+
 ### 8. Simulation
 
 - [ ] `run_ocean("<a short ocean script>", confirm=true)` returns immediately.

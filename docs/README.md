@@ -14,11 +14,12 @@
 
 | | |
 |---|---|
-| [tools.md](tools.md) | All 142 tools, grouped. Generated from the live registry. |
+| [tools.md](tools.md) | All 143 tools, grouped. Generated from the live registry. |
 | [configuration.md](configuration.md) | Every setting and its default. Generated from the dataclasses. |
 | [architecture.md](architecture.md) | The shape of the code, module by module. |
 | [protocol.md](protocol.md) | The wire format: how bytes become coloured cells and back. |
 | [calibration.md](calibration.md) | What calibration measures, and why it is measured rather than configured. |
+| [relay.md](relay.md) | SKILL over SSH with nothing listening on the design server: how the relay works and fails safe. |
 | [selftest.md](selftest.md) | How Bifrost checks a Virtuoso release before relying on it, and what it refuses there. |
 
 ## When it misbehaves

@@ -23,7 +23,7 @@ transfer, clipboard off, nothing installable on the EDA box. Bytes come back
 painted as **coloured terminal cells**, CRC-checked. Where a site allows
 more, it finds and uses that instead.
 
-142 tools · 1,300+ unit + 30 integration tests · 8 skills · 17 `/bf-*` commands. The plugin also ships as a Gemini CLI extension (`gemini/`); any MCP client and model works (`docs/any-agent.md`).
+143 tools · 1,300+ unit + 30 integration tests · 8 skills · 17 `/bf-*` commands. The plugin also ships as a Gemini CLI extension (`gemini/`); any MCP client and model works (`docs/any-agent.md`).
 
 Read `docs/concepts.md` for why it is shaped this way, `docs/getting-started.md`
 for a first session.
@@ -85,7 +85,7 @@ explicitly, knowing that.
 
 1. ~~Make the repo public.~~ Done by 2026-12-05 (BACKLOG item 1).
 2. **Validate against real Virtuoso.** *Still the most important item.* None
-   of the 52 SKILL procedures, none of the generated OCEAN, no DRC/LVS, no
+   of the 59 SKILL procedures, none of the generated OCEAN, no DRC/LVS, no
    Maestro call has ever run against a real CIW. `docs/manual-test-checklist.md`
    is the script. Expect the first real session to be a debugging session.
 

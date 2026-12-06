@@ -397,6 +397,24 @@ class SshLink:
             notes=[f"over ssh ({self._how or 'ssh binary'})"],
         )
 
+    def open_stream(self, command: str):
+        """A two-way stream to a long-running command: the SKILL relay's bridge.
+
+        Returns (stream, how). Same guards as run(); the stream stays open
+        until closed, so each line sent costs one round trip, not a login.
+        """
+        from .relay import ChannelStream, ProcessStream
+        from .shell import vet
+
+        self.guard.check_stop()
+        vet(command)
+        self.guard.vet_text(command)
+        if self._client is not None:
+            channel = self._client.get_transport().open_session()
+            channel.exec_command(command)
+            return ChannelStream(channel), "paramiko"
+        return ProcessStream(ssh_argv(self.target, command)), "ssh binary"
+
     def _sftp_do(self, work):
         """Run *work* on a cached SFTP channel, reopening once if it is dead.
 

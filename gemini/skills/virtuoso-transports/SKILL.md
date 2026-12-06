@@ -85,3 +85,17 @@ outside), `ssh` (from here) or `primary` (the design server itself).
 `farm_hosts(probe=true)` gives each machine its own stack: a channel that runs
 commands, and the shared simulation directory, proved with a nonce read there
 and an acknowledgement read back here. The corner workflow is `/bf-corners`.
+
+## SKILL itself, over SSH: the relay
+
+With SSH working, SKILL calls need not be typed into the CIW either.
+`skill_relay("start", confirm=true)` has Virtuoso start a small helper as its
+own child process; Bifrost keeps one SSH channel open to it, and every SKILL
+call then goes through it in one round trip, checksummed and evaluated exactly
+as a typed call, with every page of the answer at once. Nothing listens on
+the design server: the helper talks through two named pipes in
+`~/.bifrost/relay` that only this account can open. Say that when you offer
+it. If the relay fails, calls are typed again by themselves;
+`skill_relay("status")` says which is happening, and each result says
+which channel it was read through.
+

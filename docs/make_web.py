@@ -110,7 +110,7 @@ GROUPS: list[tuple[str, str, list[str]]] = [
     (
         "Channels",
         "Measuring which channels a site allows, and choosing one.",
-        ["probe_transports", "transport_status", "pin_transport", "configure_ssh"],
+        ["probe_transports", "transport_status", "pin_transport", "configure_ssh", "skill_relay"],
     ),
     (
         "Safety and the PDK boundary",

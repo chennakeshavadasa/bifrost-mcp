@@ -11,6 +11,11 @@ placed earlier that day).
 
 ### Added
 
+- **The SKILL relay: SKILL over SSH with nothing listening.** `skill_relay`
+  has Virtuoso start `ag_relay.sh` as its own child and keeps one SSH channel
+  open to it; each SKILL call is the same checksummed `ag_rq` line, in one
+  round trip, with every line of the answer at once, through two named pipes
+  only the account can open. A call it cannot carry is typed. `docs/relay.md`.
 - **Symbolic small-signal analysis.** `small_signal` solves a schematic's
   small-signal model for Vout/Vin with sympy (optional extra `symbolic`):
   matched devices share symbols, supplies and bias inputs are AC ground, and

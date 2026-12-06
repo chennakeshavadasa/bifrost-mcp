@@ -116,6 +116,7 @@ def adler_pair(text: str) -> tuple[int, int]:
 
 class Ciw:
     #: See __init__; class-level too, for a Ciw made without one.
+    relay = None
     release: str | None = None
     gate: "selftest.Gate | None" = None
     _looked = False
@@ -247,6 +248,9 @@ class Ciw:
         call = self.build_call(expr, token)
         started = time.monotonic()
 
+        relayed = self._via_relay(expr, call, token, timeout_s)
+        if relayed is not None:
+            return relayed
         self.link.type_line(call, focus_point=self._input_point())
         self.journal.record("skill", token=token, expr=expr)
 
@@ -265,6 +269,29 @@ class Ciw:
                 "it (checksum mismatch). Nothing was changed. Raise "
                 "typing.key_delay_s and retry.\n" + result.text
             )
+        return result
+
+    def _via_relay(self, expr: str, call: str, token: str, timeout_s: float):
+        """The call over the SKILL relay (relay.py), when it is up; None to type it."""
+        from .relay import RelayDown
+        relay = self.relay
+        if relay is None or not relay.ready:
+            return None
+        try:
+            reply = relay.call(call, token, timeout_s=timeout_s)
+        except RelayDown as exc:
+            log.warning("%s", exc)
+            self.journal.record("relay_down", token=token, why=str(exc))
+            return None
+        self.journal.record("skill", token=token, expr=expr, via="relay")
+        result = SkillResult(token, reply.status, page=1, pages=1, lines=reply.lines,
+                             source=f"relay({relay.how})", seconds=reply.seconds)
+        self.journal.record("skill_result", token=token, status=result.status,
+                            source=result.source, lines=len(result.lines))
+        if result.status == "ERRCK":
+            raise SkillError(
+                "Virtuoso received a corrupted expression and refused to evaluate "
+                "it (checksum mismatch). Nothing was changed.\n" + result.text)
         return result
 
     # -- the compatibility gate ------------------------------------------

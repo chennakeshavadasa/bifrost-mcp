@@ -18,7 +18,7 @@ from pathlib import Path
 
 from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 
-ASSETS = ("agent.il", "ag_px.sh")
+ASSETS = ("agent.il", "ag_px.sh", "ag_relay.sh")
 
 
 class SkillAssetHook(BuildHookInterface):

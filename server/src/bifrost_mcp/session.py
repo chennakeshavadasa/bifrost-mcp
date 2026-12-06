@@ -80,6 +80,9 @@ class Session:
         self.shell = RemoteShell(self.terminal, self.pixel, self.cfg,
                                  self.guard, self.journal)
         self.skill = SkillApi(self.ciw, self.guard)
+        from .relay import SkillRelay
+        self.relay = SkillRelay()
+        self.ciw.relay = self.relay
         # The shell exists now, so a CIW timeout can ask X what is on screen
         # instead of guessing from pixels.
         self.ciw.dialog_probe = self.find_dialogs
