@@ -176,23 +176,25 @@ BACKLOG items 31 and 32 say what is left. For Channel v2: calibration now choose
    shipped: Nagle's algorithm held a batch's second write for about a round
    trip (`ChannelStream` now sets `TCP_NODELAY`; fifty calls over 20 ms,
    58.7 to 38.4 ms in the check), and the TCP relay's `FrameSkillStream`
-   holds one line, so a batch would have lost lines (`Stream.pipelines`:
-   `call_many` goes one call at a time there). `benchmark/tasks/race.py`
-   (46dc4ad) replays review (9 calls, 3 waves), resize (10 calls, 3 waves)
-   and fifty calls through all three tools, one at a time and merged by
-   hand, Bifrost also pipelined; `benchmark/results/tasks.json`, REPORT.md
-   section 6, `figures/tasks_network.svg`. Over 20 ms, fifty calls: 1,141 ms
-   one at a time, 34.7 ms pipelined (ROADMAP mark: under 60). Honestly: run
-   the same way, skillbridge was 1 to 9 % ahead of Bifrost; each at its best
-   the two finished every task within 6.15 ms of each other;
-   virtuoso-bridge-lite took 3.9× to 4.1× as long. The section is kept off
+   held one line, so a batch would have lost lines (`Stream.pipelines`; since
+   3e57861 the TCP relay takes a batch in one exchange, `skill_many`).
+   `benchmark/tasks/race.py` replays review (9 calls, 3 waves), resize (10
+   calls, 3 waves) and fifty calls through all three tools, one at a time
+   and merged by hand, Bifrost also pipelined, and the review again with SSH
+   closed (task 5, item e below); `benchmark/results/tasks.json`, REPORT.md
+   section 6, `figures/tasks_network.svg`. Latest run (code at 74a9a85, 52
+   rows, 0 of 780 runs with an error), over 20 ms: fifty calls 1,162 ms one
+   at a time, 38.2 ms pipelined (ROADMAP mark: under 60). Honestly: run the
+   same way, skillbridge was 3 to 11 % ahead of Bifrost; each at its best
+   the two finished every task within 7.17 ms of each other;
+   virtuoso-bridge-lite took 4.0× to 4.1× as long. The section is kept off
    the website (`web_page` drops it) until the owner asks. Left: a
    `skill_batch` tool and `Ciw.run_many` (ciw.py is session A's file: ask
-   first), pipelining over the TCP relay (a batch op in `ag_tcp.py`), race
-   tasks 3 to 5, the live mode. Rerun: `taskset -c 0,1
-   /opt/bench/venv/bin/python benchmark/tasks/race.py --vbl <dir>
-   --skillbridge <dir>` on the competitor recipe below (about 5 minutes),
-   then `python3 benchmark/summarise.py`.
+   first), race tasks 3 and 4, task 5 with nothing but the VNC desktop, the
+   live mode. Rerun: `taskset -c 0,1 /opt/bench/venv/bin/python
+   benchmark/tasks/race.py --vbl <dir> --skillbridge <dir>` on the
+   competitor recipe below (about 7 minutes), then `python3
+   benchmark/summarise.py`.
 
    **Overnight, 2026-12-06 (owner asleep: "keep working and finish the
    tasks", "keep committing as things get done").** In order; each item is
@@ -224,6 +226,23 @@ BACKLOG items 31 and 32 say what is left. For Channel v2: calibration now choose
       call, as it means a second relay to keep.
    d. Not without the owner: a `skill_batch` tool and `Ciw.run_many` (ciw.py
       is session A's, docs/ the other session's); the race on the website.
+   e. Done (code 74a9a85; results with the next commit): race task 5, the
+      review with SSH closed and the network open. Bifrost through its TCP
+      relay; virtuoso-bridge-lite straight to its daemon over the network:
+      it has a network mode (`VB_DAEMON_LISTEN_ALL=1`, in its .env template
+      and ramic_bridge.il), so the report's capability rows no longer say it
+      needs SSH (site corrected too, portfolio bc369fe, all four checks
+      passed); skillbridge cannot connect (`python_server.py` binds
+      localhost). That client opens a TCP connection per call, so
+      `delay.py --handshake`, only in front of its daemon, charges each
+      connection its handshake (checked: 21.6 to 42.0 ms a connection at
+      20 ms). Over 20 ms, one call at a time: Bifrost 213 ms,
+      virtuoso-bridge-lite 410 ms (about 2.1 round trips a call); merged by
+      hand 72.7 and 149 ms; Bifrost pipelined 76.4 ms; Bifrost's TCP relay
+      within 2.41 ms of its SSH path. Its frames are signed (HMAC), not
+      encrypted (no TLS in its source at 78a616f). Not timed: the VNC-only
+      case (Bifrost types into the CIW; the rig has none) and either tool's
+      setup with SSH closed.
 
 ## Done: the competitor comparison, with Bifrost's relays (2026-12-06)
 

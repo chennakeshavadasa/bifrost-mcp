@@ -23,9 +23,13 @@ Measured, over a 20 ms round trip, against a stand-in Virtuoso
   a short call takes 21.6. Nobody will ever be 200× faster per call, us
   included.
 - Where only a VNC desktop reaches the server, neither of the others connects
-  at all.
+  at all. Where SSH is closed but the network is open, skillbridge cannot
+  connect (it listens on localhost only); virtuoso-bridge-lite can, with its
+  daemon set to listen on the network. Reviewing a cell there over 20 ms,
+  one call at a time: Bifrost through its TCP relay 213 ms,
+  virtuoso-bridge-lite 410 ms (section 6 of the report, task 5).
 - Whole tasks, measured (section 6 of the report): each at its best,
-  Bifrost and skillbridge finished every task within about 6 ms of each
+  Bifrost and skillbridge finished every task within about 7 ms of each
   other, and virtuoso-bridge-lite took about 4× as long. That is the
   baseline the layers below have to multiply.
 - So the leap has to come from the task: how many round trips, model turns
@@ -105,7 +109,9 @@ a checker for the right answer:
 2. Edit: resize a differential pair so both halves change or neither does.
 3. Size: meet the 5T OTA spec at least power.
 4. Yield: a 5-sigma failure rate at 5 corners.
-5. VNC only: task 1 with SSH closed.
+5. VNC only: task 1 with SSH closed. (Raced where the network is still
+   open; with nothing but the VNC desktop Bifrost types into the CIW, which
+   needs a CIW on the rig.)
 
 Two modes. **Scripted:** replay the tool calls a careful agent makes, through
 each tool, to time the bridge itself; cheap, repeatable, fit for CI.
@@ -125,15 +131,20 @@ and no NDA material: everything runs against the stand-in Virtuoso
 1. **The task race, scripted mode** (`benchmark/tasks/race.py`). Built
    2026-12-06: tasks 1 and 2 and a check of fifty independent calls, through
    Bifrost and both competitors, one call at a time and merged by hand, and
-   Bifrost pipelined; round trips and wall time are in `benchmark/REPORT.md`
-   section 6. Left: tasks 3 to 5, and the live mode.
+   Bifrost pipelined; and task 5 where SSH is closed but the network open
+   (Bifrost's TCP relay against virtuoso-bridge-lite's daemon on the
+   network; skillbridge cannot connect). Round trips and wall time are in
+   `benchmark/REPORT.md` section 6. Left: tasks 3 and 4, task 5 with nothing
+   but the VNC desktop (Bifrost typing into the CIW: the rig needs a CIW),
+   and the live mode.
 2. **Pipelining in the relay client** (`server/src/bifrost_mcp/relay.py`).
    `SkillRelay.call_many` is built (2026-12-06): it sends independent calls
-   together and matches each answer to its call by token. Fifty calls over a
-   20 ms round trip took 34.7 ms, against 1,141 ms one at a time (stand-in;
-   the mark was under 60 ms). Left: a `skill_batch` tool and `Ciw.run_many`,
-   so an agent can send a batch; and the TCP relay, whose frames carry one
-   line per request, so `call_many` sends one call at a time over it.
+   together and matches each answer to its call by token. In the race,
+   fifty calls over a 20 ms round trip took 38.2 ms, against 1,162 ms one at
+   a time (stand-in; the mark was under 60 ms). Over the TCP relay a batch
+   goes in one exchange (`skill_many`, 2026-12-06): fifty calls over 20 ms
+   took 32.7 ms in a check, against 1,114 ms before. Left: a `skill_batch` tool and `Ciw.run_many`,
+   so an agent can send a batch.
 3. **The mirror** (a new `server/src/bifrost_mcp/mirror.py`). Keep each
    `get_schematic` result by library, cell and view, with a change stamp;
    our own `tx_commit` updates it; one cheap "changed since?" call per turn.
