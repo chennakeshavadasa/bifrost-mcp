@@ -194,6 +194,22 @@ BACKLOG items 31 and 32 say what is left. For Channel v2: calibration now choose
    --skillbridge <dir>` on the competitor recipe below (about 5 minutes),
    then `python3 benchmark/summarise.py`.
 
+   **Overnight, 2026-12-06 (owner asleep: "keep working and finish the
+   tasks", "keep committing as things get done").** In order; each item is
+   pushed when checked, and ticked here:
+   a. Pipelining over Bifrost's other SKILL paths: time the ssh-binary path
+      pipelined (OpenSSH's client keeps Nagle on for a command without a
+      terminal); fix in relay.py only if it stays safe, else write it down.
+   b. Pipelining over the TCP relay: a batch op in `skill/ag_tcp.py` and
+      `FrameSkillStream`, falling back to one line at a time with an older
+      helper; tests; timed.
+   c. Where Bifrost is 1 to 9 % behind skillbridge in the race: profile;
+      remove real waste in the relay if there is any; then rerun the race
+      (and, if relay code changed, the competitor benchmark and the site's
+      benchmark page, with the four site checks).
+   d. Not without the owner: a `skill_batch` tool and `Ciw.run_many` (ciw.py
+      is session A's, docs/ the other session's); the race on the website.
+
 ## Done: the competitor comparison, with Bifrost's relays (2026-12-06)
 
 Measured 2026-12-06 at bifrost-mcp 9b9540c, after the relay and short-call
