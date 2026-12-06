@@ -9,19 +9,21 @@ to prove it. Every number below says whether it was measured or is a target.
 ## Where we stand
 
 Measured, over a 20 ms round trip, against a stand-in Virtuoso
-(`benchmark/REPORT.md`, section 5):
+(`benchmark/REPORT.md`, section 5; the run of 2026-12-06 18:40 at 8da6d9a):
 
 | | Bifrost | virtuoso-bridge-lite | skillbridge |
 |---|---|---|---|
-| Open the SKILL path, first call | 253 ms | 1,675 ms | 296 ms |
-| A short SKILL call | 21.6 ms | 85.4 ms | 21.0 ms |
-| A SKILL call returning 1 MB | 35.4 ms | 292 ms | 50.4 ms |
+| Open the SKILL path, first call | 267 ms | 1,683 ms | 324 ms |
+| A short SKILL call | 22.6 ms | 87.8 ms | 22.0 ms |
+| A SKILL call returning 1 MB | 38.6 ms | 361 ms | 54.8 ms |
 
-- Per call, Bifrost is 4× to 8× ahead of virtuoso-bridge-lite. Against
-  skillbridge it is ahead at opening and at 1 MB, and 0.6 ms behind at a
-  short call. That is near the end of the road: one round trip is 20 ms and
-  a short call takes 21.6. Nobody will ever be 200× faster per call, us
-  included.
+- Per call, Bifrost is 4× to 9× ahead of virtuoso-bridge-lite. Against
+  skillbridge it is ahead at opening, 0.7 ms behind at a short call and
+  3.3 ms behind with a 100 kB answer; with 1 MB there is no clear winner
+  (skillbridge's times fell into two groups, its quick ones faster than
+  Bifrost's median). That is near the end of the road: one round trip is
+  20 ms and a short call takes 22.6. Nobody will ever be 200× faster per
+  call, us included.
 - Where only a VNC desktop reaches the server, neither of the others connects
   at all. Where SSH is closed but the network is open, skillbridge cannot
   connect (it listens on localhost only); virtuoso-bridge-lite can, with its
@@ -77,8 +79,8 @@ journal records every call; the reuse is to be built and measured.
 ## How they multiply: three tasks
 
 1. **Review a 200-device cell over a 30-turn session** (reads). With
-   virtuoso-bridge-lite, about 300 reads at 85.4 ms: 26 s spent waiting on
-   the bridge. With the mirror: one sync (a 1 MB answer took 35.4 ms,
+   virtuoso-bridge-lite, about 300 reads at 87.8 ms: 26 s spent waiting on
+   the bridge. With the mirror: one sync (a 1 MB answer took 38.6 ms,
    measured) and 300 local reads (target under 0.1 ms each): about 0.07 s,
    about 400×.
 2. **Size an OTA to its spec at least power** (model turns). Measured on the

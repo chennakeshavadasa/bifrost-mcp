@@ -296,6 +296,18 @@ benchmark page carries it as section 4; the pixel channel section stays in
 REPORT.md only. Rerun with the recipe below, then
 `python3 benchmark/summarise.py --web <portfolio>/src/pages/bifrost/benchmark.md`.
 
+Rerun 2026-12-06 18:40 at 8da6d9a, after `TCP_NODELAY` in the TCP relay
+(88 rows, no errors; a fresh container on which every tool ran 3 to 20 %
+slower than at 09:00, so compare within a run). Opening the TCP relay with
+a first SKILL call: 147.75 to 91.16 ms over 20 ms, 46.26 to 4.24 ms on one
+machine (`competitors_before_nodelay.json` keeps the 9b9540c run for that
+before and after, which the report now gives). Over 20 ms: Bifrost fastest
+at opening SKILL (267 ms; skillbridge 324, virtuoso-bridge-lite 1,683);
+skillbridge at a short call (22.0 against 22.6 ms) and now at 100 kB (23.1
+against 26.3 ms: all its calls were quick this time); 1 MB no clear winner
+(skillbridge's calls in two groups, 3 of 10 near 34 ms; its median 54.8
+against Bifrost's 38.6). The site page was republished from it.
+
 Fixed 2026-12-06, after the benchmark found 4-bit cells reading faster than
 8-bit while calibration chose 8: every 8-bit read reset the 256-colour
 palette when it ended, so the next one paid about 0.7 s to set it again, and
