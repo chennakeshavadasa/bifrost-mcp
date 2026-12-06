@@ -17,6 +17,15 @@ each task in every way it can:
   its own token, checksum, status and journal record, vetted by the guard
   first, as ``Ciw.run`` does for one call.
 
+Task 5 of the roadmap, the review with SSH closed (``review_no_ssh``), runs
+through what each tool has left when SSH is closed and the network between
+the two machines is open: Bifrost its TCP relay (TLS, its certificate
+pinned), virtuoso-bridge-lite its daemon reached over the network
+(``VB_DAEMON_LISTEN_ALL=1``, a connection per call). skillbridge cannot
+connect: its server listens on localhost or a Unix socket only. Where nothing
+but the VNC desktop reaches the server, Bifrost types each call into the CIW;
+the rig has no CIW, so that case is not timed.
+
 The answers come from the stand-in Virtuoso (``benchmark/competitors/standin.py``),
 not a real one. A read of N bytes is ``benchBytes(N)``; a wave merged by hand
 is ``benchMany(N M ...)``. The answer sizes are assumptions, listed with each
@@ -52,16 +61,19 @@ sys.path.insert(0, str(REPO / "benchmark" / "competitors"))
 import bench  # noqa: E402
 from standin import payload  # noqa: E402
 
+REVIEW = [
+    [("the cell's instances with their parameters", 20_000),
+     ("its nets with the terminals on each", 10_000)],
+    [(f"device M{i}: its terminals and parameters", 400) for i in range(1, 7)],
+    [("the bias cell that feeds the mirror", 20_000)],
+]
+
 #: Each task: what it is, and its waves of (call, answer size in bytes).
+#: ``ssh``: False for a task run with SSH closed.
 TASKS = {
     "review": {
         "what": "Review a cell for a mismatched pair and a badly built mirror",
-        "waves": [
-            [("the cell's instances with their parameters", 20_000),
-             ("its nets with the terminals on each", 10_000)],
-            [(f"device M{i}: its terminals and parameters", 400) for i in range(1, 7)],
-            [("the bias cell that feeds the mirror", 20_000)],
-        ],
+        "waves": REVIEW,
     },
     "resize": {
         "what": "Resize a differential pair, both halves, and read the values back",
@@ -77,7 +89,18 @@ TASKS = {
                 "when they take under 60 ms over a 20 ms round trip)",
         "waves": [[(f"call {i + 1}", 1) for i in range(50)]],
     },
+    "review_no_ssh": {
+        "what": "The review with SSH closed (ROADMAP.md task 5) and the network between "
+                "the two machines open: each tool through what it has left",
+        "waves": REVIEW,
+        "ssh": False,
+    },
 }
+
+#: Why a tool has no row for a task run with SSH closed.
+CANNOT = {"skillbridge": "its server listens on localhost or a Unix socket only "
+                         "(python_server.py), so with SSH closed no client on another "
+                         "machine reaches it"}
 
 WAYS = {
     "one": "One call at a time",
@@ -180,11 +203,13 @@ def right(tool, task: dict, way: str, got) -> bool:
 
 
 def race(setup, rtt: int, args, token: str) -> list[dict]:
-    tools = [bench.BifrostSkill(setup, "paramiko"), bench.VblSkill(setup, token),
-             bench.SkillbridgeSkill(setup, False)]
+    # Over SSH, each tool's default path; with SSH closed, what each has left.
+    over_ssh = [bench.BifrostSkill(setup, "paramiko"), bench.VblSkill(setup, token),
+                bench.SkillbridgeSkill(setup, False)]
+    no_ssh = [bench.BifrostSkill(setup, "tcp"), bench.VblSkill(setup, token, direct=True)]
     acc: dict = {}
     try:
-        for tool in tools:
+        for tool in over_ssh + no_ssh:
             tool.open()
             call(tool, "plus(1 1)")          # warm: opening is bench.py's connect_skill
         # Rounds interleaved: each round runs every task, way and tool once,
@@ -192,24 +217,24 @@ def race(setup, rtt: int, args, token: str) -> list[dict]:
         for _ in range(args.repeats):
             for name, task in TASKS.items():
                 for way in WAYS:
-                    for tool in tools:
+                    for tool in over_ssh if task.get("ssh", True) else no_ssh:
                         if way == "pipelined" and tool.tool != "Bifrost":
                             continue
                         dt, got, exc = bench.timed(lambda: run_task(tool, task, way))
                         good = exc is None and right(tool, task, way, got)
                         if exc is not None:
                             print(f"    {tool.tool} {name} {way}: {exc}", flush=True)
-                        times, errors = acc.get((name, way, tool.tool), ([], 0))
-                        acc[(name, way, tool.tool)] = (times + [dt], errors + (not good))
+                        times, errors, _ = acc.get((name, way, tool.tool), ([], 0, ""))
+                        acc[(name, way, tool.tool)] = (times + [dt], errors + (not good),
+                                                       tool.how)
     finally:
-        for tool in tools:
+        for tool in over_ssh + no_ssh:
             tool.close()
     rows = []
-    for (name, way, tool_name), (times, errors) in acc.items():
-        tool = next(t for t in tools if t.tool == tool_name)
+    for (name, way, tool_name), (times, errors, how) in acc.items():
         ms = [round(t * 1000.0, 2) for t in times]
         rows.append({"rtt_ms": rtt, "task": name, "way": way, "tool": tool_name,
-                     "how": tool.how, "requests": requests(TASKS[name], way),
+                     "how": how, "requests": requests(TASKS[name], way),
                      "waits": waits(TASKS[name], way), "n": len(ms),
                      "median_ms": round(statistics.median(ms), 2),
                      "min_ms": min(ms), "max_ms": max(ms), "errors": errors,
@@ -258,18 +283,22 @@ def main() -> None:
                 "against the stand-in Virtuoso",
         "environment": bench.environment(args, cores),
         "tools": bench.tool_versions(args),
-        "tasks": {name: {"what": t["what"],
+        "tasks": {name: {"what": t["what"], "ssh": t.get("ssh", True),
                          "waves": [[{"call": c, "answer_bytes": n} for c, n in wave]
                                    for wave in t["waves"]]}
                   for name, t in TASKS.items()},
         "ways": WAYS,
-        "how": {"Bifrost": "Ciw.run over the SKILL relay over SSH (paramiko); "
-                           "pipelined: SkillRelay.call_many, each call vetted, "
-                           "checksummed and journalled as Ciw.run does",
+        "how": {"Bifrost": "Ciw.run over the SKILL relay over SSH (paramiko); with "
+                           "SSH closed, over the TCP relay (TLS); pipelined: "
+                           "SkillRelay.call_many, each call vetted, checksummed and "
+                           "journalled as Ciw.run does",
                 "virtuoso-bridge-lite": "VirtuosoClient.execute_skill through its "
-                                        "tunnel and daemon",
+                                        "tunnel and daemon; with SSH closed, straight "
+                                        "to its daemon over the network "
+                                        "(VB_DAEMON_LISTEN_ALL=1)",
                 "skillbridge": "Workspace through ssh -N -L to its Unix socket "
                                "(its default)"},
+        "cannot": {"review_no_ssh": CANNOT},
         "conditions": conditions,
         "repeats": args.repeats,
         "rows": rows,

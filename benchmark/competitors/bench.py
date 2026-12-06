@@ -17,7 +17,10 @@ SSH server, the same account and key, and the same CPU cores:
 
 * **virtuoso-bridge-lite**: ``SSHRunner`` (OpenSSH with ControlMaster, its
   default, and its paramiko backend) for commands and files; its tunnel
-  (``start_port_forward``), its daemon and ``VirtuosoClient`` for SKILL.
+  (``start_port_forward``), its daemon and ``VirtuosoClient`` for SKILL. For
+  benchmark/tasks/race.py also ``VirtuosoClient`` straight to the daemon,
+  without the tunnel, as a client reaches it over the network with SSH closed
+  (``VB_DAEMON_LISTEN_ALL=1``).
 * **skillbridge**: its server and ``Workspace`` for SKILL, through an
   ``ssh -N -L`` forward (skillbridge has no SSH code of its own, and no
   command or file transfer). Both of its socket modes: the Unix socket (its
@@ -73,6 +76,7 @@ VBL_LOCAL, SB_LOCAL = 53001, 53002        # their forwards, on the client
 SB_ID, SB_LOCAL_ID = "bifrostbench", "bifrostbenchlocal"   # skillbridge's Unix sockets
 PROXY_PORT = 2223
 TCP_PROXY_PORT = 2224                     # the same delay, in front of the TCP relay
+VBL_PROXY_PORT = 2225                     # and in front of virtuoso-bridge-lite's daemon
 SIZES = {"skill_100kB": 100_000, "skill_1MB": 1_000_000}
 
 OPS = {
@@ -241,6 +245,9 @@ class Setup:
         self.bifrost = f"/home/{args.user}/.bifrost"
         self.tcp_hello: tuple[int, str, str] | None = None
         self.tcp_port = 0                  # where the client connects: relay or delay
+        #: Where a virtuoso-bridge-lite client without the tunnel reaches its
+        #: daemon: the daemon itself, or the delay in front of it.
+        self.vbl_port = VBL_PORT
 
     def write_config(self, port: int) -> None:
         self.port = port
@@ -471,15 +478,24 @@ class VblSsh:
 
 class VblSkill:
     tool = "virtuoso-bridge-lite"
-    how = "its tunnel and daemon"
 
-    def __init__(self, setup: Setup, token: str) -> None:
-        self.setup, self.token = setup, token
+    def __init__(self, setup: Setup, token: str, direct: bool = False) -> None:
+        self.setup, self.token, self.direct = setup, token, direct
+        # direct: no tunnel, the daemon reached over the network, as with SSH
+        # closed and VB_DAEMON_LISTEN_ALL=1. Here the daemon is on 127.0.0.1
+        # either way, and delay.py stands in for the network (--handshake: the
+        # client opens a connection per call).
+        self.how = ("its daemon over the network, without SSH (VB_DAEMON_LISTEN_ALL=1)"
+                    if direct else "its tunnel and daemon")
         self.runner = self.client = None
 
     def open(self) -> None:
-        from virtuoso_bridge.transport.ssh import SSHRunner
         from virtuoso_bridge.virtuoso.basic.bridge import VirtuosoClient
+        if self.direct:
+            self.client = VirtuosoClient(host="127.0.0.1", port=self.setup.vbl_port,
+                                         timeout=120, daemon_token=self.token)
+            return
+        from virtuoso_bridge.transport.ssh import SSHRunner
         self.runner = SSHRunner(host="benchhost", user=self.setup.args.user,
                                 ssh_key_path=Path(self.setup.key),
                                 ssh_config_path=self.setup.config)
@@ -798,29 +814,33 @@ def rig(args, work: Path, blob: bytes | None = None):
 
 @contextlib.contextmanager
 def delayed(setup: Setup, args, cores: list[int], rtt: int):
-    """*rtt* ms of round trip in front of the SSH server and the TCP relay (none
-    for 0), the same delay.py in front of each. Yields the condition as the
-    results record it."""
+    """*rtt* ms of round trip in front of the SSH server, the TCP relay and
+    virtuoso-bridge-lite's daemon (none for 0), the same delay.py in front of
+    each; in front of the daemon it also charges each new connection its TCP
+    handshake (``--handshake``), as that client connects once per call. Yields
+    the condition as the results record it."""
     proxies = []
     try:
         if rtt:
-            for listen, target in ((PROXY_PORT, args.port),
-                                   (TCP_PROXY_PORT, setup.tcp_hello[0])):
+            for listen, target, extra in ((PROXY_PORT, args.port, []),
+                                          (TCP_PROXY_PORT, setup.tcp_hello[0], []),
+                                          (VBL_PROXY_PORT, VBL_PORT, ["--handshake"])):
                 proxy = subprocess.Popen(
                     pinned(cores, [sys.executable, str(HERE / "delay.py"),
-                                   str(listen), str(target), str(rtt / 2)]),
+                                   str(listen), str(target), str(rtt / 2)] + extra),
                     stdout=subprocess.PIPE, text=True)
                 proxies.append(proxy)
                 if proxy.stdout.readline().strip() != f"ready {listen}":
                     raise RuntimeError("delay proxy did not start")
             setup.write_config(PROXY_PORT)
-            setup.tcp_port = TCP_PROXY_PORT
+            setup.tcp_port, setup.vbl_port = TCP_PROXY_PORT, VBL_PROXY_PORT
         else:
             setup.write_config(args.port)
-            setup.tcp_port = setup.tcp_hello[0]
+            setup.tcp_port, setup.vbl_port = setup.tcp_hello[0], VBL_PORT
         print(f"round trip +{rtt} ms", flush=True)
         yield {"rtt_ms": rtt, "how": "loopback" if not rtt else
-               f"delay.py in front of the SSH server, {rtt / 2:g} ms each way"}
+               f"delay.py in front of the SSH server and each port reached without it, "
+               f"{rtt / 2:g} ms each way"}
     finally:
         VblSsh(setup, "openssh").exit_master()
         for proxy in proxies:
