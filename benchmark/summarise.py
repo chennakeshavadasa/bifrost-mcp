@@ -1291,6 +1291,24 @@ def competitor_section(comp: dict, n: int) -> str:
                     "Virtuoso, where Bifrost, which listens on nothing, passes each call through "
                     "one more process.")
             fixed += "\n"
+    # The run before the TCP relay sent each frame at once (TCP_NODELAY).
+    before_nodelay = _load("competitors_before_nodelay.json")
+    if before_nodelay:
+        def opened(data: dict, rtt: int) -> float | None:
+            return (_comp_row(data, rtt, "connect_skill", "Bifrost",
+                              "SKILL relay over the TCP relay (TLS)") or {}).get("median_ms")
+        if opened(before_nodelay, far) and opened(comp, far):
+            fixed += (
+                "- **Bifrost's TCP relay waited about 40 ms where it should not have, and is "
+                "fixed.** Small writes in a row were held back by Nagle's algorithm until the "
+                "far end's delayed acknowledgement came, about 40 ms later: when the relay was "
+                "opened, and on answers of 20 to 70 kB. Both ends now send each frame at once "
+                "(`TCP_NODELAY`). Opening the TCP relay and making the first SKILL call over "
+                f"the network went from {_ms(opened(before_nodelay, far))} ms (the run at "
+                f"{before_nodelay['tools']['Bifrost']['commit'][:7]}) to "
+                f"{_ms(opened(comp, far))} ms, and on one machine from "
+                f"{_ms(opened(before_nodelay, 0))} ms to {_ms(opened(comp, 0))} ms. A 20 kB "
+                "answer on one machine, measured apart, went from 44.4 ms to 2.3 ms.\n")
     ck = [p["checksum_ms"] for r in comp["rows"] if r["tool"] == "Bifrost"
           for p in [r.get("parts") or {}] if "checksum_ms" in p]
     sha = [p["client_sha256_ms"] for r in comp["rows"] if r["tool"] == "Bifrost"

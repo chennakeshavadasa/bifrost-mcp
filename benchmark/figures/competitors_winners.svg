@@ -1,6 +1,6 @@
 <svg xmlns='http://www.w3.org/2000/svg' width='700' height='731' viewBox='0 0 700 731' font-family="system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size='13' role='img' aria-labelledby='fig-winners-t fig-winners-d'>
 <title id='fig-winners-t'>Bifrost, virtuoso-bridge-lite and skillbridge: who is faster</title>
-<desc id='fig-winners-d'>Eight tasks against two conditions; each cell names the fastest tool, in its colour, and how many times faster it was than the next. Connect, then run a first command, On one machine: Bifrost, 1.7× faster. Connect, then run a first command, Over a network: Bifrost, 1.6× faster. Run a short command, On one machine: Bifrost, 3.7× faster. Run a short command, Over a network: Bifrost, 1.5× faster. Download a 1 MB file, On one machine: virtuoso-bridge-lite, 3.0× faster. Download a 1 MB file, Over a network: Bifrost, 1.7× faster. Upload a 100 kB file, On one machine: Bifrost, 4.0× faster. Upload a 100 kB file, Over a network: virtuoso-bridge-lite, 2.6× faster. Open SKILL connection, first call, On one machine: Bifrost, 1.7× faster. Open SKILL connection, first call, Over a network: Bifrost, 1.2× faster. SKILL call, short reply, On one machine: skillbridge, 1.9× faster. SKILL call, short reply, Over a network: skillbridge, 1.0× faster. SKILL call, 100 kB reply, On one machine: skillbridge, 2.5× faster. SKILL call, 100 kB reply, Over a network: no clear winner. SKILL call, 1 MB reply, On one machine: skillbridge, 1.5× faster. SKILL call, 1 MB reply, Over a network: Bifrost, 1.4× faster.</desc>
+<desc id='fig-winners-d'>Eight tasks against two conditions; each cell names the fastest tool, in its colour, and how many times faster it was than the next. Connect, then run a first command, On one machine: Bifrost, 1.8× faster. Connect, then run a first command, Over a network: Bifrost, 1.7× faster. Run a short command, On one machine: Bifrost, 2.9× faster. Run a short command, Over a network: Bifrost, 1.5× faster. Download a 1 MB file, On one machine: virtuoso-bridge-lite, 2.1× faster. Download a 1 MB file, Over a network: Bifrost, 1.7× faster. Upload a 100 kB file, On one machine: Bifrost, 4.2× faster. Upload a 100 kB file, Over a network: virtuoso-bridge-lite, 2.4× faster. Open SKILL connection, first call, On one machine: Bifrost, 1.7× faster. Open SKILL connection, first call, Over a network: Bifrost, 1.2× faster. SKILL call, short reply, On one machine: skillbridge, 1.5× faster. SKILL call, short reply, Over a network: skillbridge, 1.0× faster. SKILL call, 100 kB reply, On one machine: skillbridge, 2.2× faster. SKILL call, 100 kB reply, Over a network: skillbridge, 1.1× faster. SKILL call, 1 MB reply, On one machine: skillbridge, 1.5× faster. SKILL call, 1 MB reply, Over a network: no clear winner.</desc>
 <rect width='700' height='731' fill='white'/>
 <text x='16' y='30' font-size='17' font-weight='bold' fill='#191919'>Bifrost, virtuoso-bridge-lite and skillbridge: who is faster</text>
 <text x='16' y='52' fill='#666666'>Each tool on its default path, by median time. The number: how many times</text>
@@ -12,102 +12,102 @@
 <text x='16' y='151' font-size='12' font-weight='bold' letter-spacing='0.6' fill='#666666'>COMMANDS AND FILES, OVER SSH</text>
 <line x1='16' x2='686' y1='161' y2='161' stroke='#d9d9d9'/>
 <text x='16' y='184.5' fill='#191919'>Connect, then run a first command</text>
-<g><title>Connect, then run a first command, on one machine (loopback): Bifrost fastest, by 1.7×. Bifrost: 124 ms; virtuoso-bridge-lite: 204 ms</title>
+<g><title>Connect, then run a first command, on one machine (loopback): Bifrost fastest, by 1.8×. Bifrost: 135 ms; virtuoso-bridge-lite: 239 ms</title>
 <rect x='272' y='166.0' width='206' height='28' rx='6' fill='#257de0' fill-opacity='0.13'/>
 <rect x='272' y='166.0' width='6' height='28' rx='2' fill='#257de0'/>
 <text x='287' y='184.5' font-weight='bold' fill='#191919'>Bifrost</text>
-<text x='468' y='184.5' text-anchor='end' fill='#191919'>1.7×</text></g>
-<g><title>Connect, then run a first command, over a network (20 ms round trip): Bifrost fastest, by 1.6×. Bifrost: 232 ms; virtuoso-bridge-lite: 366 ms</title>
+<text x='468' y='184.5' text-anchor='end' fill='#191919'>1.8×</text></g>
+<g><title>Connect, then run a first command, over a network (20 ms round trip): Bifrost fastest, by 1.7×. Bifrost: 238 ms; virtuoso-bridge-lite: 399 ms</title>
 <rect x='486' y='166.0' width='206' height='28' rx='6' fill='#257de0' fill-opacity='0.13'/>
 <rect x='486' y='166.0' width='6' height='28' rx='2' fill='#257de0'/>
 <text x='501' y='184.5' font-weight='bold' fill='#191919'>Bifrost</text>
-<text x='682' y='184.5' text-anchor='end' fill='#191919'>1.6×</text></g>
+<text x='682' y='184.5' text-anchor='end' fill='#191919'>1.7×</text></g>
 <line x1='16' x2='686' y1='199' y2='199' stroke='#d9d9d9'/>
 <text x='16' y='222.5' fill='#191919'>Run a short command</text>
-<g><title>Run a short command, on one machine (loopback): Bifrost fastest, by 3.7×. Bifrost: 3.45 ms; virtuoso-bridge-lite: 12.9 ms</title>
+<g><title>Run a short command, on one machine (loopback): Bifrost fastest, by 2.9×. Bifrost: 5.25 ms; virtuoso-bridge-lite: 15.4 ms</title>
 <rect x='272' y='204.0' width='206' height='28' rx='6' fill='#257de0' fill-opacity='0.13'/>
 <rect x='272' y='204.0' width='6' height='28' rx='2' fill='#257de0'/>
 <text x='287' y='222.5' font-weight='bold' fill='#191919'>Bifrost</text>
-<text x='468' y='222.5' text-anchor='end' fill='#191919'>3.7×</text></g>
-<g><title>Run a short command, over a network (20 ms round trip): Bifrost fastest, by 1.5×. Bifrost: 46.0 ms; virtuoso-bridge-lite: 68.0 ms</title>
+<text x='468' y='222.5' text-anchor='end' fill='#191919'>2.9×</text></g>
+<g><title>Run a short command, over a network (20 ms round trip): Bifrost fastest, by 1.5×. Bifrost: 47.7 ms; virtuoso-bridge-lite: 70.9 ms</title>
 <rect x='486' y='204.0' width='206' height='28' rx='6' fill='#257de0' fill-opacity='0.13'/>
 <rect x='486' y='204.0' width='6' height='28' rx='2' fill='#257de0'/>
 <text x='501' y='222.5' font-weight='bold' fill='#191919'>Bifrost</text>
 <text x='682' y='222.5' text-anchor='end' fill='#191919'>1.5×</text></g>
 <line x1='16' x2='686' y1='237' y2='237' stroke='#d9d9d9'/>
 <text x='16' y='260.5' fill='#191919'>Download a 1 MB file</text>
-<g><title>Download a 1 MB file, on one machine (loopback): virtuoso-bridge-lite fastest, by 3.0×. Bifrost: 49.8 ms; virtuoso-bridge-lite: 16.8 ms</title>
+<g><title>Download a 1 MB file, on one machine (loopback): virtuoso-bridge-lite fastest, by 2.1×. Bifrost: 51.6 ms; virtuoso-bridge-lite: 24.6 ms</title>
 <rect x='272' y='242.0' width='206' height='28' rx='6' fill='#f47230' fill-opacity='0.13'/>
 <rect x='272' y='242.0' width='6' height='28' rx='2' fill='#f47230'/>
 <text x='287' y='260.5' font-weight='bold' fill='#191919'>virtuoso-bridge-lite</text>
-<text x='468' y='260.5' text-anchor='end' fill='#191919'>3.0×</text></g>
-<g><title>Download a 1 MB file, over a network (20 ms round trip): Bifrost fastest, by 1.7×. Bifrost: 173 ms; virtuoso-bridge-lite: 288 ms</title>
+<text x='468' y='260.5' text-anchor='end' fill='#191919'>2.1×</text></g>
+<g><title>Download a 1 MB file, over a network (20 ms round trip): Bifrost fastest, by 1.7×. Bifrost: 179 ms; virtuoso-bridge-lite: 300 ms</title>
 <rect x='486' y='242.0' width='206' height='28' rx='6' fill='#257de0' fill-opacity='0.13'/>
 <rect x='486' y='242.0' width='6' height='28' rx='2' fill='#257de0'/>
 <text x='501' y='260.5' font-weight='bold' fill='#191919'>Bifrost</text>
 <text x='682' y='260.5' text-anchor='end' fill='#191919'>1.7×</text></g>
 <line x1='16' x2='686' y1='275' y2='275' stroke='#d9d9d9'/>
 <text x='16' y='298.5' fill='#191919'>Upload a 100 kB file †</text>
-<g><title>Upload a 100 kB file, on one machine (loopback): Bifrost fastest, by 4.0×. Bifrost: 5.51 ms; virtuoso-bridge-lite: 21.9 ms</title>
+<g><title>Upload a 100 kB file, on one machine (loopback): Bifrost fastest, by 4.2×. Bifrost: 6.18 ms; virtuoso-bridge-lite: 26.2 ms</title>
 <rect x='272' y='280.0' width='206' height='28' rx='6' fill='#257de0' fill-opacity='0.13'/>
 <rect x='272' y='280.0' width='6' height='28' rx='2' fill='#257de0'/>
 <text x='287' y='298.5' font-weight='bold' fill='#191919'>Bifrost</text>
-<text x='468' y='298.5' text-anchor='end' fill='#191919'>4.0×</text></g>
-<g><title>Upload a 100 kB file, over a network (20 ms round trip): virtuoso-bridge-lite fastest, by 2.6×. Bifrost: 192 ms; virtuoso-bridge-lite: 73.3 ms</title>
+<text x='468' y='298.5' text-anchor='end' fill='#191919'>4.2×</text></g>
+<g><title>Upload a 100 kB file, over a network (20 ms round trip): virtuoso-bridge-lite fastest, by 2.4×. Bifrost: 198 ms; virtuoso-bridge-lite: 81.5 ms</title>
 <rect x='486' y='280.0' width='206' height='28' rx='6' fill='#f47230' fill-opacity='0.13'/>
 <rect x='486' y='280.0' width='6' height='28' rx='2' fill='#f47230'/>
 <text x='501' y='298.5' font-weight='bold' fill='#191919'>virtuoso-bridge-lite</text>
-<text x='682' y='298.5' text-anchor='end' fill='#191919'>2.6×</text></g>
+<text x='682' y='298.5' text-anchor='end' fill='#191919'>2.4×</text></g>
 <line x1='16' x2='686' y1='313' y2='313' stroke='#d9d9d9'/>
 <text x='16' y='343' font-size='12' font-weight='bold' letter-spacing='0.6' fill='#666666'>SKILL CALLS, ANSWERED BY A STAND-IN VIRTUOSO</text>
 <line x1='16' x2='686' y1='353' y2='353' stroke='#d9d9d9'/>
 <text x='16' y='376.5' fill='#191919'>Open SKILL connection, first call</text>
-<g><title>Open SKILL connection, first call, on one machine (loopback): Bifrost fastest, by 1.7×. Bifrost: 126 ms; virtuoso-bridge-lite: 1,594 ms; skillbridge: 209 ms</title>
+<g><title>Open SKILL connection, first call, on one machine (loopback): Bifrost fastest, by 1.7×. Bifrost: 139 ms; virtuoso-bridge-lite: 1,595 ms; skillbridge: 229 ms</title>
 <rect x='272' y='358.0' width='206' height='28' rx='6' fill='#257de0' fill-opacity='0.13'/>
 <rect x='272' y='358.0' width='6' height='28' rx='2' fill='#257de0'/>
 <text x='287' y='376.5' font-weight='bold' fill='#191919'>Bifrost</text>
 <text x='468' y='376.5' text-anchor='end' fill='#191919'>1.7×</text></g>
-<g><title>Open SKILL connection, first call, over a network (20 ms round trip): Bifrost fastest, by 1.2×. Bifrost: 253 ms; virtuoso-bridge-lite: 1,675 ms; skillbridge: 296 ms</title>
+<g><title>Open SKILL connection, first call, over a network (20 ms round trip): Bifrost fastest, by 1.2×. Bifrost: 267 ms; virtuoso-bridge-lite: 1,683 ms; skillbridge: 324 ms</title>
 <rect x='486' y='358.0' width='206' height='28' rx='6' fill='#257de0' fill-opacity='0.13'/>
 <rect x='486' y='358.0' width='6' height='28' rx='2' fill='#257de0'/>
 <text x='501' y='376.5' font-weight='bold' fill='#191919'>Bifrost</text>
 <text x='682' y='376.5' text-anchor='end' fill='#191919'>1.2×</text></g>
 <line x1='16' x2='686' y1='391' y2='391' stroke='#d9d9d9'/>
 <text x='16' y='414.5' fill='#191919'>SKILL call, short reply ‡</text>
-<g><title>SKILL call, short reply, on one machine (loopback): skillbridge fastest, by 1.9×. Bifrost: 1.15 ms; virtuoso-bridge-lite: 44.8 ms; skillbridge: 0.60 ms</title>
+<g><title>SKILL call, short reply, on one machine (loopback): skillbridge fastest, by 1.5×. Bifrost: 1.67 ms; virtuoso-bridge-lite: 43.8 ms; skillbridge: 1.10 ms</title>
 <rect x='272' y='396.0' width='206' height='28' rx='6' fill='#00b894' fill-opacity='0.13'/>
 <rect x='272' y='396.0' width='6' height='28' rx='2' fill='#00b894'/>
 <text x='287' y='414.5' font-weight='bold' fill='#191919'>skillbridge</text>
-<text x='468' y='414.5' text-anchor='end' fill='#191919'>1.9×</text></g>
-<g><title>SKILL call, short reply, over a network (20 ms round trip): skillbridge fastest, by 1.0×. Bifrost: 21.6 ms; virtuoso-bridge-lite: 85.4 ms; skillbridge: 21.0 ms</title>
+<text x='468' y='414.5' text-anchor='end' fill='#191919'>1.5×</text></g>
+<g><title>SKILL call, short reply, over a network (20 ms round trip): skillbridge fastest, by 1.0×. Bifrost: 22.6 ms; virtuoso-bridge-lite: 87.8 ms; skillbridge: 22.0 ms</title>
 <rect x='486' y='396.0' width='206' height='28' rx='6' fill='#00b894' fill-opacity='0.13'/>
 <rect x='486' y='396.0' width='6' height='28' rx='2' fill='#00b894'/>
 <text x='501' y='414.5' font-weight='bold' fill='#191919'>skillbridge</text>
 <text x='682' y='414.5' text-anchor='end' fill='#191919'>1.0×</text></g>
 <line x1='16' x2='686' y1='429' y2='429' stroke='#d9d9d9'/>
-<text x='16' y='452.5' fill='#191919'>SKILL call, 100 kB reply ‡ §</text>
-<g><title>SKILL call, 100 kB reply, on one machine (loopback): skillbridge fastest, by 2.5×. Bifrost: 3.60 ms; virtuoso-bridge-lite: 26.1 ms; skillbridge: 1.42 ms</title>
+<text x='16' y='452.5' fill='#191919'>SKILL call, 100 kB reply ‡</text>
+<g><title>SKILL call, 100 kB reply, on one machine (loopback): skillbridge fastest, by 2.2×. Bifrost: 4.47 ms; virtuoso-bridge-lite: 31.5 ms; skillbridge: 2.03 ms</title>
 <rect x='272' y='434.0' width='206' height='28' rx='6' fill='#00b894' fill-opacity='0.13'/>
 <rect x='272' y='434.0' width='6' height='28' rx='2' fill='#00b894'/>
 <text x='287' y='452.5' font-weight='bold' fill='#191919'>skillbridge</text>
-<text x='468' y='452.5' text-anchor='end' fill='#191919'>2.5×</text></g>
-<g><title>SKILL call, 100 kB reply, over a network (20 ms round trip): no clear winner, as skillbridge's calls fell into two groups. Bifrost: 24.5 ms; virtuoso-bridge-lite: 64.8 ms; skillbridge: 42.8 ms</title>
-<rect x='486' y='434.0' width='206' height='28' rx='6' fill='#666666' fill-opacity='0.08'/>
-<rect x='486' y='434.0' width='6' height='28' rx='2' fill='#666666'/>
-<text x='501' y='452.5' fill='#191919'>No clear winner</text>
-<text x='682' y='452.5' text-anchor='end' fill='#666666'>§</text></g>
+<text x='468' y='452.5' text-anchor='end' fill='#191919'>2.2×</text></g>
+<g><title>SKILL call, 100 kB reply, over a network (20 ms round trip): skillbridge fastest, by 1.1×. Bifrost: 26.3 ms; virtuoso-bridge-lite: 73.8 ms; skillbridge: 23.1 ms</title>
+<rect x='486' y='434.0' width='206' height='28' rx='6' fill='#00b894' fill-opacity='0.13'/>
+<rect x='486' y='434.0' width='6' height='28' rx='2' fill='#00b894'/>
+<text x='501' y='452.5' font-weight='bold' fill='#191919'>skillbridge</text>
+<text x='682' y='452.5' text-anchor='end' fill='#191919'>1.1×</text></g>
 <line x1='16' x2='686' y1='467' y2='467' stroke='#d9d9d9'/>
-<text x='16' y='490.5' fill='#191919'>SKILL call, 1 MB reply ‡</text>
-<g><title>SKILL call, 1 MB reply, on one machine (loopback): skillbridge fastest, by 1.5×. Bifrost: 14.6 ms; virtuoso-bridge-lite: 241 ms; skillbridge: 9.54 ms</title>
+<text x='16' y='490.5' fill='#191919'>SKILL call, 1 MB reply ‡ §</text>
+<g><title>SKILL call, 1 MB reply, on one machine (loopback): skillbridge fastest, by 1.5×. Bifrost: 19.7 ms; virtuoso-bridge-lite: 310 ms; skillbridge: 13.0 ms</title>
 <rect x='272' y='472.0' width='206' height='28' rx='6' fill='#00b894' fill-opacity='0.13'/>
 <rect x='272' y='472.0' width='6' height='28' rx='2' fill='#00b894'/>
 <text x='287' y='490.5' font-weight='bold' fill='#191919'>skillbridge</text>
 <text x='468' y='490.5' text-anchor='end' fill='#191919'>1.5×</text></g>
-<g><title>SKILL call, 1 MB reply, over a network (20 ms round trip): Bifrost fastest, by 1.4×. Bifrost: 35.4 ms; virtuoso-bridge-lite: 292 ms; skillbridge: 50.4 ms</title>
-<rect x='486' y='472.0' width='206' height='28' rx='6' fill='#257de0' fill-opacity='0.13'/>
-<rect x='486' y='472.0' width='6' height='28' rx='2' fill='#257de0'/>
-<text x='501' y='490.5' font-weight='bold' fill='#191919'>Bifrost</text>
-<text x='682' y='490.5' text-anchor='end' fill='#191919'>1.4×</text></g>
+<g><title>SKILL call, 1 MB reply, over a network (20 ms round trip): no clear winner, as skillbridge's calls fell into two groups. Bifrost: 38.6 ms; virtuoso-bridge-lite: 361 ms; skillbridge: 54.8 ms</title>
+<rect x='486' y='472.0' width='206' height='28' rx='6' fill='#666666' fill-opacity='0.08'/>
+<rect x='486' y='472.0' width='6' height='28' rx='2' fill='#666666'/>
+<text x='501' y='490.5' fill='#191919'>No clear winner</text>
+<text x='682' y='490.5' text-anchor='end' fill='#666666'>§</text></g>
 <line x1='16' x2='686' y1='505' y2='505' stroke='#d9d9d9'/>
 <rect x='16' y='529' width='12' height='12' rx='3' fill='#257de0'/>
 <text x='34' y='539' fill='#191919'>Bifrost</text>
@@ -121,6 +121,6 @@
 <text x='16' y='631' fill='#666666'>† Bifrost reads every upload back and checks its hash, which takes time;</text>
 <text x='25' y='649' fill='#666666'>virtuoso-bridge-lite does not check what arrived.</text>
 <text x='16' y='673' fill='#666666'>‡ Bifrost puts a checksum on every SKILL call, checked before it is evaluated.</text>
-<text x='16' y='697' fill='#666666'>§ Over the network, skillbridge's calls with a 100 kB answer fell into two groups,</text>
-<text x='25' y='715' fill='#666666'>5 of 10 near 22 ms and 5 near 65 ms; its median sits between the two.</text>
+<text x='16' y='697' fill='#666666'>§ Over the network, skillbridge's calls with a 1 MB answer fell into two groups,</text>
+<text x='25' y='715' fill='#666666'>3 of 10 near 34 ms and 7 near 55 ms; its median sits between the two.</text>
 </svg>
