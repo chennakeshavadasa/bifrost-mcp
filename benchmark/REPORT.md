@@ -12,7 +12,7 @@ table says what each part is.
 | High-sigma yield against exact failure rates | measured | full runs on formulas whose failure rate is known exactly |
 | Channels: bytes/s, frames/s, error rate, before and after Channel v2 | measured, loopback | the server's own channel code on a live Xvnc desktop, the VNC server and client on one machine, so no network latency |
 | Against virtuoso-bridge-lite and skillbridge: commands, files and SKILL calls | measured, loopback and a 20 ms round trip | each tool's own code over one SSH server; SKILL calls against a stand-in Virtuoso, not a real one |
-| The task race, scripted: whole tasks through each tool | measured, loopback and a 20 ms round trip | the same SKILL calls through each tool, with no model; against a stand-in Virtuoso, not a real one |
+| The task race, scripted: whole tasks through each tool | measured, loopback and a 20 ms round trip | the same SKILL calls through each tool, with no model, over SSH and (the review) with SSH closed; against a stand-in Virtuoso, not a real one |
 
 ## 1. Design tasks on SKY130: from a spec to a verified design
 
@@ -333,9 +333,9 @@ nothing and each tool's own overhead shows.*
 |---|---|---|---|
 | Run commands on the server | yes | yes [1, 2] | no [3, 4] |
 | Move files | yes, and checks each upload arrived | yes [1, 2] | no [3, 4] |
-| Call SKILL | yes: through its SKILL relay over SSH or the TCP relay, else typed into the CIW | yes, through a daemon over an SSH tunnel [1, 2] | yes, through an IPC server over a socket [3, 4] |
-| Works with nothing but a VNC desktop | yes | no: needs SSH [1, 2] | no: needs a socket the client can reach [3, 4] |
-| Runs a server inside Virtuoso | no: its SKILL relay's helper passes calls through two named pipes and listens on nothing | yes, a daemon loaded from the CIW, on 127.0.0.1 [1, 2] | yes, an IPC server loaded into Virtuoso [3, 4] |
+| Call SKILL | yes: through its SKILL relay over SSH or the TCP relay, else typed into the CIW | yes, through a daemon over an SSH tunnel, or over the network [1, 2] | yes, through an IPC server over a socket [3, 4] |
+| Works with nothing but a VNC desktop | yes | no: needs SSH, or the network open to its daemon [1, 2] | no: needs a socket the client can reach [3, 4] |
+| Runs a server inside Virtuoso | no: its SKILL relay's helper passes calls through two named pipes and listens on nothing | yes, a daemon loaded from the CIW, on 127.0.0.1, or on the network where set to [1, 2] | yes, an IPC server loaded into Virtuoso [3, 4] |
 | Simulation and sizing it ships | OCEAN, Maestro, corners, Monte Carlo, two optimisers, high-sigma yield | Maestro, Spectre with PSF parsing, an optimizer workflow [1, 2] | none stated [3, 4] |
 | Licence | Apache-2.0 | MIT [1] | LGPL-3.0 [3] |
 
@@ -503,7 +503,17 @@ its own token, checksum and status, vetted and journalled as `Ciw.run` does.
 Bifrost used its default path (the SKILL relay over SSH, paramiko);
 virtuoso-bridge-lite its tunnel and daemon; skillbridge its Unix socket
 through `ssh -N -L`. 15 runs of each, interleaved; every answer
-checked byte for byte. Bifrost commit 46dc4ad; 2026-12-06 15:54 UTC.
+checked byte for byte. Bifrost commit 74a9a85; 2026-12-06 16:31 UTC.
+
+The review was run once more with SSH closed (task 5 in `ROADMAP.md`), where
+the network between the two machines is still open: Bifrost through its TCP
+relay (TLS, its certificate pinned), virtuoso-bridge-lite straight to its
+daemon over the network (`VB_DAEMON_LISTEN_ALL=1`, no tunnel). On the rig the
+daemon is on 127.0.0.1 and `delay.py` stands in for the network. That client
+opens a TCP connection per call, so the delay in front of it also charges
+each connection its handshake (`--handshake`); every other connection is
+opened before the clock starts. skillbridge cannot connect: its server
+listens on localhost or a Unix socket only.
 
 | Task | Wave | Calls (assumed answer size) |
 |---|---|---|
@@ -514,6 +524,7 @@ checked byte for byte. Bifrost commit 46dc4ad; 2026-12-06 15:54 UTC.
 |  | 2 | 4 calls like "set w on M1 (a write: answer t)" (1 B each) |
 |  | 3 | 4 calls like "read back w on M1" (40 B each) |
 | Fifty independent short calls | 1 | 50 calls like "call 1" (1 B each) |
+| Review a cell, SSH closed | all | the same calls as review a cell |
 
 The answer sizes are assumptions. A write is timed as a call with a
 one-character answer: the stand-in changes nothing, so the race times a
@@ -524,49 +535,64 @@ write's traffic, not its effect.
 *Median time of each task over a 20 ms round trip, a bar per tool and
 way (Bifrost blue, virtuoso-bridge-lite orange, skillbridge green); each
 task on its own scale. Trips: round trips the task paid, measured as its
-extra time at 20 ms over loopback, divided by 20 ms. Against a stand-in
-Virtuoso, not a real one.*
+extra time at 20 ms over loopback, divided by 20 ms. The review with SSH closed: Bifrost through its TCP relay,
+virtuoso-bridge-lite straight to its daemon; skillbridge cannot connect. Against
+a stand-in Virtuoso, not a real one.*
 
 **Reading.** One call at a time over 20 ms, reviewing the cell took
-Bifrost 211 ms, skillbridge 200 ms and virtuoso-bridge-lite
-810 ms (3.8× as long as Bifrost). Merged by hand, each tool waits
-once per wave: Bifrost took 73.0 ms, skillbridge 66.9 ms and
-virtuoso-bridge-lite 277 ms. Pipelined, Bifrost took
-76.6 ms to review and 71.0 ms to resize (68.7 ms merged by
+Bifrost 215 ms, skillbridge 204 ms and virtuoso-bridge-lite
+817 ms (3.8× as long as Bifrost). Merged by hand, each tool waits
+once per wave: Bifrost took 74.9 ms, skillbridge 67.7 ms and
+virtuoso-bridge-lite 280 ms. Pipelined, Bifrost took
+78.7 ms to review and 72.1 ms to resize (69.7 ms merged by
 hand) without the calls being rewritten into one. Fifty independent calls
-took Bifrost 1,141 ms one at a time, 34.7 ms pipelined and 22.9 ms
+took Bifrost 1,162 ms one at a time, 38.2 ms pipelined and 23.3 ms
 merged by hand; `ROADMAP.md` set under 60 ms pipelined as the mark for
 pipelining: met. One at a time, virtuoso-bridge-lite paid about
 2.2 round trips a call, Bifrost about 1.1.
-Run the same way, skillbridge was ahead of Bifrost at every task, by 1 to 9 %. The fastest run of every task was skillbridge's, merged by hand. Each at its best, Bifrost and skillbridge finished every
-task within 6.15 ms of each other, and virtuoso-bridge-lite took
-3.9× to 4.1× as long. Pipelined, Bifrost was
-4.61 to 12.6 ms behind the fastest run, without the
-calls being rewritten into one. 0 of 630 runs had an error.
+Run the same way, skillbridge was ahead of Bifrost at every task, by 3 to 11 %. The fastest run of every task was skillbridge's, merged by hand. Each at its best, Bifrost and skillbridge finished every
+task within 7.17 ms of each other, and virtuoso-bridge-lite took
+4.0× to 4.1× as long. Pipelined, Bifrost was
+5.56 to 16.0 ms behind the fastest run, without the
+calls being rewritten into one. 0 of 780 runs had an error.
+
+**With SSH closed.** Over 20 ms, one call at a time, the review took
+Bifrost 213 ms through its TCP relay and virtuoso-bridge-lite
+410 ms straight to its daemon (1.9× as long): about
+2.1 round trips a call, against 2.2 through its tunnel. Merged by
+hand, Bifrost took 72.7 ms and virtuoso-bridge-lite 149 ms; pipelined,
+Bifrost took 76.4 ms. Bifrost's times through its TCP relay were within
+2.41 ms of its times over SSH. skillbridge could not connect.
 
 | Task | Tool | Way | SKILL expressions | Waits for an answer | Loopback | 20 ms round trip | Round trips paid | Runs with an error |
 |---|---|---|---|---|---|---|---|---|
-| Review a cell | Bifrost | one at a time | 9 | 9 | 16.9 ms | 211 ms | 9.7 | 0 of 30 |
-| Review a cell | Bifrost | pipelined | 9 | 3 | 11.2 ms | 76.6 ms | 3.3 | 0 of 30 |
-| Review a cell | Bifrost | merged by hand | 3 | 3 | 8.57 ms | 73.0 ms | 3.2 | 0 of 30 |
-| Review a cell | virtuoso-bridge-lite | one at a time | 9 | 9 | 422 ms | 810 ms | 19.4 | 0 of 30 |
-| Review a cell | virtuoso-bridge-lite | merged by hand | 3 | 3 | 150 ms | 277 ms | 6.3 | 0 of 30 |
-| Review a cell | skillbridge | one at a time | 9 | 9 | 7.31 ms | 200 ms | 9.6 | 0 of 30 |
-| Review a cell | skillbridge | merged by hand | 3 | 3 | 3.10 ms | 66.9 ms | 3.2 | 0 of 30 |
-| Resize a differential pair | Bifrost | one at a time | 10 | 10 | 10.4 ms | 228 ms | 10.9 | 0 of 30 |
-| Resize a differential pair | Bifrost | pipelined | 10 | 3 | 6.25 ms | 71.0 ms | 3.2 | 0 of 30 |
-| Resize a differential pair | Bifrost | merged by hand | 3 | 3 | 4.11 ms | 68.7 ms | 3.2 | 0 of 30 |
-| Resize a differential pair | virtuoso-bridge-lite | one at a time | 10 | 10 | 448 ms | 880 ms | 21.6 | 0 of 30 |
-| Resize a differential pair | virtuoso-bridge-lite | merged by hand | 3 | 3 | 133 ms | 265 ms | 6.6 | 0 of 30 |
-| Resize a differential pair | skillbridge | one at a time | 10 | 10 | 6.61 ms | 223 ms | 10.8 | 0 of 30 |
-| Resize a differential pair | skillbridge | merged by hand | 3 | 3 | 2.75 ms | 66.4 ms | 3.2 | 0 of 30 |
-| Fifty independent short calls | Bifrost | one at a time | 50 | 50 | 45.7 ms | 1,141 ms | 54.8 | 0 of 30 |
-| Fifty independent short calls | Bifrost | pipelined | 50 | 1 | 13.0 ms | 34.7 ms | 1.1 | 0 of 30 |
-| Fifty independent short calls | Bifrost | merged by hand | 1 | 1 | 1.47 ms | 22.9 ms | 1.1 | 0 of 30 |
-| Fifty independent short calls | virtuoso-bridge-lite | one at a time | 50 | 50 | 2,246 ms | 4,428 ms | 109.1 | 0 of 30 |
-| Fifty independent short calls | virtuoso-bridge-lite | merged by hand | 1 | 1 | 44.3 ms | 87.3 ms | 2.2 | 0 of 30 |
-| Fifty independent short calls | skillbridge | one at a time | 50 | 50 | 23.4 ms | 1,129 ms | 55.3 | 0 of 30 |
-| Fifty independent short calls | skillbridge | merged by hand | 1 | 1 | 1.25 ms | 22.1 ms | 1.0 | 0 of 30 |
+| Review a cell | Bifrost | one at a time | 9 | 9 | 16.2 ms | 215 ms | 9.9 | 0 of 30 |
+| Review a cell | Bifrost | pipelined | 9 | 3 | 12.3 ms | 78.7 ms | 3.3 | 0 of 30 |
+| Review a cell | Bifrost | merged by hand | 3 | 3 | 8.86 ms | 74.9 ms | 3.3 | 0 of 30 |
+| Review a cell | virtuoso-bridge-lite | one at a time | 9 | 9 | 419 ms | 817 ms | 19.9 | 0 of 30 |
+| Review a cell | virtuoso-bridge-lite | merged by hand | 3 | 3 | 154 ms | 280 ms | 6.3 | 0 of 30 |
+| Review a cell | skillbridge | one at a time | 9 | 9 | 7.25 ms | 204 ms | 9.8 | 0 of 30 |
+| Review a cell | skillbridge | merged by hand | 3 | 3 | 3.78 ms | 67.7 ms | 3.2 | 0 of 30 |
+| Resize a differential pair | Bifrost | one at a time | 10 | 10 | 11.4 ms | 232 ms | 11.0 | 0 of 30 |
+| Resize a differential pair | Bifrost | pipelined | 10 | 3 | 6.26 ms | 72.1 ms | 3.3 | 0 of 30 |
+| Resize a differential pair | Bifrost | merged by hand | 3 | 3 | 4.38 ms | 69.7 ms | 3.3 | 0 of 30 |
+| Resize a differential pair | virtuoso-bridge-lite | one at a time | 10 | 10 | 450 ms | 890 ms | 22.0 | 0 of 30 |
+| Resize a differential pair | virtuoso-bridge-lite | merged by hand | 3 | 3 | 138 ms | 266 ms | 6.4 | 0 of 30 |
+| Resize a differential pair | skillbridge | one at a time | 10 | 10 | 6.12 ms | 224 ms | 10.9 | 0 of 30 |
+| Resize a differential pair | skillbridge | merged by hand | 3 | 3 | 2.50 ms | 66.6 ms | 3.2 | 0 of 30 |
+| Fifty independent short calls | Bifrost | one at a time | 50 | 50 | 56.8 ms | 1,162 ms | 55.3 | 0 of 30 |
+| Fifty independent short calls | Bifrost | pipelined | 50 | 1 | 13.6 ms | 38.2 ms | 1.2 | 0 of 30 |
+| Fifty independent short calls | Bifrost | merged by hand | 1 | 1 | 1.68 ms | 23.3 ms | 1.1 | 0 of 30 |
+| Fifty independent short calls | virtuoso-bridge-lite | one at a time | 50 | 50 | 2,257 ms | 4,445 ms | 109.4 | 0 of 30 |
+| Fifty independent short calls | virtuoso-bridge-lite | merged by hand | 1 | 1 | 45.7 ms | 88.8 ms | 2.2 | 0 of 30 |
+| Fifty independent short calls | skillbridge | one at a time | 50 | 50 | 29.1 ms | 1,133 ms | 55.2 | 0 of 30 |
+| Fifty independent short calls | skillbridge | merged by hand | 1 | 1 | 1.50 ms | 22.3 ms | 1.0 | 0 of 30 |
+| Review a cell, SSH closed | Bifrost (its TCP relay) | one at a time | 9 | 9 | 15.2 ms | 213 ms | 9.9 | 0 of 30 |
+| Review a cell, SSH closed | Bifrost (its TCP relay) | pipelined | 9 | 3 | 11.8 ms | 76.4 ms | 3.2 | 0 of 30 |
+| Review a cell, SSH closed | Bifrost (its TCP relay) | merged by hand | 3 | 3 | 7.94 ms | 72.7 ms | 3.2 | 0 of 30 |
+| Review a cell, SSH closed | virtuoso-bridge-lite (its daemon over the network) | one at a time | 9 | 9 | 26.3 ms | 410 ms | 19.2 | 0 of 30 |
+| Review a cell, SSH closed | virtuoso-bridge-lite (its daemon over the network) | merged by hand | 3 | 3 | 19.0 ms | 149 ms | 6.5 | 0 of 30 |
+| Review a cell, SSH closed | skillbridge | cannot connect | - | - | - | - | - | - |
 
 **What this does not show.** There is no model here: an agent's turns,
 seconds each, are not in these times, and the live mode of the race (the
@@ -577,8 +603,16 @@ Pipelining is in Bifrost's relay client but not yet offered to agents as a
 tool; here the race vets, checksums and journals each call itself, as
 `Ciw.run` does. Merging by hand needs the agent to write the merged SKILL,
 and the wave then succeeds or fails as one expression. Calling the other
-tools from several threads at once was not tried. Only Bifrost's default
-path was raced; over its TCP relay, `call_many` sends one call at a time.
+tools from several threads at once was not tried.
+Bifrost's ssh-binary path was not raced. With SSH closed, neither tool's
+setup is timed: Bifrost's TCP relay is typed in
+through the VNC terminal and its certificate read off the screen
+(`tcp_relay("start")`); virtuoso-bridge-lite's daemon has to be set to listen
+on the network. Its frames are signed (HMAC) but not encrypted: there is no
+TLS in its source at 78a616f. The TCP relay is TLS with a pinned
+certificate. Where nothing but the VNC desktop reaches the server, Bifrost
+types each call into the CIW and neither other tool connects; the rig has no
+CIW, so that case is not timed.
 
 ## Reproduce
 

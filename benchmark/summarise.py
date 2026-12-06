@@ -662,7 +662,9 @@ def channel_figure(before: dict | None, after: dict, path: Path) -> None:
 
 
 # ------------------------------------------------------------- competitors
-#: What each tool says about itself, from its own pages (read 2026-12-05).
+#: What each tool says about itself, from its own pages (read 2026-12-05;
+#: virtuoso-bridge-lite's network mode, VB_DAEMON_LISTEN_ALL, 2026-12-06 from
+#: its .env template and ramic_bridge.il).
 #: No number appears here unless it was measured in this benchmark.
 SOURCES = {
     1: "https://github.com/Arcadia-1/virtuoso-bridge-lite",
@@ -676,12 +678,12 @@ COMPETITORS = [
      "a VNC session: keystrokes in, pixels out; SSH, a shared filesystem or the "
      "clipboard when they are open",
      "an SSH tunnel to a daemon that Virtuoso loads from the CIW; the daemon listens "
-     "on 127.0.0.1 [1, 2]",
+     "on 127.0.0.1, or on the network where set to [1, 2]",
      "an IPC server loaded into Virtuoso; the Python client talks to it over a "
      "socket [3, 4]"),
     ("Needs software run on the Virtuoso host beyond the desktop",
      "no: its helpers are typed in through the keyboard",
-     "yes: a daemon loaded from the CIW, reached over SSH [1, 2]",
+     "yes: a daemon loaded from the CIW, reached over SSH or the network [1, 2]",
      "yes: an IPC server loaded into Virtuoso and a Python client that can reach "
      "its socket [3, 4]"),
     ("Simulation and sizing it ships",
@@ -1130,13 +1132,16 @@ def capability_table() -> str:
         ("Run commands on the server", "yes", "yes [1, 2]", "no [3, 4]"),
         ("Move files", "yes, and checks each upload arrived", "yes [1, 2]", "no [3, 4]"),
         ("Call SKILL", "yes: through its SKILL relay over SSH or the TCP relay, else typed "
-         "into the CIW", "yes, through a daemon over an SSH tunnel [1, 2]",
+         "into the CIW", "yes, through a daemon over an SSH tunnel, or over the network "
+         "[1, 2]",
          "yes, through an IPC server over a socket [3, 4]"),
-        ("Works with nothing but a VNC desktop", "yes", "no: needs SSH [1, 2]",
+        ("Works with nothing but a VNC desktop", "yes",
+         "no: needs SSH, or the network open to its daemon [1, 2]",
          "no: needs a socket the client can reach [3, 4]"),
         ("Runs a server inside Virtuoso", "no: its SKILL relay's helper passes calls through "
          "two named pipes and listens on nothing",
-         "yes, a daemon loaded from the CIW, on 127.0.0.1 [1, 2]",
+         "yes, a daemon loaded from the CIW, on 127.0.0.1, or on the network where set "
+         "to [1, 2]",
          "yes, an IPC server loaded into Virtuoso [3, 4]"),
         ("Simulation and sizing it ships", "OCEAN, Maestro, corners, Monte Carlo, "
          "two optimisers, high-sigma yield", "Maestro, Spectre with PSF parsing, an "
@@ -1437,7 +1442,20 @@ RACE_LANES = (("Bifrost", "one"), ("Bifrost", "pipelined"), ("Bifrost", "merged"
               ("skillbridge", "one"), ("skillbridge", "merged"))
 WAY_NAMES = {"one": "one at a time", "pipelined": "pipelined", "merged": "merged by hand"}
 RACE_TASKS = {"review": "Review a cell", "resize": "Resize a differential pair",
-              "fifty": "Fifty independent short calls"}
+              "fifty": "Fifty independent short calls",
+              "review_no_ssh": "Review a cell, SSH closed"}
+#: How each tool runs a task with SSH closed, as the picture and table say it.
+NO_SSH_HOW = {"Bifrost": "its TCP relay",
+              "virtuoso-bridge-lite": "its daemon over the network"}
+
+
+def _ssh_tasks(tasks: dict) -> list[str]:
+    return [n for n, t in tasks["tasks"].items() if t.get("ssh", True)]
+
+
+def _cannot(tasks: dict, task: str) -> dict:
+    """Tools with no row for *task*, and why."""
+    return tasks.get("cannot", {}).get(task, {})
 
 
 def _task_row(tasks: dict, rtt: int, task: str, tool: str, way: str) -> dict | None:
@@ -1507,6 +1525,11 @@ def task_race_figure(tasks: dict, path: Path) -> None:
         body.append(f"<text x='{left}' y='{y}' font-weight='bold' fill='{INK}'>"
                     f"{_esc(RACE_TASKS.get(name, name))}<tspan font-weight='normal' "
                     f"fill='{INK_2}'>: {_shape(task)}</tspan></text>")
+        if not task.get("ssh", True):
+            y += 18
+            body.append(f"<text x='{left}' y='{y}' fill='{INK_2}'>"
+                        + _esc("; ".join(f"{t} through {h}" for t, h in NO_SSH_HOW.items()))
+                        + ".</text>")
         top_v = max(_task_row(tasks, far, name, t, w)["median_ms"] for t, w in lanes)
         body.append(f"<line x1='{base}' x2='{base}' y1='{y + 8}' y2='{y + 8 + 24 * len(lanes)}' "
                     f"stroke='{HAIR}'/>")
@@ -1529,7 +1552,13 @@ def task_race_figure(tasks: dict, path: Path) -> None:
             body.append(f"<text x='{base + length + 8:.1f}' y='{cy + 4.5:.1f}' fill='{INK}'>"
                         f"{_ms(v)} ms<tspan fill='{INK_2}'>{trips}</tspan></text>")
             desc.append(f"{RACE_TASKS.get(name, name)}, {tip}")
-        y += 8 + 24 * len(lanes)
+        for k, tool in enumerate(_cannot(tasks, name)):
+            cy = y + 20 + (len(lanes) + k) * 24
+            body.append(f"<text x='{left}' y='{cy + 4.5:.1f}' fill='{INK}'>{tool}</text>")
+            body.append(f"<text x='{way_x}' y='{cy + 4.5:.1f}' fill='{INK_2}'>cannot "
+                        "connect: it listens on localhost only</text>")
+            desc.append(f"{RACE_TASKS.get(name, name)}, {tool} cannot connect")
+        y += 8 + 24 * (len(lanes) + len(_cannot(tasks, name)))
     y += 34
     _legend(body, left, y)
     notes = [(INK_2, f"Trips: round trips the task paid, measured: its extra time at {far} ms "
@@ -1556,12 +1585,17 @@ def task_race_table(tasks: dict) -> str:
             paid = _paid(tasks, name, tool, way)
             errors = (near["errors"] if near else 0) + r["errors"]
             runs = (near["n"] if near else 0) + r["n"]
-            lines.append(f"| {RACE_TASKS.get(name, name)} | {tool} | {WAY_NAMES[way]} | "
+            label = tool if tasks["tasks"][name].get("ssh", True) else \
+                f"{tool} ({NO_SSH_HOW.get(tool, r['how'])})"
+            lines.append(f"| {RACE_TASKS.get(name, name)} | {label} | {WAY_NAMES[way]} | "
                          f"{r['requests']} | {r['waits']} | "
                          + (f"{_ms(near['median_ms'])} ms" if near else "-")
                          + f" | {_ms(r['median_ms'])} ms | "
                          + (f"{paid:.1f}" if paid is not None else "-")
                          + f" | {errors} of {runs} |")
+        for tool in _cannot(tasks, name):
+            lines.append(f"| {RACE_TASKS.get(name, name)} | {tool} | cannot connect | "
+                         "- | - | - | - | - | - |")
     return "\n".join(lines)
 
 
@@ -1577,7 +1611,14 @@ def task_race_section(tasks: dict, n: int, comp_n: int | None) -> str:
         return _x(a / b)
 
     plan = ["| Task | Wave | Calls (assumed answer size) |", "|---|---|---|"]
+    seen: dict = {}
     for name, task in tasks["tasks"].items():
+        key = json.dumps(task["waves"])
+        if key in seen:                     # the same calls, another way in
+            plan.append(f"| {RACE_TASKS.get(name, name)} | all | the same calls as "
+                        f"{RACE_TASKS.get(seen[key], seen[key]).lower()} |")
+            continue
+        seen[key] = name
         for k, wave in enumerate(task["waves"], 1):
             plan.append(f"| {RACE_TASKS.get(name, name) if k == 1 else ''} | {k} | "
                         f"{_wave_text(wave)} |")
@@ -1592,8 +1633,9 @@ def task_race_section(tasks: dict, n: int, comp_n: int | None) -> str:
     v_trips = _paid(tasks, "fifty", "virtuoso-bridge-lite", "one")
     b_trips = _paid(tasks, "fifty", "Bifrost", "one")
     met = "met" if fp < 60 else "not met"
+    names = _ssh_tasks(tasks)
     best = {name: min((ms(name, t, w), t, w) for t, w in RACE_LANES
-                      if _task_row(tasks, far, name, t, w)) for name in tasks["tasks"]}
+                      if _task_row(tasks, far, name, t, w)) for name in names}
     winners = {(t, w) for _, t, w in best.values()}
     if len(winners) == 1:
         t, w = winners.pop()
@@ -1605,12 +1647,60 @@ def task_race_section(tasks: dict, n: int, comp_n: int | None) -> str:
     def at_best(name: str, tool: str) -> float:
         return min(ms(name, t, w) for t, w in RACE_LANES
                    if t == tool and _task_row(tasks, far, name, t, w))
-    names = list(tasks["tasks"])
     bs_gap = max(abs(at_best(n, "Bifrost") - at_best(n, "skillbridge")) for n in names)
     v_ratio = [at_best(n, "virtuoso-bridge-lite") / best[n][0] for n in names]
     p_gap = [ms(n, "Bifrost", "pipelined") - best[n][0] for n in names]
     gaps = [ms(n, "Bifrost", w) / ms(n, "skillbridge", w) - 1
-            for n in tasks["tasks"] for w in ("one", "merged")]
+            for n in names for w in ("one", "merged")]
+    closed = "review_no_ssh" in tasks["tasks"]
+    if closed:
+        review_calls = sum(map(len, tasks["tasks"]["review_no_ssh"]["waves"]))
+        nb1, nbm, nbp = (ms("review_no_ssh", "Bifrost", w) for w in ("one", "merged", "pipelined"))
+        nv1, nvm = (ms("review_no_ssh", "virtuoso-bridge-lite", w) for w in ("one", "merged"))
+        nv_trips = _paid(tasks, "review_no_ssh", "virtuoso-bridge-lite", "one") / review_calls
+        tv_trips = _paid(tasks, "review", "virtuoso-bridge-lite", "one") / review_calls
+        tcp_gap = max(abs(ms("review_no_ssh", "Bifrost", w) - ms("review", "Bifrost", w))
+                      for w in ("one", "merged", "pipelined"))
+        cannot = " and ".join(_cannot(tasks, "review_no_ssh"))
+        cannot = f" {cannot} could not connect." if cannot else ""
+        closed_reading = f"""
+
+**With SSH closed.** Over {far} ms, one call at a time, the review took
+Bifrost {_ms(nb1)} ms through its TCP relay and virtuoso-bridge-lite
+{_ms(nv1)} ms straight to its daemon ({x(nv1, nb1)} as long): about
+{nv_trips:.1f} round trips a call, against {tv_trips:.1f} through its tunnel. Merged by
+hand, Bifrost took {_ms(nbm)} ms and virtuoso-bridge-lite {_ms(nvm)} ms; pipelined,
+Bifrost took {_ms(nbp)} ms. Bifrost's times through its TCP relay were within
+{_ms(tcp_gap)} ms of its times over SSH.{cannot}"""
+        closed_setup = """
+
+The review was run once more with SSH closed (task 5 in `ROADMAP.md`), where
+the network between the two machines is still open: Bifrost through its TCP
+relay (TLS, its certificate pinned), virtuoso-bridge-lite straight to its
+daemon over the network (`VB_DAEMON_LISTEN_ALL=1`, no tunnel). On the rig the
+daemon is on 127.0.0.1 and `delay.py` stands in for the network. That client
+opens a TCP connection per call, so the delay in front of it also charges
+each connection its handshake (`--handshake`); every other connection is
+opened before the clock starts. skillbridge cannot connect: its server
+listens on localhost or a Unix socket only."""
+        vcommit = tasks["tools"]["virtuoso-bridge-lite"]["commit"][:7]
+        closed_limits = f"""
+Bifrost's ssh-binary path was not raced. With SSH closed, neither tool's
+setup is timed: Bifrost's TCP relay is typed in
+through the VNC terminal and its certificate read off the screen
+(`tcp_relay("start")`); virtuoso-bridge-lite's daemon has to be set to listen
+on the network. Its frames are signed (HMAC) but not encrypted: there is no
+TLS in its source at {vcommit}. The TCP relay is TLS with a pinned
+certificate. Where nothing but the VNC desktop reaches the server, Bifrost
+types each call into the CIW and neither other tool connects; the rig has no
+CIW, so that case is not timed."""
+        closed_caption = (" The review with SSH closed: Bifrost through its TCP relay,\n"
+                          "virtuoso-bridge-lite straight to its daemon; skillbridge cannot "
+                          "connect.")
+    else:
+        closed_reading = closed_setup = closed_caption = ""
+        closed_limits = (" Only Bifrost's default path was raced; over its TCP relay, "
+                         "`call_many` sends one call at a time.")
     span = f"{100 * min(map(abs, gaps)):.0f} to {100 * max(map(abs, gaps)):.0f} %"
     same = (f"Run the same way, skillbridge was ahead of Bifrost at every task, by {span}."
             if all(g > 0 for g in gaps) else
@@ -1640,7 +1730,7 @@ its own token, checksum and status, vetted and journalled as `Ciw.run` does.
 Bifrost used its default path (the SKILL relay over SSH, paramiko);
 virtuoso-bridge-lite its tunnel and daemon; skillbridge its Unix socket
 through `ssh -N -L`. {tasks['repeats']} runs of each, interleaved; every answer
-checked byte for byte. Bifrost commit {commit}{' (with changes not yet committed)' if dirty else ''}; {env['date']}.
+checked byte for byte. Bifrost commit {commit}{' (with changes not yet committed)' if dirty else ''}; {env['date']}.{closed_setup}
 
 {chr(10).join(plan)}
 
@@ -1653,8 +1743,8 @@ write's traffic, not its effect.
 *Median time of each task over a {far} ms round trip, a bar per tool and
 way (Bifrost blue, virtuoso-bridge-lite orange, skillbridge green); each
 task on its own scale. Trips: round trips the task paid, measured as its
-extra time at {far} ms over loopback, divided by {far} ms. Against a stand-in
-Virtuoso, not a real one.*
+extra time at {far} ms over loopback, divided by {far} ms.{closed_caption} Against
+a stand-in Virtuoso, not a real one.*
 
 **Reading.** One call at a time over {far} ms, reviewing the cell took
 Bifrost {_ms(b1)} ms, skillbridge {_ms(s1)} ms and virtuoso-bridge-lite
@@ -1671,7 +1761,7 @@ pipelining: {met}. One at a time, virtuoso-bridge-lite paid about
 task within {_ms(bs_gap)} ms of each other, and virtuoso-bridge-lite took
 {_x(min(v_ratio))} to {_x(max(v_ratio))} as long. Pipelined, Bifrost was
 {_ms(min(p_gap))} to {_ms(max(p_gap))} ms behind the fastest run, without the
-calls being rewritten into one. {wrong} of {runs} runs had an error.
+calls being rewritten into one. {wrong} of {runs} runs had an error.{closed_reading}
 
 {task_race_table(tasks)}
 
@@ -1684,8 +1774,7 @@ Pipelining is in Bifrost's relay client but not yet offered to agents as a
 tool; here the race vets, checksums and journals each call itself, as
 `Ciw.run` does. Merging by hand needs the agent to write the merged SKILL,
 and the wave then succeeds or fails as one expression. Calling the other
-tools from several threads at once was not tried. Only Bifrost's default
-path was raced; over its TCP relay, `call_many` sends one call at a time."""
+tools from several threads at once was not tried.{closed_limits}"""
 
 
 # ------------------------------------------------------------------ report
@@ -1777,7 +1866,8 @@ def report(opt: dict, hs: dict, sky: dict | None, before: dict | None,
             if comp else "not measured | how each works is cited from its own pages |")),
         ("| The task race, scripted: whole tasks through each tool | "
          + ("measured, loopback and a 20 ms round trip | the same SKILL calls through each "
-            "tool, with no model; against a stand-in Virtuoso, not a real one |"
+            "tool, with no model, over SSH and (the review) with SSH closed; against a "
+            "stand-in Virtuoso, not a real one |"
             if tasks else "not measured yet | |")),
     ]
     out = ["""# Bifrost benchmark: what is measured so far

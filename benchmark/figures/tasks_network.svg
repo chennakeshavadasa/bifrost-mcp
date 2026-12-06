@@ -1,7 +1,7 @@
-<svg xmlns='http://www.w3.org/2000/svg' width='700' height='880' viewBox='0 0 700 880' font-family="system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size='13' role='img' aria-labelledby='fig-tasks-t fig-tasks-d'>
+<svg xmlns='http://www.w3.org/2000/svg' width='700' height='1074' viewBox='0 0 700 1074' font-family="system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size='13' role='img' aria-labelledby='fig-tasks-t fig-tasks-d'>
 <title id='fig-tasks-t'>Over a network (20 ms round trip): how long whole tasks took</title>
-<desc id='fig-tasks-d'>Review a cell, Bifrost, one at a time: 211 ms, 10 trips. Review a cell, Bifrost, pipelined: 76.6 ms, 3 trips. Review a cell, Bifrost, merged by hand: 73.0 ms, 3 trips. Review a cell, virtuoso-bridge-lite, one at a time: 810 ms, 19 trips. Review a cell, virtuoso-bridge-lite, merged by hand: 277 ms, 6 trips. Review a cell, skillbridge, one at a time: 200 ms, 10 trips. Review a cell, skillbridge, merged by hand: 66.9 ms, 3 trips. Resize a differential pair, Bifrost, one at a time: 228 ms, 11 trips. Resize a differential pair, Bifrost, pipelined: 71.0 ms, 3 trips. Resize a differential pair, Bifrost, merged by hand: 68.7 ms, 3 trips. Resize a differential pair, virtuoso-bridge-lite, one at a time: 880 ms, 22 trips. Resize a differential pair, virtuoso-bridge-lite, merged by hand: 265 ms, 7 trips. Resize a differential pair, skillbridge, one at a time: 223 ms, 11 trips. Resize a differential pair, skillbridge, merged by hand: 66.4 ms, 3 trips. Fifty independent short calls, Bifrost, one at a time: 1,141 ms, 55 trips. Fifty independent short calls, Bifrost, pipelined: 34.7 ms, 1 trip. Fifty independent short calls, Bifrost, merged by hand: 22.9 ms, 1 trip. Fifty independent short calls, virtuoso-bridge-lite, one at a time: 4,428 ms, 109 trips. Fifty independent short calls, virtuoso-bridge-lite, merged by hand: 87.3 ms, 2 trips. Fifty independent short calls, skillbridge, one at a time: 1,129 ms, 55 trips. Fifty independent short calls, skillbridge, merged by hand: 22.1 ms, 1 trip.</desc>
-<rect width='700' height='880' fill='white'/>
+<desc id='fig-tasks-d'>Review a cell, Bifrost, one at a time: 215 ms, 10 trips. Review a cell, Bifrost, pipelined: 78.7 ms, 3 trips. Review a cell, Bifrost, merged by hand: 74.9 ms, 3 trips. Review a cell, virtuoso-bridge-lite, one at a time: 817 ms, 20 trips. Review a cell, virtuoso-bridge-lite, merged by hand: 280 ms, 6 trips. Review a cell, skillbridge, one at a time: 204 ms, 10 trips. Review a cell, skillbridge, merged by hand: 67.7 ms, 3 trips. Resize a differential pair, Bifrost, one at a time: 232 ms, 11 trips. Resize a differential pair, Bifrost, pipelined: 72.1 ms, 3 trips. Resize a differential pair, Bifrost, merged by hand: 69.7 ms, 3 trips. Resize a differential pair, virtuoso-bridge-lite, one at a time: 890 ms, 22 trips. Resize a differential pair, virtuoso-bridge-lite, merged by hand: 266 ms, 6 trips. Resize a differential pair, skillbridge, one at a time: 224 ms, 11 trips. Resize a differential pair, skillbridge, merged by hand: 66.6 ms, 3 trips. Fifty independent short calls, Bifrost, one at a time: 1,162 ms, 55 trips. Fifty independent short calls, Bifrost, pipelined: 38.2 ms, 1 trip. Fifty independent short calls, Bifrost, merged by hand: 23.3 ms, 1 trip. Fifty independent short calls, virtuoso-bridge-lite, one at a time: 4,445 ms, 109 trips. Fifty independent short calls, virtuoso-bridge-lite, merged by hand: 88.8 ms, 2 trips. Fifty independent short calls, skillbridge, one at a time: 1,133 ms, 55 trips. Fifty independent short calls, skillbridge, merged by hand: 22.3 ms, 1 trip. Review a cell, SSH closed, Bifrost, one at a time: 213 ms, 10 trips. Review a cell, SSH closed, Bifrost, pipelined: 76.4 ms, 3 trips. Review a cell, SSH closed, Bifrost, merged by hand: 72.7 ms, 3 trips. Review a cell, SSH closed, virtuoso-bridge-lite, one at a time: 410 ms, 19 trips. Review a cell, SSH closed, virtuoso-bridge-lite, merged by hand: 149 ms, 7 trips. Review a cell, SSH closed, skillbridge cannot connect.</desc>
+<rect width='700' height='1074' fill='white'/>
 <text x='16' y='30' font-size='17' font-weight='bold' fill='#191919'>Over a network (20 ms round trip): how long whole tasks took</text>
 <text x='16' y='52' fill='#666666'>Median of 15 runs of each task, the same calls through every tool. Shorter is faster.</text>
 <text x='16' y='70' fill='#191919'>Against a stand-in Virtuoso, not a real one. <tspan fill='#666666'>Each task has its own scale.</tspan></text>
@@ -9,91 +9,113 @@
 <line x1='278' x2='278' y1='116' y2='284' stroke='#d9d9d9'/>
 <text x='16' y='132.5' fill='#191919'>Bifrost</text>
 <text x='168' y='132.5' fill='#666666'>one at a time</text>
-<path d='M278.0,121.0 H339.2 Q343.2,121.0 343.2,125.0 V131.0 Q343.2,135.0 339.2,135.0 H278.0 Z' fill='#257de0'><title>Bifrost, one at a time: 211 ms, 10 trips</title></path>
-<text x='351.2' y='132.5' fill='#191919'>211 ms<tspan fill='#666666'>, 10 trips</tspan></text>
+<path d='M278.0,121.0 H339.8 Q343.8,121.0 343.8,125.0 V131.0 Q343.8,135.0 339.8,135.0 H278.0 Z' fill='#257de0'><title>Bifrost, one at a time: 215 ms, 10 trips</title></path>
+<text x='351.8' y='132.5' fill='#191919'>215 ms<tspan fill='#666666'>, 10 trips</tspan></text>
 <text x='168' y='156.5' fill='#666666'>pipelined</text>
-<path d='M278.0,145.0 H297.7 Q301.7,145.0 301.7,149.0 V155.0 Q301.7,159.0 297.7,159.0 H278.0 Z' fill='#257de0'><title>Bifrost, pipelined: 76.6 ms, 3 trips</title></path>
-<text x='309.7' y='156.5' fill='#191919'>76.6 ms<tspan fill='#666666'>, 3 trips</tspan></text>
+<path d='M278.0,145.0 H298.1 Q302.1,145.0 302.1,149.0 V155.0 Q302.1,159.0 298.1,159.0 H278.0 Z' fill='#257de0'><title>Bifrost, pipelined: 78.7 ms, 3 trips</title></path>
+<text x='310.1' y='156.5' fill='#191919'>78.7 ms<tspan fill='#666666'>, 3 trips</tspan></text>
 <text x='168' y='180.5' fill='#666666'>merged by hand</text>
-<path d='M278.0,169.0 H296.5 Q300.5,169.0 300.5,173.0 V179.0 Q300.5,183.0 296.5,183.0 H278.0 Z' fill='#257de0'><title>Bifrost, merged by hand: 73.0 ms, 3 trips</title></path>
-<text x='308.5' y='180.5' fill='#191919'>73.0 ms<tspan fill='#666666'>, 3 trips</tspan></text>
+<path d='M278.0,169.0 H296.9 Q300.9,169.0 300.9,173.0 V179.0 Q300.9,183.0 296.9,183.0 H278.0 Z' fill='#257de0'><title>Bifrost, merged by hand: 74.9 ms, 3 trips</title></path>
+<text x='308.9' y='180.5' fill='#191919'>74.9 ms<tspan fill='#666666'>, 3 trips</tspan></text>
 <text x='16' y='204.5' fill='#191919'>virtuoso-bridge-lite</text>
 <text x='168' y='204.5' fill='#666666'>one at a time</text>
-<path d='M278.0,193.0 H524.0 Q528.0,193.0 528.0,197.0 V203.0 Q528.0,207.0 524.0,207.0 H278.0 Z' fill='#f47230'><title>virtuoso-bridge-lite, one at a time: 810 ms, 19 trips</title></path>
-<text x='536.0' y='204.5' fill='#191919'>810 ms<tspan fill='#666666'>, 19 trips</tspan></text>
+<path d='M278.0,193.0 H524.0 Q528.0,193.0 528.0,197.0 V203.0 Q528.0,207.0 524.0,207.0 H278.0 Z' fill='#f47230'><title>virtuoso-bridge-lite, one at a time: 817 ms, 20 trips</title></path>
+<text x='536.0' y='204.5' fill='#191919'>817 ms<tspan fill='#666666'>, 20 trips</tspan></text>
 <text x='168' y='228.5' fill='#666666'>merged by hand</text>
-<path d='M278.0,217.0 H359.4 Q363.4,217.0 363.4,221.0 V227.0 Q363.4,231.0 359.4,231.0 H278.0 Z' fill='#f47230'><title>virtuoso-bridge-lite, merged by hand: 277 ms, 6 trips</title></path>
-<text x='371.4' y='228.5' fill='#191919'>277 ms<tspan fill='#666666'>, 6 trips</tspan></text>
+<path d='M278.0,217.0 H359.6 Q363.6,217.0 363.6,221.0 V227.0 Q363.6,231.0 359.6,231.0 H278.0 Z' fill='#f47230'><title>virtuoso-bridge-lite, merged by hand: 280 ms, 6 trips</title></path>
+<text x='371.6' y='228.5' fill='#191919'>280 ms<tspan fill='#666666'>, 6 trips</tspan></text>
 <text x='16' y='252.5' fill='#191919'>skillbridge</text>
 <text x='168' y='252.5' fill='#666666'>one at a time</text>
-<path d='M278.0,241.0 H335.6 Q339.6,241.0 339.6,245.0 V251.0 Q339.6,255.0 335.6,255.0 H278.0 Z' fill='#00b894'><title>skillbridge, one at a time: 200 ms, 10 trips</title></path>
-<text x='347.6' y='252.5' fill='#191919'>200 ms<tspan fill='#666666'>, 10 trips</tspan></text>
+<path d='M278.0,241.0 H336.4 Q340.4,241.0 340.4,245.0 V251.0 Q340.4,255.0 336.4,255.0 H278.0 Z' fill='#00b894'><title>skillbridge, one at a time: 204 ms, 10 trips</title></path>
+<text x='348.4' y='252.5' fill='#191919'>204 ms<tspan fill='#666666'>, 10 trips</tspan></text>
 <text x='168' y='276.5' fill='#666666'>merged by hand</text>
-<path d='M278.0,265.0 H294.6 Q298.6,265.0 298.6,269.0 V275.0 Q298.6,279.0 294.6,279.0 H278.0 Z' fill='#00b894'><title>skillbridge, merged by hand: 66.9 ms, 3 trips</title></path>
-<text x='306.6' y='276.5' fill='#191919'>66.9 ms<tspan fill='#666666'>, 3 trips</tspan></text>
+<path d='M278.0,265.0 H294.7 Q298.7,265.0 298.7,269.0 V275.0 Q298.7,279.0 294.7,279.0 H278.0 Z' fill='#00b894'><title>skillbridge, merged by hand: 67.7 ms, 3 trips</title></path>
+<text x='306.7' y='276.5' fill='#191919'>67.7 ms<tspan fill='#666666'>, 3 trips</tspan></text>
 <text x='16' y='308' font-weight='bold' fill='#191919'>Resize a differential pair<tspan font-weight='normal' fill='#666666'>: 10 calls in 3 waves</tspan></text>
 <line x1='278' x2='278' y1='316' y2='484' stroke='#d9d9d9'/>
 <text x='16' y='332.5' fill='#191919'>Bifrost</text>
 <text x='168' y='332.5' fill='#666666'>one at a time</text>
-<path d='M278.0,321.0 H338.7 Q342.7,321.0 342.7,325.0 V331.0 Q342.7,335.0 338.7,335.0 H278.0 Z' fill='#257de0'><title>Bifrost, one at a time: 228 ms, 11 trips</title></path>
-<text x='350.7' y='332.5' fill='#191919'>228 ms<tspan fill='#666666'>, 11 trips</tspan></text>
+<path d='M278.0,321.0 H339.3 Q343.3,321.0 343.3,325.0 V331.0 Q343.3,335.0 339.3,335.0 H278.0 Z' fill='#257de0'><title>Bifrost, one at a time: 232 ms, 11 trips</title></path>
+<text x='351.3' y='332.5' fill='#191919'>232 ms<tspan fill='#666666'>, 11 trips</tspan></text>
 <text x='168' y='356.5' fill='#666666'>pipelined</text>
-<path d='M278.0,345.0 H294.2 Q298.2,345.0 298.2,349.0 V355.0 Q298.2,359.0 294.2,359.0 H278.0 Z' fill='#257de0'><title>Bifrost, pipelined: 71.0 ms, 3 trips</title></path>
-<text x='306.2' y='356.5' fill='#191919'>71.0 ms<tspan fill='#666666'>, 3 trips</tspan></text>
+<path d='M278.0,345.0 H294.3 Q298.3,345.0 298.3,349.0 V355.0 Q298.3,359.0 294.3,359.0 H278.0 Z' fill='#257de0'><title>Bifrost, pipelined: 72.1 ms, 3 trips</title></path>
+<text x='306.3' y='356.5' fill='#191919'>72.1 ms<tspan fill='#666666'>, 3 trips</tspan></text>
 <text x='168' y='380.5' fill='#666666'>merged by hand</text>
-<path d='M278.0,369.0 H293.5 Q297.5,369.0 297.5,373.0 V379.0 Q297.5,383.0 293.5,383.0 H278.0 Z' fill='#257de0'><title>Bifrost, merged by hand: 68.7 ms, 3 trips</title></path>
-<text x='305.5' y='380.5' fill='#191919'>68.7 ms<tspan fill='#666666'>, 3 trips</tspan></text>
+<path d='M278.0,369.0 H293.6 Q297.6,369.0 297.6,373.0 V379.0 Q297.6,383.0 293.6,383.0 H278.0 Z' fill='#257de0'><title>Bifrost, merged by hand: 69.7 ms, 3 trips</title></path>
+<text x='305.6' y='380.5' fill='#191919'>69.7 ms<tspan fill='#666666'>, 3 trips</tspan></text>
 <text x='16' y='404.5' fill='#191919'>virtuoso-bridge-lite</text>
 <text x='168' y='404.5' fill='#666666'>one at a time</text>
-<path d='M278.0,393.0 H524.0 Q528.0,393.0 528.0,397.0 V403.0 Q528.0,407.0 524.0,407.0 H278.0 Z' fill='#f47230'><title>virtuoso-bridge-lite, one at a time: 880 ms, 22 trips</title></path>
-<text x='536.0' y='404.5' fill='#191919'>880 ms<tspan fill='#666666'>, 22 trips</tspan></text>
+<path d='M278.0,393.0 H524.0 Q528.0,393.0 528.0,397.0 V403.0 Q528.0,407.0 524.0,407.0 H278.0 Z' fill='#f47230'><title>virtuoso-bridge-lite, one at a time: 890 ms, 22 trips</title></path>
+<text x='536.0' y='404.5' fill='#191919'>890 ms<tspan fill='#666666'>, 22 trips</tspan></text>
 <text x='168' y='428.5' fill='#666666'>merged by hand</text>
-<path d='M278.0,417.0 H349.4 Q353.4,417.0 353.4,421.0 V427.0 Q353.4,431.0 349.4,431.0 H278.0 Z' fill='#f47230'><title>virtuoso-bridge-lite, merged by hand: 265 ms, 7 trips</title></path>
-<text x='361.4' y='428.5' fill='#191919'>265 ms<tspan fill='#666666'>, 7 trips</tspan></text>
+<path d='M278.0,417.0 H348.8 Q352.8,417.0 352.8,421.0 V427.0 Q352.8,431.0 348.8,431.0 H278.0 Z' fill='#f47230'><title>virtuoso-bridge-lite, merged by hand: 266 ms, 6 trips</title></path>
+<text x='360.8' y='428.5' fill='#191919'>266 ms<tspan fill='#666666'>, 6 trips</tspan></text>
 <text x='16' y='452.5' fill='#191919'>skillbridge</text>
 <text x='168' y='452.5' fill='#666666'>one at a time</text>
-<path d='M278.0,441.0 H337.5 Q341.5,441.0 341.5,445.0 V451.0 Q341.5,455.0 337.5,455.0 H278.0 Z' fill='#00b894'><title>skillbridge, one at a time: 223 ms, 11 trips</title></path>
-<text x='349.5' y='452.5' fill='#191919'>223 ms<tspan fill='#666666'>, 11 trips</tspan></text>
+<path d='M278.0,441.0 H337.1 Q341.1,441.0 341.1,445.0 V451.0 Q341.1,455.0 337.1,455.0 H278.0 Z' fill='#00b894'><title>skillbridge, one at a time: 224 ms, 11 trips</title></path>
+<text x='349.1' y='452.5' fill='#191919'>224 ms<tspan fill='#666666'>, 11 trips</tspan></text>
 <text x='168' y='476.5' fill='#666666'>merged by hand</text>
-<path d='M278.0,465.0 H292.9 Q296.9,465.0 296.9,469.0 V475.0 Q296.9,479.0 292.9,479.0 H278.0 Z' fill='#00b894'><title>skillbridge, merged by hand: 66.4 ms, 3 trips</title></path>
-<text x='304.9' y='476.5' fill='#191919'>66.4 ms<tspan fill='#666666'>, 3 trips</tspan></text>
+<path d='M278.0,465.0 H292.7 Q296.7,465.0 296.7,469.0 V475.0 Q296.7,479.0 292.7,479.0 H278.0 Z' fill='#00b894'><title>skillbridge, merged by hand: 66.6 ms, 3 trips</title></path>
+<text x='304.7' y='476.5' fill='#191919'>66.6 ms<tspan fill='#666666'>, 3 trips</tspan></text>
 <text x='16' y='508' font-weight='bold' fill='#191919'>Fifty independent short calls<tspan font-weight='normal' fill='#666666'>: 50 calls in 1 wave</tspan></text>
 <line x1='278' x2='278' y1='516' y2='684' stroke='#d9d9d9'/>
 <text x='16' y='532.5' fill='#191919'>Bifrost</text>
 <text x='168' y='532.5' fill='#666666'>one at a time</text>
-<path d='M278.0,521.0 H338.4 Q342.4,521.0 342.4,525.0 V531.0 Q342.4,535.0 338.4,535.0 H278.0 Z' fill='#257de0'><title>Bifrost, one at a time: 1,141 ms, 55 trips</title></path>
-<text x='350.4' y='532.5' fill='#191919'>1,141 ms<tspan fill='#666666'>, 55 trips</tspan></text>
+<path d='M278.0,521.0 H339.4 Q343.4,521.0 343.4,525.0 V531.0 Q343.4,535.0 339.4,535.0 H278.0 Z' fill='#257de0'><title>Bifrost, one at a time: 1,162 ms, 55 trips</title></path>
+<text x='351.4' y='532.5' fill='#191919'>1,162 ms<tspan fill='#666666'>, 55 trips</tspan></text>
 <text x='168' y='556.5' fill='#666666'>pipelined</text>
-<path d='M278.0,545.0 H279.5 Q281.0,545.0 281.0,546.5 V557.5 Q281.0,559.0 279.5,559.0 H278.0 Z' fill='#257de0'><title>Bifrost, pipelined: 34.7 ms, 1 trip</title></path>
-<text x='289.0' y='556.5' fill='#191919'>34.7 ms<tspan fill='#666666'>, 1 trip</tspan></text>
+<path d='M278.0,545.0 H279.5 Q281.0,545.0 281.0,546.5 V557.5 Q281.0,559.0 279.5,559.0 H278.0 Z' fill='#257de0'><title>Bifrost, pipelined: 38.2 ms, 1 trip</title></path>
+<text x='289.0' y='556.5' fill='#191919'>38.2 ms<tspan fill='#666666'>, 1 trip</tspan></text>
 <text x='168' y='580.5' fill='#666666'>merged by hand</text>
-<path d='M278.0,569.0 H279.5 Q281.0,569.0 281.0,570.5 V581.5 Q281.0,583.0 279.5,583.0 H278.0 Z' fill='#257de0'><title>Bifrost, merged by hand: 22.9 ms, 1 trip</title></path>
-<text x='289.0' y='580.5' fill='#191919'>22.9 ms<tspan fill='#666666'>, 1 trip</tspan></text>
+<path d='M278.0,569.0 H279.5 Q281.0,569.0 281.0,570.5 V581.5 Q281.0,583.0 279.5,583.0 H278.0 Z' fill='#257de0'><title>Bifrost, merged by hand: 23.3 ms, 1 trip</title></path>
+<text x='289.0' y='580.5' fill='#191919'>23.3 ms<tspan fill='#666666'>, 1 trip</tspan></text>
 <text x='16' y='604.5' fill='#191919'>virtuoso-bridge-lite</text>
 <text x='168' y='604.5' fill='#666666'>one at a time</text>
-<path d='M278.0,593.0 H524.0 Q528.0,593.0 528.0,597.0 V603.0 Q528.0,607.0 524.0,607.0 H278.0 Z' fill='#f47230'><title>virtuoso-bridge-lite, one at a time: 4,428 ms, 109 trips</title></path>
-<text x='536.0' y='604.5' fill='#191919'>4,428 ms<tspan fill='#666666'>, 109 trips</tspan></text>
+<path d='M278.0,593.0 H524.0 Q528.0,593.0 528.0,597.0 V603.0 Q528.0,607.0 524.0,607.0 H278.0 Z' fill='#f47230'><title>virtuoso-bridge-lite, one at a time: 4,445 ms, 109 trips</title></path>
+<text x='536.0' y='604.5' fill='#191919'>4,445 ms<tspan fill='#666666'>, 109 trips</tspan></text>
 <text x='168' y='628.5' fill='#666666'>merged by hand</text>
-<path d='M278.0,617.0 H280.5 Q282.9,617.0 282.9,619.5 V628.5 Q282.9,631.0 280.5,631.0 H278.0 Z' fill='#f47230'><title>virtuoso-bridge-lite, merged by hand: 87.3 ms, 2 trips</title></path>
-<text x='290.9' y='628.5' fill='#191919'>87.3 ms<tspan fill='#666666'>, 2 trips</tspan></text>
+<path d='M278.0,617.0 H280.5 Q283.0,617.0 283.0,619.5 V628.5 Q283.0,631.0 280.5,631.0 H278.0 Z' fill='#f47230'><title>virtuoso-bridge-lite, merged by hand: 88.8 ms, 2 trips</title></path>
+<text x='291.0' y='628.5' fill='#191919'>88.8 ms<tspan fill='#666666'>, 2 trips</tspan></text>
 <text x='16' y='652.5' fill='#191919'>skillbridge</text>
 <text x='168' y='652.5' fill='#666666'>one at a time</text>
-<path d='M278.0,641.0 H337.7 Q341.7,641.0 341.7,645.0 V651.0 Q341.7,655.0 337.7,655.0 H278.0 Z' fill='#00b894'><title>skillbridge, one at a time: 1,129 ms, 55 trips</title></path>
-<text x='349.7' y='652.5' fill='#191919'>1,129 ms<tspan fill='#666666'>, 55 trips</tspan></text>
+<path d='M278.0,641.0 H337.7 Q341.7,641.0 341.7,645.0 V651.0 Q341.7,655.0 337.7,655.0 H278.0 Z' fill='#00b894'><title>skillbridge, one at a time: 1,133 ms, 55 trips</title></path>
+<text x='349.7' y='652.5' fill='#191919'>1,133 ms<tspan fill='#666666'>, 55 trips</tspan></text>
 <text x='168' y='676.5' fill='#666666'>merged by hand</text>
-<path d='M278.0,665.0 H279.5 Q281.0,665.0 281.0,666.5 V677.5 Q281.0,679.0 279.5,679.0 H278.0 Z' fill='#00b894'><title>skillbridge, merged by hand: 22.1 ms, 1 trip</title></path>
-<text x='289.0' y='676.5' fill='#191919'>22.1 ms<tspan fill='#666666'>, 1 trip</tspan></text>
-<rect x='16' y='708' width='12' height='12' rx='3' fill='#257de0'/>
-<text x='34' y='718' fill='#191919'>Bifrost</text>
-<rect x='110.4' y='708' width='12' height='12' rx='3' fill='#f47230'/>
-<text x='128.4' y='718' fill='#191919'>virtuoso-bridge-lite</text>
-<rect x='298.4' y='708' width='12' height='12' rx='3' fill='#00b894'/>
-<text x='316.4' y='718' fill='#191919'>skillbridge</text>
-<text x='16' y='744' fill='#666666'>Trips: round trips the task paid, measured: its extra time at 20 ms over loopback,</text>
-<text x='25' y='762' fill='#666666'>divided by 20 ms.</text>
-<text x='16' y='786' fill='#666666'>Merged by hand: each wave rewritten into one SKILL expression that returns a list;</text>
-<text x='25' y='804' fill='#666666'>any tool can carry it. Pipelined: Bifrost sends a wave's calls together, each still</text>
-<text x='25' y='822' fill='#666666'>its own call with its own checksum and status.</text>
-<text x='16' y='846' fill='#666666'>The SKILL rows are against a stand-in Virtuoso, not a real one: it answers</text>
-<text x='25' y='864' fill='#666666'>each call at once, so they time each tool's own path to Virtuoso and back.</text>
+<path d='M278.0,665.0 H279.5 Q281.0,665.0 281.0,666.5 V677.5 Q281.0,679.0 279.5,679.0 H278.0 Z' fill='#00b894'><title>skillbridge, merged by hand: 22.3 ms, 1 trip</title></path>
+<text x='289.0' y='676.5' fill='#191919'>22.3 ms<tspan fill='#666666'>, 1 trip</tspan></text>
+<text x='16' y='708' font-weight='bold' fill='#191919'>Review a cell, SSH closed<tspan font-weight='normal' fill='#666666'>: 9 calls in 3 waves</tspan></text>
+<text x='16' y='726' fill='#666666'>Bifrost through its TCP relay; virtuoso-bridge-lite through its daemon over the network.</text>
+<line x1='278' x2='278' y1='734' y2='854' stroke='#d9d9d9'/>
+<text x='16' y='750.5' fill='#191919'>Bifrost</text>
+<text x='168' y='750.5' fill='#666666'>one at a time</text>
+<path d='M278.0,739.0 H403.7 Q407.7,739.0 407.7,743.0 V749.0 Q407.7,753.0 403.7,753.0 H278.0 Z' fill='#257de0'><title>Bifrost, one at a time: 213 ms, 10 trips</title></path>
+<text x='415.7' y='750.5' fill='#191919'>213 ms<tspan fill='#666666'>, 10 trips</tspan></text>
+<text x='168' y='774.5' fill='#666666'>pipelined</text>
+<path d='M278.0,763.0 H320.6 Q324.6,763.0 324.6,767.0 V773.0 Q324.6,777.0 320.6,777.0 H278.0 Z' fill='#257de0'><title>Bifrost, pipelined: 76.4 ms, 3 trips</title></path>
+<text x='332.6' y='774.5' fill='#191919'>76.4 ms<tspan fill='#666666'>, 3 trips</tspan></text>
+<text x='168' y='798.5' fill='#666666'>merged by hand</text>
+<path d='M278.0,787.0 H318.4 Q322.4,787.0 322.4,791.0 V797.0 Q322.4,801.0 318.4,801.0 H278.0 Z' fill='#257de0'><title>Bifrost, merged by hand: 72.7 ms, 3 trips</title></path>
+<text x='330.4' y='798.5' fill='#191919'>72.7 ms<tspan fill='#666666'>, 3 trips</tspan></text>
+<text x='16' y='822.5' fill='#191919'>virtuoso-bridge-lite</text>
+<text x='168' y='822.5' fill='#666666'>one at a time</text>
+<path d='M278.0,811.0 H524.0 Q528.0,811.0 528.0,815.0 V821.0 Q528.0,825.0 524.0,825.0 H278.0 Z' fill='#f47230'><title>virtuoso-bridge-lite, one at a time: 410 ms, 19 trips</title></path>
+<text x='536.0' y='822.5' fill='#191919'>410 ms<tspan fill='#666666'>, 19 trips</tspan></text>
+<text x='168' y='846.5' fill='#666666'>merged by hand</text>
+<path d='M278.0,835.0 H365.1 Q369.1,835.0 369.1,839.0 V845.0 Q369.1,849.0 365.1,849.0 H278.0 Z' fill='#f47230'><title>virtuoso-bridge-lite, merged by hand: 149 ms, 7 trips</title></path>
+<text x='377.1' y='846.5' fill='#191919'>149 ms<tspan fill='#666666'>, 7 trips</tspan></text>
+<text x='16' y='870.5' fill='#191919'>skillbridge</text>
+<text x='168' y='870.5' fill='#666666'>cannot connect: it listens on localhost only</text>
+<rect x='16' y='902' width='12' height='12' rx='3' fill='#257de0'/>
+<text x='34' y='912' fill='#191919'>Bifrost</text>
+<rect x='110.4' y='902' width='12' height='12' rx='3' fill='#f47230'/>
+<text x='128.4' y='912' fill='#191919'>virtuoso-bridge-lite</text>
+<rect x='298.4' y='902' width='12' height='12' rx='3' fill='#00b894'/>
+<text x='316.4' y='912' fill='#191919'>skillbridge</text>
+<text x='16' y='938' fill='#666666'>Trips: round trips the task paid, measured: its extra time at 20 ms over loopback,</text>
+<text x='25' y='956' fill='#666666'>divided by 20 ms.</text>
+<text x='16' y='980' fill='#666666'>Merged by hand: each wave rewritten into one SKILL expression that returns a list;</text>
+<text x='25' y='998' fill='#666666'>any tool can carry it. Pipelined: Bifrost sends a wave's calls together, each still</text>
+<text x='25' y='1016' fill='#666666'>its own call with its own checksum and status.</text>
+<text x='16' y='1040' fill='#666666'>The SKILL rows are against a stand-in Virtuoso, not a real one: it answers</text>
+<text x='25' y='1058' fill='#666666'>each call at once, so they time each tool's own path to Virtuoso and back.</text>
 </svg>
