@@ -16,6 +16,8 @@ Replies, the same for every tool:
 
 * ``plus(1 1)``           -> ``2``
 * ``benchBytes(N)``       -> a string of N printable characters (``payload``)
+* ``benchMany(N M ...)``  -> a list of such strings, one per size: several reads
+  merged into one SKILL expression by hand (benchmark/tasks)
 * anything else           -> ``t`` (``True`` for skillbridge, whose SKILL
   side hands Python its values in Python's syntax)
 
@@ -51,6 +53,7 @@ import zlib
 
 ALPHABET = (string.ascii_letters + string.digits).encode()
 BYTES = re.compile(rb"benchBytes\(\s*(\d+)\s*\)")
+MANY = re.compile(rb"benchMany\(\s*([\d\s]*?)\s*\)")
 PLUS = re.compile(rb"plus\(\s*1\s+1\s*\)")
 
 
@@ -59,8 +62,13 @@ def payload(n: int) -> bytes:
     return (ALPHABET * (n // len(ALPHABET) + 1))[:n]
 
 
-def value(code: bytes, true: bytes = b"t") -> bytes:
-    """What Virtuoso would print for *code*, in SKILL's ``%L`` form."""
+def value(code: bytes, true: bytes = b"t", python: bool = False) -> bytes:
+    """What Virtuoso would print for *code*, in SKILL's ``%L`` form (Python's
+    syntax for a list where *python*, as skillbridge's SKILL side writes it)."""
+    many = MANY.search(code)
+    if many:
+        items = [b'"' + payload(int(n)) + b'"' for n in many.group(1).split()]
+        return b"[" + b", ".join(items) + b"]" if python else b"(" + b" ".join(items) + b")"
     found = BYTES.search(code)
     if found:
         return b'"' + payload(int(found.group(1))) + b'"'
@@ -79,7 +87,7 @@ def vbl_reply(line: bytes) -> bytes:
 
 def skillbridge_reply(line: bytes) -> bytes:
     """python_server.il: one line, ``success <value>``."""
-    return b"success " + value(line, b"True") + b"\n"
+    return b"success " + value(line, b"True", python=True) + b"\n"
 
 
 #: agent.il's default ag_pageCols: ag_rq wraps a printed value into lines this wide.

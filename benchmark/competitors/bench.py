@@ -49,6 +49,7 @@ The SSH server (user, key, host keys) is set up beforehand; see
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -131,7 +132,7 @@ def sshd_cores(port: int) -> str:
 
 #: What the run executes from this repository: the client, the scripts put on
 #: the EDA host, and this harness. The report generator is not among them.
-RUN_PATHS = ("server/src", "skill", "benchmark/competitors")
+RUN_PATHS = ("server/src", "skill", "benchmark/competitors", "benchmark/tasks")
 
 
 def git_dirty(path: Path) -> bool:
@@ -739,6 +740,138 @@ def start_standin(setup: Setup, kind: str, path: str, port: int | str) -> subpro
     return proc
 
 
+@contextlib.contextmanager
+def rig(args, work: Path, blob: bytes | None = None):
+    """The EDA host as a run needs it, and cleared after: each tool's helper
+    and its stand-in started, Bifrost's two scripts in ~/.bifrost, the TCP
+    relay up. Untimed. Yields the Setup, virtuoso-bridge-lite's daemon token
+    and the cores kept for the server side (none where the machine lacks
+    them). benchmark/tasks/race.py runs on the same rig."""
+    setup = Setup(args, work)
+    # Bifrost's two scripts go where Bifrost puts them, ~/.bifrost.
+    setup.ssh("rm -rf ~/bench ~/.virtuoso-bridge ~/.bifrost && "
+              "mkdir -p ~/bench/data ~/bench/up ~/bench/sb ~/.bifrost && chmod 700 ~/.bifrost")
+    setup.scp(str(args.vbl / "src/virtuoso_bridge/virtuoso/basic/resources"), "bench/vbl")
+    setup.scp(str(args.skillbridge / "skillbridge/server/python_server.py"), "bench/sb/")
+    setup.scp(str(HERE / "standin.py"), "bench/")
+    if blob is not None:
+        (work / "blob_1MB.bin").write_bytes(blob)
+        setup.scp(str(work / "blob_1MB.bin"), "bench/data/")
+    setup.scp(str(REPO / "skill" / "ag_relay.sh"), ".bifrost/")
+    setup.scp(str(REPO / "skill" / "ag_tcp.py"), ".bifrost/")
+    procs = []
+    try:
+        procs.append(start_standin(setup, "vbl", "~/bench/vbl", VBL_PORT))
+        procs.append(start_standin(setup, "skillbridge", "~/bench/sb/python_server.py", SB_PORT))
+        procs.append(start_standin(setup, "skillbridge", "~/bench/sb/python_server.py", SB_ID))
+        procs.append(start_standin(setup, "bifrost", f"{setup.bifrost}/ag_relay.sh",
+                                   f"{setup.bifrost}/relay"))
+        token = setup.ssh("cat ~/.virtuoso-bridge/bridge_token").stdout.decode().strip()
+        # The TCP relay, started as tcp_relay("start") starts it (nohup, detached),
+        # on 127.0.0.1, with an idle limit longer than the run. Its hello is read
+        # here over SSH; Bifrost reads it through the pixel channel.
+        setup.ssh("cd ~/.bifrost; nohup python3 ag_tcp.py --bind 127.0.0.1 --port 0 "
+                  "--idle 7200 > tcp.log 2>&1 < /dev/null &")
+        for _ in range(200):
+            hello = setup.ssh("cat ~/.bifrost/tcp.hello 2>/dev/null; true").stdout.decode().split()
+            if len(hello) == 4 and hello[0] == "AGTCP":
+                setup.tcp_hello = (int(hello[1]), hello[2], hello[3])
+                break
+            time.sleep(0.1)
+        else:
+            raise RuntimeError("ag_tcp.py did not write its hello")
+        cores = server_cores(args.server_cores)
+        if not cores:
+            print(f"note: cores {args.server_cores} are not available here, so the\n"
+                  f"      server and client share "
+                  f"{sorted(os.sched_getaffinity(0))}. Recorded in the results.",
+                  flush=True)
+        yield setup, token, cores
+    finally:
+        for proc in procs:
+            proc.kill()
+        setup.write_config(args.port)
+        setup.ssh("pkill -u $(id -u) -f '[s]tandin.py'; pkill -u $(id -u) -f '[r]amic_bridge_daemon'; "
+                  "pkill -u $(id -u) -f '[p]ython_server.py'; pkill -u $(id -u) -f '[a]g_tcp.py'; "
+                  "pkill -u $(id -u) -f '[a]g_relay.sh'; rm -rf ~/.bifrost; true")
+
+
+@contextlib.contextmanager
+def delayed(setup: Setup, args, cores: list[int], rtt: int):
+    """*rtt* ms of round trip in front of the SSH server and the TCP relay (none
+    for 0), the same delay.py in front of each. Yields the condition as the
+    results record it."""
+    proxies = []
+    try:
+        if rtt:
+            for listen, target in ((PROXY_PORT, args.port),
+                                   (TCP_PROXY_PORT, setup.tcp_hello[0])):
+                proxy = subprocess.Popen(
+                    pinned(cores, [sys.executable, str(HERE / "delay.py"),
+                                   str(listen), str(target), str(rtt / 2)]),
+                    stdout=subprocess.PIPE, text=True)
+                proxies.append(proxy)
+                if proxy.stdout.readline().strip() != f"ready {listen}":
+                    raise RuntimeError("delay proxy did not start")
+            setup.write_config(PROXY_PORT)
+            setup.tcp_port = TCP_PROXY_PORT
+        else:
+            setup.write_config(args.port)
+            setup.tcp_port = setup.tcp_hello[0]
+        print(f"round trip +{rtt} ms", flush=True)
+        yield {"rtt_ms": rtt, "how": "loopback" if not rtt else
+               f"delay.py in front of the SSH server, {rtt / 2:g} ms each way"}
+    finally:
+        VblSsh(setup, "openssh").exit_master()
+        for proxy in proxies:
+            proxy.terminate()
+            proxy.wait()
+
+
+def environment(args, cores: list[int]) -> dict:
+    """Where a run ran, as its results record it (bench.py and tasks/race.py)."""
+    import paramiko  # noqa: F401
+    sshd = subprocess.run(["ssh", "-V"], capture_output=True, text=True).stderr.strip()
+    return {
+        "date": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()),
+        "machine": f"{platform.machine()}, {os.cpu_count()} cores; client on "
+                   f"cores {sorted(os.sched_getaffinity(0))}; "
+                   + f"SSH server on cores {sshd_cores(args.port)}; "
+                   + (f"delay proxy pinned to cores {cores}" if cores else
+                      "delay proxy unpinned, because the cores asked for "
+                      f"({args.server_cores}) do not exist here. Client "
+                      "and server therefore share cores, so each "
+                      "measurement carries scheduling noise and absolute "
+                      "times run higher than on a machine with cores to "
+                      "spare. Comparisons between tools remain like for "
+                      "like: every tool ran under the same arrangement"),
+        "python": platform.python_version(), "paramiko": paramiko.__version__,
+        "openssh": sshd,
+        "ssh_server": f"OpenSSH sshd on 127.0.0.1:{args.port}, one account, "
+                      "an ed25519 key, the stock host keys",
+        "stand_in": "standin.py answers each SKILL request at once (no Virtuoso); "
+                    "for Bifrost it also checks each call's checksum and wraps the "
+                    "answer into 108-column lines, as agent.il does",
+        "tcp_relay": "ag_tcp.py on 127.0.0.1, TLS 1.2+ with its own certificate "
+                     "(pinned by fingerprint) and token; the same delay.py in front "
+                     "of it in the 20 ms condition",
+    }
+
+
+def tool_versions(args) -> dict:
+    """Each tool's version or commit; Bifrost's says whether what ran had
+    changes not yet committed."""
+    import bifrost_mcp  # noqa: F401
+    return {
+        "Bifrost": {"version": bifrost_mcp.__version__, "commit": git_head(REPO),
+                    "uncommitted_changes": git_dirty(REPO)},
+        "virtuoso-bridge-lite": {"source": "github.com/Arcadia-1/virtuoso-bridge-lite",
+                                 "commit": git_head(args.vbl)},
+        "skillbridge": {"source": "github.com/unihd-cag/skillbridge",
+                        "commit": git_head(args.skillbridge)},
+    }
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--vbl", type=Path, required=True, help="virtuoso-bridge-lite checkout")
@@ -759,8 +892,8 @@ def main() -> None:
     sys.path.insert(0, str(HERE))
     # Every tool's modules are imported before the clock starts, so no cold
     # row pays for an import.
-    import paramiko
-    import bifrost_mcp
+    import paramiko  # noqa: F401
+    import bifrost_mcp  # noqa: F401
     import bifrost_mcp.ciw  # noqa: F401
     import bifrost_mcp.journal  # noqa: F401
     import bifrost_mcp.relay  # noqa: F401
@@ -771,123 +904,24 @@ def main() -> None:
     import virtuoso_bridge.virtuoso.basic.bridge  # noqa: F401
 
     work = Path(tempfile.mkdtemp(prefix="bench_competitors_"))
-    setup = Setup(args, work)
     rng = random.Random(2026)
     blob, up = rng.randbytes(1_000_000), rng.randbytes(100_000)
-    (work / "blob_1MB.bin").write_bytes(blob)
-
-    # Untimed: put each tool's helper and the stand-in on the EDA host.
-    # Bifrost's two scripts go where Bifrost puts them, ~/.bifrost.
-    setup.ssh("rm -rf ~/bench ~/.virtuoso-bridge ~/.bifrost && "
-              "mkdir -p ~/bench/data ~/bench/up ~/bench/sb ~/.bifrost && chmod 700 ~/.bifrost")
-    setup.scp(str(args.vbl / "src/virtuoso_bridge/virtuoso/basic/resources"), "bench/vbl")
-    setup.scp(str(args.skillbridge / "skillbridge/server/python_server.py"), "bench/sb/")
-    setup.scp(str(HERE / "standin.py"), "bench/")
-    setup.scp(str(work / "blob_1MB.bin"), "bench/data/")
-    setup.scp(str(REPO / "skill" / "ag_relay.sh"), ".bifrost/")
-    setup.scp(str(REPO / "skill" / "ag_tcp.py"), ".bifrost/")
-    vbl = start_standin(setup, "vbl", "~/bench/vbl", VBL_PORT)
-    sb = start_standin(setup, "skillbridge", "~/bench/sb/python_server.py", SB_PORT)
-    sbu = start_standin(setup, "skillbridge", "~/bench/sb/python_server.py", SB_ID)
-    bif = start_standin(setup, "bifrost", f"{setup.bifrost}/ag_relay.sh",
-                        f"{setup.bifrost}/relay")
-    token = setup.ssh("cat ~/.virtuoso-bridge/bridge_token").stdout.decode().strip()
-    # The TCP relay, started as tcp_relay("start") starts it (nohup, detached),
-    # on 127.0.0.1, with an idle limit longer than the run. Its hello is read
-    # here over SSH; Bifrost reads it through the pixel channel.
-    setup.ssh("cd ~/.bifrost; nohup python3 ag_tcp.py --bind 127.0.0.1 --port 0 "
-              "--idle 7200 > tcp.log 2>&1 < /dev/null &")
-    for _ in range(200):
-        hello = setup.ssh("cat ~/.bifrost/tcp.hello 2>/dev/null; true").stdout.decode().split()
-        if len(hello) == 4 and hello[0] == "AGTCP":
-            setup.tcp_hello = (int(hello[1]), hello[2], hello[3])
-            break
-        time.sleep(0.1)
-    else:
-        raise RuntimeError("ag_tcp.py did not write its hello")
-
-    cores = server_cores(args.server_cores)
-    if not cores:
-        print(f"note: cores {args.server_cores} are not available here, so the\n"
-              f"      server and client share "
-              f"{sorted(os.sched_getaffinity(0))}. Recorded in the results.",
-              flush=True)
     rows, conditions = [], []
     try:
-        for rtt in [int(x) for x in args.rtt.split(",") if x.strip()]:
-            proxies = []
-            if rtt:
-                # The same delay in front of each server: SSH and the TCP relay.
-                for listen, target in ((PROXY_PORT, args.port),
-                                       (TCP_PROXY_PORT, setup.tcp_hello[0])):
-                    proxy = subprocess.Popen(
-                        pinned(cores, [sys.executable, str(HERE / "delay.py"),
-                                       str(listen), str(target), str(rtt / 2)]),
-                        stdout=subprocess.PIPE, text=True)
-                    proxies.append(proxy)
-                    if proxy.stdout.readline().strip() != f"ready {listen}":
-                        raise RuntimeError("delay proxy did not start")
-                setup.write_config(PROXY_PORT)
-                setup.tcp_port = TCP_PROXY_PORT
-            else:
-                setup.write_config(args.port)
-                setup.tcp_port = setup.tcp_hello[0]
-            conditions.append({"rtt_ms": rtt, "how": "loopback" if not rtt else
-                               f"delay.py in front of the SSH server, {rtt / 2:g} ms each way"})
-            print(f"round trip +{rtt} ms", flush=True)
-            try:
-                rows += measure_ssh(setup, rtt, args, sha(blob), up)
-                rows += measure_skill(setup, rtt, args, token)
-            finally:
-                VblSsh(setup, "openssh").exit_master()
-                for proxy in proxies:
-                    proxy.terminate()
-                    proxy.wait()
+        with rig(args, work, blob) as (setup, token, cores):
+            for rtt in [int(x) for x in args.rtt.split(",") if x.strip()]:
+                with delayed(setup, args, cores, rtt) as condition:
+                    conditions.append(condition)
+                    rows += measure_ssh(setup, rtt, args, sha(blob), up)
+                    rows += measure_skill(setup, rtt, args, token)
     finally:
-        for proc in (vbl, sb, sbu, bif):
-            proc.kill()
-        setup.write_config(args.port)
-        setup.ssh("pkill -u $(id -u) -f '[s]tandin.py'; pkill -u $(id -u) -f '[r]amic_bridge_daemon'; "
-                  "pkill -u $(id -u) -f '[p]ython_server.py'; pkill -u $(id -u) -f '[a]g_tcp.py'; "
-                  "pkill -u $(id -u) -f '[a]g_relay.sh'; rm -rf ~/.bifrost; true")
         shutil.rmtree(work, ignore_errors=True)
 
-    sshd = subprocess.run(["ssh", "-V"], capture_output=True, text=True).stderr.strip()
     out = {
         "what": "Bifrost, virtuoso-bridge-lite and skillbridge over SSH: commands, "
                 "files and SKILL calls, each through its own code",
-        "environment": {
-            "date": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()),
-            "machine": f"{platform.machine()}, {os.cpu_count()} cores; client on "
-                       f"cores {sorted(os.sched_getaffinity(0))}; "
-                       + f"SSH server on cores {sshd_cores(args.port)}; "
-                       + (f"delay proxy pinned to cores {cores}" if cores else
-                          "delay proxy unpinned, because the cores asked for "
-                          f"({args.server_cores}) do not exist here. Client "
-                          "and server therefore share cores, so each "
-                          "measurement carries scheduling noise and absolute "
-                          "times run higher than on a machine with cores to "
-                          "spare. Comparisons between tools remain like for "
-                          "like: every tool ran under the same arrangement"),
-            "python": platform.python_version(), "paramiko": paramiko.__version__,
-            "openssh": sshd,
-            "ssh_server": f"OpenSSH sshd on 127.0.0.1:{args.port}, one account, "
-                          "an ed25519 key, the stock host keys",
-            "stand_in": "standin.py answers each SKILL request at once (no Virtuoso); "
-                        "for Bifrost it also checks each call's checksum and wraps the "
-                        "answer into 108-column lines, as agent.il does",
-            "tcp_relay": "ag_tcp.py on 127.0.0.1, TLS 1.2+ with its own certificate "
-                         "(pinned by fingerprint) and token; the same delay.py in front "
-                         "of it in the 20 ms condition",
-        },
-        "tools": {
-            "Bifrost": {"version": bifrost_mcp.__version__, "commit": git_head(REPO),
-                        "uncommitted_changes": git_dirty(REPO)},
-            "virtuoso-bridge-lite": {"source": "github.com/Arcadia-1/virtuoso-bridge-lite",
-                                     "commit": git_head(args.vbl)},
-            "skillbridge": {"source": "github.com/unihd-cag/skillbridge",
-                            "commit": git_head(args.skillbridge)},
-        },
+        "environment": environment(args, cores),
+        "tools": tool_versions(args),
         "ops": OPS,
         "conditions": conditions,
         "repeats": {"cold": args.cold, "small": args.repeats, "big": args.repeats_big},
