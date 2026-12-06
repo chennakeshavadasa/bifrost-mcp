@@ -4,9 +4,17 @@ Each tool is timed through its own published code, unmodified, on the same
 SSH server, the same account and key, and the same CPU cores:
 
 * **Bifrost**: ``SshLink`` (paramiko, and the ssh/scp binaries it falls back
-  to) for commands and files. Its SKILL goes through the CIW (typed over VNC,
-  read back on screen) and never over SSH, so the SKILL rows have no Bifrost
-  number: nothing of Bifrost's listens on the EDA host.
+  to) for commands and files, and its two relays:
+
+  - the SKILL relay over SSH: ``Ciw.run`` with ``SkillRelay`` attached to an
+    ``ag_relay.sh bridge`` on one SSH channel (``SshLink.open_stream``, over
+    paramiko and over the ssh binary); ``ag_relay.sh serve`` runs under the
+    stand-in Virtuoso, as ``ag_relayStart`` starts it. Nothing listens.
+  - the TCP relay: the real ``ag_tcp.py`` started on the EDA host as the
+    account, on 127.0.0.1; ``TcpRelayLink`` reads ``~/.bifrost/tcp.hello``
+    (port, certificate fingerprint, token; read here over SSH, untimed) and
+    carries commands, file reads and writes, and SKILL into the same pipes.
+
 * **virtuoso-bridge-lite**: ``SSHRunner`` (OpenSSH with ControlMaster, its
   default, and its paramiko backend) for commands and files; its tunnel
   (``start_port_forward``), its daemon and ``VirtuosoClient`` for SKILL.
@@ -16,15 +24,20 @@ SSH server, the same account and key, and the same CPU cores:
   default on Linux; the forward joins a local socket to the remote one) and
   TCP.
 
-There is no Virtuoso here. ``standin.py`` plays Virtuoso's side of the two
-daemons' pipe and answers every SKILL request at once, so the SKILL rows time
-each tool's path to Virtuoso and back, not Virtuoso's evaluation.
+There is no Virtuoso here. ``standin.py`` plays Virtuoso's side of each
+tool's pipe and answers every SKILL request at once, so the SKILL rows time
+each tool's path to Virtuoso and back, not Virtuoso's evaluation. For Bifrost
+it also does agent.il's part of the protocol: the checksum check, the
+108-column lines, the header and end marker.
 
 Two network conditions: loopback, and a 20 ms round trip added by
-``delay.py`` in front of the SSH server (every tool's traffic, tunnels
-included, rides that one connection). Every result is checked: command
-output, SHA-256 of every file moved, and the exact reply of every SKILL call.
-A wrong answer counts as an error, and its time is still recorded.
+``delay.py`` in front of the SSH server (every SSH tool's traffic, tunnels
+included, rides that one connection) and, the same way, in front of the TCP
+relay's port. Every result is checked: command output, SHA-256 of every file
+moved, and the exact reply of every SKILL call. A wrong answer counts as an
+error, and its time is still recorded. A Bifrost SKILL call that fell back to
+typing would raise here (there is no screen to type into), so a relay row
+with no errors went through the relay every time.
 
 The SSH server (user, key, host keys) is set up beforehand; see
 ``benchmark/REPORT.md`` section 5 for the exact commands.
@@ -58,6 +71,7 @@ VBL_PORT, SB_PORT = 52001, 52002          # the daemons, on the EDA host
 VBL_LOCAL, SB_LOCAL = 53001, 53002        # their forwards, on the client
 SB_ID, SB_LOCAL_ID = "bifrostbench", "bifrostbenchlocal"   # skillbridge's Unix sockets
 PROXY_PORT = 2223
+TCP_PROXY_PORT = 2224                     # the same delay, in front of the TCP relay
 SIZES = {"skill_100kB": 100_000, "skill_1MB": 1_000_000}
 
 OPS = {
@@ -72,10 +86,6 @@ OPS = {
 }
 
 NOT_AVAILABLE = [
-    {"tool": "Bifrost", "ops": ["connect_skill", "skill_small", "skill_100kB", "skill_1MB"],
-     "why": "Bifrost sends SKILL through the CIW (typed over VNC, read back on "
-            "screen), never over SSH, so that nothing of its own listens on the "
-            "EDA host. Not measured here."},
     {"tool": "skillbridge", "ops": ["connect_shell", "shell", "download_1MB", "upload_100kB"],
      "why": "skillbridge carries SKILL only: it has no SSH code, no remote "
             "command and no file transfer."},
@@ -119,6 +129,17 @@ def sshd_cores(port: int) -> str:
     return "unknown"
 
 
+def git_dirty(path: Path) -> bool:
+    """Whether the checkout had changes not in its commit: then the commit
+    alone does not say what ran."""
+    try:
+        return bool(subprocess.run(["git", "-C", str(path), "status", "--porcelain",
+                                    "--untracked-files=no"],
+                                   capture_output=True, text=True, check=True).stdout.strip())
+    except (OSError, subprocess.CalledProcessError):
+        return True
+
+
 def server_cores(requested: str) -> list[int]:
     """The cores to pin the SSH server and the delay proxy to, if we can.
 
@@ -129,9 +150,23 @@ def server_cores(requested: str) -> list[int]:
     requested, falls back to sharing, and the caller records which happened
     rather than claiming the arrangement it wanted.
     """
-    available = sorted(os.sched_getaffinity(0))
+    available = online_cpus()
     wanted = [int(c) for c in requested.split(",") if c.strip() != ""]
     return wanted if set(wanted) <= set(available) else []
+
+
+def online_cpus() -> list[int]:
+    """The machine's CPUs, not this process's: the client is usually pinned
+    to cores 0 and 1 with taskset, and the server's cores are the others."""
+    try:
+        text = Path("/sys/devices/system/cpu/online").read_text().strip()
+        cpus: list[int] = []
+        for part in text.split(","):
+            lo, _, hi = part.partition("-")
+            cpus += list(range(int(lo), int(hi or lo) + 1))
+        return cpus
+    except (OSError, ValueError):
+        return list(range(os.cpu_count() or 1))
 
 
 def pinned(cores: list[int], argv: list[str]) -> list[str]:
@@ -195,6 +230,11 @@ class Setup:
         self.port = args.port
         self.config = work / "ssh_config"
         self.write_config(args.port)
+        #: Bifrost's directory on the EDA host, and the TCP relay's hello:
+        #: its port, certificate fingerprint and token (read once, untimed).
+        self.bifrost = f"/home/{args.user}/.bifrost"
+        self.tcp_hello: tuple[int, str, str] | None = None
+        self.tcp_port = 0                  # where the client connects: relay or delay
 
     def write_config(self, port: int) -> None:
         self.port = port
@@ -260,6 +300,120 @@ class BifrostSsh:
         self.verify_s = float(out.get("verify_seconds") or 0.0)
 
     def close(self) -> None:
+        if self.link is not None:
+            self.link.close()
+
+
+class BifrostTcp:
+    """Bifrost's TCP relay, for commands and files (TcpRelayLink)."""
+    tool = "Bifrost"
+    how = "TCP relay (TLS)"
+
+    def __init__(self, setup: Setup) -> None:
+        self.setup = setup
+        self.link = None
+
+    def open(self) -> None:
+        from bifrost_mcp.config import Config
+        from bifrost_mcp.guard import Guard
+        from bifrost_mcp.tcprelay import TcpRelayLink
+        cfg = Config()
+        _port, fingerprint, token = self.setup.tcp_hello
+        self.link = TcpRelayLink(cfg, Guard(cfg))
+        self.link.connect("127.0.0.1", self.setup.tcp_port, fingerprint, token)
+
+    def shell(self) -> bool:
+        r = self.link.run("echo ok")
+        return r.exit_code == 0 and r.stdout.strip() == "ok"
+
+    def download(self, path: str) -> bytes:
+        return self.link.read_file(path, max_bytes=2_000_000)
+
+    #: The write is checked in the same reply: the relay sends back the
+    #: SHA-256 of the file it wrote and Bifrost compares it with its own.
+    #: There is no extra round trip to split out, so this records the
+    #: client's half of that check (one SHA-256 of the data), timed apart.
+    check_s = 0.0
+
+    def upload(self, data: bytes, local: Path, path: str) -> None:
+        if not self.link.put_file(data, path).get("verified"):
+            raise RuntimeError("not verified")
+        t0 = time.perf_counter()
+        hashlib.sha256(data).hexdigest()
+        self.check_s = time.perf_counter() - t0
+
+    def close(self) -> None:
+        if self.link is not None:
+            self.link.close()
+
+
+class NoScreen:
+    """The CIW's VNC link, for a run with no screen: typing is an error.
+
+    A Bifrost SKILL call that the relay could not carry would be typed into
+    the CIW; here that raises, so every call counted went through the relay.
+    """
+
+    def type_line(self, *args, **kwargs):
+        raise RuntimeError("the relay did not carry the call: Bifrost tried to type it")
+
+
+class BifrostSkill:
+    """Bifrost's SKILL relay: Ciw.run, with SkillRelay attached to a bridge."""
+    tool = "Bifrost"
+
+    def __init__(self, setup: Setup, carrier: str) -> None:
+        self.setup, self.carrier = setup, carrier
+        self.how = {"paramiko": "SKILL relay over SSH (paramiko)",
+                    "binary": "SKILL relay over SSH (ssh binary)",
+                    "tcp": "SKILL relay over the TCP relay (TLS)"}[carrier]
+        self.link = self.relay = self.ciw = None
+        self.check_s = 0.0
+
+    def open(self) -> None:
+        from bifrost_mcp.ciw import Ciw
+        from bifrost_mcp.config import Config
+        from bifrost_mcp.guard import Guard
+        from bifrost_mcp.journal import Journal
+        from bifrost_mcp.relay import SkillRelay
+        cfg = Config()
+        guard = Guard(cfg)
+        if self.carrier == "tcp":
+            from bifrost_mcp.tcprelay import TcpRelayLink
+            _port, fingerprint, token = self.setup.tcp_hello
+            self.link = TcpRelayLink(cfg, guard)
+            self.link.connect("127.0.0.1", self.setup.tcp_port, fingerprint, token)
+            stream, how = self.link.skill_stream(), "tcp relay, TLS"
+        else:
+            from bifrost_mcp.sshlink import SshLink, Target
+            target = Target(host="127.0.0.1", user=self.setup.args.user,
+                            port=self.setup.port, key_file=str(self.setup.key),
+                            known_hosts=str(self.setup.known))
+            self.link = SshLink(cfg, guard, target)
+            if self.carrier == "binary":
+                self.link._paramiko = lambda: None
+            self.link.connect()
+            # skill_relay("start") opens the bridge exactly this way.
+            stream, how = self.link.open_stream(f"sh {self.setup.bifrost}/ag_relay.sh bridge")
+            how = f"ssh, {how}"
+        self.relay = SkillRelay()
+        self.relay.attach(stream, how)
+        self.ciw = Ciw(NoScreen(), cfg, guard, Journal(self.setup.work / "journal.jsonl"))
+        self.ciw.relay = self.relay
+
+    def call(self, code: str) -> str:
+        result = self.ciw.run(code)
+        if result.status != "OK" or not result.source.startswith("relay("):
+            raise RuntimeError(f"{result.status} via {result.source}: {result.text[:120]}")
+        # The checksummed line, timed apart: Bifrost's check on every call.
+        t0 = time.perf_counter()
+        self.ciw.build_call(code, "ab12")
+        self.check_s = time.perf_counter() - t0
+        return "".join(result.lines)
+
+    def close(self) -> None:
+        if self.relay is not None:
+            self.relay.close()
         if self.link is not None:
             self.link.close()
 
@@ -407,6 +561,7 @@ def timed(fn):
 def measure_ssh(setup: Setup, cond: int, args, blob_sha: str, up: bytes) -> list[dict]:
     rows = []
     makers = [lambda: BifrostSsh(setup, False), lambda: BifrostSsh(setup, True),
+              lambda: BifrostTcp(setup),
               lambda: VblSsh(setup, "openssh"), lambda: VblSsh(setup, "paramiko")]
 
     # Cold: a fresh object, connect, first command; nothing left from before.
@@ -447,6 +602,7 @@ def warm_ssh(setup: Setup, cond: int, args, blob_sha: str, up: bytes, tools) -> 
     for op, n in plan:
         acc = {id(t): ([], 0) for t in tools}
         verify: dict = {}
+        checks: dict = {}
         for i in range(n):
             for tool in tools:
                 times, errors = acc[id(tool)]
@@ -463,6 +619,8 @@ def warm_ssh(setup: Setup, cond: int, args, blob_sha: str, up: bytes, tools) -> 
                     if exc is None and getattr(tool, "verify_s", 0.0):
                         verify.setdefault(id(tool), []).append(
                             tool.verify_s * 1000.0)
+                    if exc is None and getattr(tool, "check_s", 0.0):
+                        checks.setdefault(id(tool), []).append(tool.check_s * 1000.0)
                 if exc is not None:
                     print(f"    {tool.tool} ({tool.how}) {op}: {exc}", flush=True)
                 times.append(dt)
@@ -478,6 +636,10 @@ def warm_ssh(setup: Setup, cond: int, args, blob_sha: str, up: bytes, tools) -> 
                          "transfer_ms": round(
                              statistics.median([t * 1000 for t in times])
                              - statistics.median(got), 2)}
+            if checks.get(id(tool)):
+                # Checked inside the one reply: no round trip of its own.
+                parts = {"check_in_reply": True,
+                         "client_sha256_ms": round(statistics.median(checks[id(tool)]), 3)}
             rows.append(row(cond, op, tool, times, errors, parts))
             print(f"  {tool.tool} ({tool.how}) {op} {rows[-1]['median_ms']} ms, "
                   f"errors {errors}", flush=True)
@@ -486,7 +648,9 @@ def warm_ssh(setup: Setup, cond: int, args, blob_sha: str, up: bytes, tools) -> 
 
 def measure_skill(setup: Setup, cond: int, args, token: str) -> list[dict]:
     rows = []
-    makers = [lambda: VblSkill(setup, token), lambda: SkillbridgeSkill(setup, False),
+    makers = [lambda: BifrostSkill(setup, "paramiko"), lambda: BifrostSkill(setup, "binary"),
+              lambda: BifrostSkill(setup, "tcp"),
+              lambda: VblSkill(setup, token), lambda: SkillbridgeSkill(setup, False),
               lambda: SkillbridgeSkill(setup, True)]
     for make in makers:
         times, errors, opens = [], 0, []
@@ -532,18 +696,27 @@ def warm_skill(cond: int, args, tools) -> list[dict]:
     for op, size, n in plan:
         code = "plus(1 1)" if size is None else f"benchBytes({size})"
         acc = {id(t): ([], 0) for t in tools}
+        checks: dict = {}
         for _ in range(n):
             for tool in tools:
                 times, errors = acc[id(tool)]
                 dt, got, exc = timed(lambda: tool.call(code))
                 good = exc is None and got == expected_reply(tool.tool, size)
                 if exc is not None:
-                    print(f"    {tool.tool} {op}: {exc}", flush=True)
+                    print(f"    {tool.tool} ({tool.how}) {op}: {exc}", flush=True)
+                elif getattr(tool, "check_s", 0.0):
+                    checks.setdefault(id(tool), []).append(tool.check_s * 1000.0)
                 times.append(dt)
                 acc[id(tool)] = (times, errors + (0 if good else 1))
         for tool in tools:
             times, errors = acc[id(tool)]
-            rows.append(row(cond, op, tool, times, errors))
+            parts = None
+            if checks.get(id(tool)):
+                # Building the checksummed ag_rq line, timed apart; the far
+                # side's check is the stand-in's (agent.il's ag_adler on a
+                # real Virtuoso, not timed here).
+                parts = {"checksum_ms": round(statistics.median(checks[id(tool)]), 4)}
+            rows.append(row(cond, op, tool, times, errors, parts))
             print(f"  {tool.tool} ({tool.how}) {op} {rows[-1]['median_ms']} ms, "
                   f"errors {errors}", flush=True)
     return rows
@@ -583,7 +756,11 @@ def main() -> None:
     # row pays for an import.
     import paramiko
     import bifrost_mcp
+    import bifrost_mcp.ciw  # noqa: F401
+    import bifrost_mcp.journal  # noqa: F401
+    import bifrost_mcp.relay  # noqa: F401
     import bifrost_mcp.sshlink  # noqa: F401
+    import bifrost_mcp.tcprelay  # noqa: F401
     import skillbridge  # noqa: F401
     import virtuoso_bridge.transport.ssh  # noqa: F401
     import virtuoso_bridge.virtuoso.basic.bridge  # noqa: F401
@@ -594,16 +771,35 @@ def main() -> None:
     blob, up = rng.randbytes(1_000_000), rng.randbytes(100_000)
     (work / "blob_1MB.bin").write_bytes(blob)
 
-    # Untimed: put each tool's daemon and the stand-in on the EDA host.
-    setup.ssh("rm -rf ~/bench ~/.virtuoso-bridge && mkdir -p ~/bench/data ~/bench/up ~/bench/sb")
+    # Untimed: put each tool's helper and the stand-in on the EDA host.
+    # Bifrost's two scripts go where Bifrost puts them, ~/.bifrost.
+    setup.ssh("rm -rf ~/bench ~/.virtuoso-bridge ~/.bifrost && "
+              "mkdir -p ~/bench/data ~/bench/up ~/bench/sb ~/.bifrost && chmod 700 ~/.bifrost")
     setup.scp(str(args.vbl / "src/virtuoso_bridge/virtuoso/basic/resources"), "bench/vbl")
     setup.scp(str(args.skillbridge / "skillbridge/server/python_server.py"), "bench/sb/")
     setup.scp(str(HERE / "standin.py"), "bench/")
     setup.scp(str(work / "blob_1MB.bin"), "bench/data/")
+    setup.scp(str(REPO / "skill" / "ag_relay.sh"), ".bifrost/")
+    setup.scp(str(REPO / "skill" / "ag_tcp.py"), ".bifrost/")
     vbl = start_standin(setup, "vbl", "~/bench/vbl", VBL_PORT)
     sb = start_standin(setup, "skillbridge", "~/bench/sb/python_server.py", SB_PORT)
     sbu = start_standin(setup, "skillbridge", "~/bench/sb/python_server.py", SB_ID)
+    bif = start_standin(setup, "bifrost", f"{setup.bifrost}/ag_relay.sh",
+                        f"{setup.bifrost}/relay")
     token = setup.ssh("cat ~/.virtuoso-bridge/bridge_token").stdout.decode().strip()
+    # The TCP relay, started as tcp_relay("start") starts it (nohup, detached),
+    # on 127.0.0.1, with an idle limit longer than the run. Its hello is read
+    # here over SSH; Bifrost reads it through the pixel channel.
+    setup.ssh("cd ~/.bifrost; nohup python3 ag_tcp.py --bind 127.0.0.1 --port 0 "
+              "--idle 7200 > tcp.log 2>&1 < /dev/null &")
+    for _ in range(200):
+        hello = setup.ssh("cat ~/.bifrost/tcp.hello 2>/dev/null; true").stdout.decode().split()
+        if len(hello) == 4 and hello[0] == "AGTCP":
+            setup.tcp_hello = (int(hello[1]), hello[2], hello[3])
+            break
+        time.sleep(0.1)
+    else:
+        raise RuntimeError("ag_tcp.py did not write its hello")
 
     cores = server_cores(args.server_cores)
     if not cores:
@@ -614,18 +810,23 @@ def main() -> None:
     rows, conditions = [], []
     try:
         for rtt in [int(x) for x in args.rtt.split(",") if x.strip()]:
-            proxy = None
+            proxies = []
             if rtt:
-                proxy = subprocess.Popen(
-                    pinned(cores, [sys.executable, str(HERE / "delay.py"),
-                                   str(PROXY_PORT), str(args.port),
-                                   str(rtt / 2)]),
-                    stdout=subprocess.PIPE, text=True)
-                if proxy.stdout.readline().strip() != f"ready {PROXY_PORT}":
-                    raise RuntimeError("delay proxy did not start")
+                # The same delay in front of each server: SSH and the TCP relay.
+                for listen, target in ((PROXY_PORT, args.port),
+                                       (TCP_PROXY_PORT, setup.tcp_hello[0])):
+                    proxy = subprocess.Popen(
+                        pinned(cores, [sys.executable, str(HERE / "delay.py"),
+                                       str(listen), str(target), str(rtt / 2)]),
+                        stdout=subprocess.PIPE, text=True)
+                    proxies.append(proxy)
+                    if proxy.stdout.readline().strip() != f"ready {listen}":
+                        raise RuntimeError("delay proxy did not start")
                 setup.write_config(PROXY_PORT)
+                setup.tcp_port = TCP_PROXY_PORT
             else:
                 setup.write_config(args.port)
+                setup.tcp_port = setup.tcp_hello[0]
             conditions.append({"rtt_ms": rtt, "how": "loopback" if not rtt else
                                f"delay.py in front of the SSH server, {rtt / 2:g} ms each way"})
             print(f"round trip +{rtt} ms", flush=True)
@@ -634,15 +835,16 @@ def main() -> None:
                 rows += measure_skill(setup, rtt, args, token)
             finally:
                 VblSsh(setup, "openssh").exit_master()
-                if proxy is not None:
+                for proxy in proxies:
                     proxy.terminate()
                     proxy.wait()
     finally:
-        for proc in (vbl, sb, sbu):
+        for proc in (vbl, sb, sbu, bif):
             proc.kill()
         setup.write_config(args.port)
         setup.ssh("pkill -u $(id -u) -f '[s]tandin.py'; pkill -u $(id -u) -f '[r]amic_bridge_daemon'; "
-                  "pkill -u $(id -u) -f '[p]ython_server.py'; true")
+                  "pkill -u $(id -u) -f '[p]ython_server.py'; pkill -u $(id -u) -f '[a]g_tcp.py'; "
+                  "pkill -u $(id -u) -f '[a]g_relay.sh'; rm -rf ~/.bifrost; true")
         shutil.rmtree(work, ignore_errors=True)
 
     sshd = subprocess.run(["ssh", "-V"], capture_output=True, text=True).stderr.strip()
@@ -666,10 +868,16 @@ def main() -> None:
             "openssh": sshd,
             "ssh_server": f"OpenSSH sshd on 127.0.0.1:{args.port}, one account, "
                           "an ed25519 key, the stock host keys",
-            "stand_in": "standin.py answers each SKILL request at once (no Virtuoso)",
+            "stand_in": "standin.py answers each SKILL request at once (no Virtuoso); "
+                        "for Bifrost it also checks each call's checksum and wraps the "
+                        "answer into 108-column lines, as agent.il does",
+            "tcp_relay": "ag_tcp.py on 127.0.0.1, TLS 1.2+ with its own certificate "
+                         "(pinned by fingerprint) and token; the same delay.py in front "
+                         "of it in the 20 ms condition",
         },
         "tools": {
-            "Bifrost": {"version": bifrost_mcp.__version__, "commit": git_head(REPO)},
+            "Bifrost": {"version": bifrost_mcp.__version__, "commit": git_head(REPO),
+                        "uncommitted_changes": git_dirty(REPO)},
             "virtuoso-bridge-lite": {"source": "github.com/Arcadia-1/virtuoso-bridge-lite",
                                      "commit": git_head(args.vbl)},
             "skillbridge": {"source": "github.com/unihd-cag/skillbridge",

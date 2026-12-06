@@ -35,14 +35,17 @@ async def pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
                 await asyncio.sleep(wait)
             if not chunk:
                 if writer.can_write_eof():
-                    writer.write_eof()
+                    try:
+                        writer.write_eof()
+                    except OSError:         # the far end has already gone
+                        pass
                 return
             writer.write(chunk)
             await writer.drain()
 
     try:
         await asyncio.gather(pump(), deliver())
-    except (ConnectionError, asyncio.IncompleteReadError):
+    except (OSError, asyncio.IncompleteReadError):
         pass
 
 
@@ -59,8 +62,14 @@ async def handle(client_r, client_w, target: int, delay_s: float) -> None:
 
 
 async def main(listen: int, target: int, delay_ms: float) -> None:
-    server = await asyncio.start_server(
-        lambda r, w: handle(r, w, target, delay_ms / 1000.0), "127.0.0.1", listen)
+    live: set[asyncio.Task] = set()     # held here, so none is collected mid-connection
+
+    def accept(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        task = asyncio.ensure_future(handle(reader, writer, target, delay_ms / 1000.0))
+        live.add(task)
+        task.add_done_callback(live.discard)
+
+    server = await asyncio.start_server(accept, "127.0.0.1", listen)
     print(f"ready {listen}", flush=True)
     async with server:
         await server.serve_forever()

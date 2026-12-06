@@ -1,29 +1,40 @@
-"""A stand-in for Virtuoso, for timing the two daemon-based bridges.
+"""A stand-in for Virtuoso, for timing each tool's path to SKILL.
 
 There is no Virtuoso on the benchmark machine. virtuoso-bridge-lite and
 skillbridge both put a Python process between the client and Virtuoso:
 Virtuoso starts it with ``ipcBeginProcess``, writes SKILL replies to its
 stdin and reads requests from its stdout, and the process listens on a socket
-for the client. This script plays Virtuoso's part of that exchange and nothing
-else: it starts the tool's own, unmodified daemon the way the tool's SKILL
-file does, and answers every request at once with a fixed reply, so what is
-timed is the tool's own path (client, SSH forward, daemon, pipe) and not
-Virtuoso's evaluation.
+for the client. Bifrost's SKILL relay is shaped the same way without the
+socket: Virtuoso starts ``ag_relay.sh serve``, which passes each request from
+a named pipe to Virtuoso and the answer back to another pipe. This script
+plays Virtuoso's part of that exchange and nothing else: it starts the tool's
+own, unmodified helper the way the tool's SKILL file does, and answers every
+request at once with a fixed reply, so what is timed is the tool's own path
+(client, SSH or TLS connection, helper, pipe) and not Virtuoso's evaluation.
 
-Replies, the same for both tools:
+Replies, the same for every tool:
 
 * ``plus(1 1)``           -> ``2``
 * ``benchBytes(N)``       -> a string of N printable characters (``payload``)
 * anything else           -> ``t`` (``True`` for skillbridge, whose SKILL
   side hands Python its values in Python's syntax)
 
+For Bifrost, the stand-in also does what agent.il does around the value:
+it evaluates only an ``ag_rq`` line, checks the expression's Adler-32
+checksum first (``ag_rq``), wraps the printed value into lines 108 columns
+wide (``ag_wrap`` at the default ``ag_pageCols``), and answers with a header,
+every line and an end marker (``ag_relayReply``). Those are part of
+Bifrost's protocol, so they are done here rather than left out.
+
     python3 standin.py vbl <resources dir> <port>
     python3 standin.py skillbridge <python_server.py> <port or id>
+    python3 standin.py bifrost <ag_relay.sh> <relay dir>
 
 skillbridge listens on a TCP port when given a number, else (its default on
-Linux) on the Unix socket ``/tmp/skill-server-<id>.sock``. Prints
-``ready <port or id>`` once the daemon accepts connections, then runs until
-its stdin closes or it is killed.
+Linux) on the Unix socket ``/tmp/skill-server-<id>.sock``. Bifrost listens on
+nothing: ``ag_relay.sh serve`` makes two named pipes in the relay directory.
+Prints ``ready <port, id or directory>`` once the helper can take a request,
+then runs until its stdin closes or it is killed.
 """
 
 from __future__ import annotations
@@ -31,10 +42,12 @@ from __future__ import annotations
 import os
 import re
 import socket
+import stat
 import string
 import subprocess
 import sys
 import time
+import zlib
 
 ALPHABET = (string.ascii_letters + string.digits).encode()
 BYTES = re.compile(rb"benchBytes\(\s*(\d+)\s*\)")
@@ -69,9 +82,71 @@ def skillbridge_reply(line: bytes) -> bytes:
     return b"success " + value(line, b"True") + b"\n"
 
 
+#: agent.il's default ag_pageCols: ag_rq wraps a printed value into lines this wide.
+PAGE_COLS = 108
+#: ag_rq(tok ck1 ck2 expr), as Bifrost's Ciw.build_call writes it.
+RQ = re.compile(rb'^ag_rq\("((?:[^"\\]|\\.)*)" (\d+) (\d+) "((?:[^"\\]|\\.)*)"\)$')
+
+
+def unquote(text: bytes) -> bytes:
+    """Undo the escapes of a SKILL string literal (backslash, double quote)."""
+    return re.sub(rb"\\(.)", rb"\1", text)
+
+
+def adler_pair(text: bytes) -> tuple[int, int]:
+    """agent.il's ag_adler: the two halves of Adler-32."""
+    value32 = zlib.adler32(text)
+    return value32 & 0xFFFF, (value32 >> 16) & 0xFFFF
+
+
+def wrap(text: bytes, width: int = PAGE_COLS) -> list[bytes]:
+    """agent.il's ag_wrap: split at newlines, then cut into lines of *width*."""
+    if not text:
+        return [b""]
+    out = []
+    for piece in text.split(b"\n"):
+        while len(piece) > width:
+            out.append(piece[:width])
+            piece = piece[width:]
+        out.append(piece)
+    return out
+
+
+def bifrost_replier():
+    """agent.il's ag_relayServe, ag_rq and ag_relayReply, with the fixed values."""
+    current = [b"load"]                         # ag_curTok: the last call's token
+
+    def reply(line: bytes) -> bytes:
+        found = RQ.match(line)
+        if not found:
+            status, lines = b"ERR", [b"relay: refused a line that is not an ag_rq call"]
+        else:
+            current[0] = unquote(found.group(1))
+            expr = unquote(found.group(4))
+            if adler_pair(expr) != (int(found.group(2)), int(found.group(3))):
+                status, lines = b"ERRCK", [
+                    b"checksum mismatch: the expression was corrupted in transit; "
+                    b"it was NOT evaluated"]
+            else:
+                status, lines = b"OK", wrap(value(expr))
+        tok = current[0]
+        return (b"AGRS %s %s %d\n" % (tok, status, len(lines))
+                + b"".join(x + b"\n" for x in lines) + b"AGEND %s\n" % tok)
+    return reply
+
+
 def wait_listening(where: str, timeout_s: float = 20.0) -> None:
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
+        if where.startswith("/"):               # Bifrost: the pipes and the pid file
+            try:
+                if (stat.S_ISFIFO(os.stat(os.path.join(where, "req")).st_mode)
+                        and os.path.exists(os.path.join(where, "serve.pid"))):
+                    return
+            except OSError:
+                pass
+            time.sleep(0.05)
+            continue
         try:
             if where.isdigit():
                 socket.create_connection(("127.0.0.1", int(where)), timeout=0.5).close()
@@ -112,11 +187,17 @@ def start(kind: str, path: str, where: str) -> subprocess.Popen:
             argv.append("--force-tcp")
         return subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 bufsize=0)
+    if kind == "bifrost":
+        # ag_relayStart: ipcBeginProcess("sh ag_relay.sh serve"); the relay
+        # directory is the helper's default, ~/.bifrost/relay, unless told.
+        env = dict(os.environ, AG_RELAY_DIR=where)
+        return subprocess.Popen(["sh", path, "serve"], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, env=env, bufsize=0)
     raise SystemExit(f"unknown kind {kind!r}")
 
 
 def serve(kind: str, child: subprocess.Popen) -> None:
-    reply = vbl_reply if kind == "vbl" else skillbridge_reply
+    reply = {"vbl": vbl_reply, "skillbridge": skillbridge_reply}.get(kind) or bifrost_replier()
     out, inp = child.stdout.fileno(), child.stdin
     buf = b""
     while True:
