@@ -160,9 +160,11 @@ BACKLOG items 31 and 32 say what is left. For Channel v2: calibration now choose
    ms before, 21.6 after; skillbridge 21.0, so skillbridge still wins it,
    by 0.6 ms. What is left is design, not waste: paramiko is Python where
    skillbridge rides OpenSSH's C client, and Bifrost, listening on nothing,
-   passes each call through one more process (the bridge). Not tried: a
-   Python version of the relay helper (perhaps 0.2 ms); the ssh-binary path
-   is already 21.3 ms. The site's benchmark page went out with the rerun
+   passes each call through one more process (the bridge). A Python version
+   of the relay helper was built and timed, and not shipped: no faster on a
+   short call (21.6 and 21.9 ms), 15 ms slower to open
+   (`benchmark/experiments/README.md`). The ssh-binary path is already 21.3
+   ms. The site's benchmark page went out with the rerun
    (portfolio 22e0168), and the home page's test count with it (6980035).
 
 ## Done: the competitor comparison, with Bifrost's relays (2026-12-06)
