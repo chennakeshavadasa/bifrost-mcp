@@ -223,7 +223,14 @@ BACKLOG items 31 and 32 say what is left. For Channel v2: calibration now choose
       full Python helper (`benchmark/experiments/`) both halves, at 15 ms more
       to open. Neither removes the extra process, so neither would put
       Bifrost ahead of skillbridge at these tasks, only nearer: the owner's
-      call, as it means a second relay to keep.
+      call, as it means a second relay to keep. Then measured on whole tasks
+      (`benchmark/experiments/race_python_helper.py`, code 13b9c09, results
+      and tables in `benchmark/experiments/README.md`): over 20 ms the full
+      Python helper took 0.35 to 6 ms off each task, and skillbridge was
+      still ahead at every task run the same way, by 0.3 to 7.1 ms (0.03 to
+      3.5 %), against 0.8 to 13 ms with the shell helper. Nearer, not ahead,
+      as predicted. Still not shipped; the experiment's two faults (its
+      process name, and removing a newer serve's pipes) are fixed in it.
    d. Not without the owner: a `skill_batch` tool and `Ciw.run_many` (ciw.py
       is session A's, docs/ the other session's); the race on the website.
    e. Done (code 74a9a85; results with the next commit): race task 5, the
