@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import re
+import signal
 import subprocess
 import threading
 import time
@@ -44,10 +45,20 @@ class StandIn:
         self.thread = threading.Thread(target=self._loop, daemon=True)
         self.thread.start()
         for _ in range(100):
-            if (relay_dir / "serve.pid").exists() and (relay_dir / "req").exists():
+            if self.serving():
                 return
             time.sleep(0.05)
         raise AssertionError("ag_relay.sh serve did not make its pipes")
+
+    def serving(self) -> bool:
+        """Whether serve.pid names this child and its pipes are there (an older
+        serve's, in the same directory, are not this one's)."""
+        try:
+            pid = (self.dir / "serve.pid").read_text().strip()
+        except OSError:
+            return False
+        return pid == str(self.child.pid) and all(
+            (self.dir / name).is_fifo() for name in ("req", "resp"))
 
     def _loop(self) -> None:
         for raw in self.child.stdout:
@@ -152,6 +163,73 @@ def test_the_pipes_are_only_this_accounts(stand_in) -> None:
     for name in ("req", "resp"):
         st = (stand_in.dir / name).stat()
         assert oct(st.st_mode & 0o777) == "0o600"
+
+
+def test_an_old_helper_stopping_leaves_a_newer_ones_pipes(tmp_path) -> None:
+    # Two Virtuosos of one account: the second one's serve makes the pipes
+    # anew. The first one's, stopped later (its trap, or its watcher once that
+    # Virtuoso has gone), must not take them away from the second.
+    old = StandIn(tmp_path / "relay", FakeVirtuoso())
+    new = StandIn(tmp_path / "relay", FakeVirtuoso())
+    try:
+        old.child.terminate()
+        old.child.wait(timeout=5)
+        assert new.serving()
+        relay = relay_mod.SkillRelay()
+        relay.attach(new.bridge(), "test")
+        from bifrost_mcp.ciw import Ciw
+        line = Ciw.__new__(Ciw).build_call("ag_ping()", "ef56")
+        assert relay.call(line, "ef56", timeout_s=10).status == "OK"
+        assert new.requests == [line] and old.requests == []
+        relay.close()
+    finally:
+        old.stop()
+        new.stop()
+
+
+def _children(pid: int) -> list[int]:
+    """The processes whose parent is pid, from /proc."""
+    found = []
+    for entry in Path("/proc").iterdir():
+        if entry.name.isdigit():
+            try:
+                stat = (entry / "stat").read_text()
+            except OSError:
+                continue
+            if int(stat.rsplit(")", 1)[1].split()[1]) == pid:
+                found.append(int(entry.name))
+    return found
+
+
+def _running(pid: int) -> bool:
+    """Whether pid is a process that has not ended (gone, or a zombie)."""
+    try:
+        return (Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z")
+    except OSError:
+        return False
+
+
+@pytest.mark.skipif(not Path("/proc/self/stat").exists(), reason="reads the process table")
+def test_the_watcher_ends_with_its_helper(stand_in) -> None:
+    # serve watches Virtuoso from a subshell that looks every 5 s. Killed
+    # outright (no trap runs), serve must not leave it behind to wait for
+    # Virtuoso and then signal serve's number, which another process may
+    # have taken by then. The watcher's sleeps are cut short, not waited for.
+    deadline = time.monotonic() + 5
+    while not (watchers := _children(stand_in.child.pid)) and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert len(watchers) == 1
+    stand_in.stop()
+    deadline = time.monotonic() + 5
+    while _running(watchers[0]) and time.monotonic() < deadline:
+        for sleeper in _children(watchers[0]):
+            try:
+                if Path(f"/proc/{sleeper}/comm").read_text().strip() == "sleep":
+                    os.kill(sleeper, signal.SIGKILL)
+            except OSError:
+                pass
+        time.sleep(0.05)
+    assert not _running(watchers[0])
 
 
 # ------------------------------------------------------------- agent.il's half

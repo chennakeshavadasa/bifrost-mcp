@@ -127,6 +127,14 @@ placed earlier that day).
 
 ### Fixed
 
+- **A SKILL relay helper that stops no longer takes a newer one's pipes.**
+  `ag_relay.sh serve` removed the pipes whenever it stopped, even if a newer
+  serve (a second Virtuoso of the same account) had made them since, which
+  cut that Virtuoso's relay off and sent its calls back to typing. It now
+  removes them only while `serve.pid` names it. Its watcher, which looks
+  every 5 s for Virtuoso, now ends with it: a serve killed outright left the
+  watcher running until Virtuoso exited, which then signalled the serve's old
+  process number, possibly another process's by then.
 - **SSH no longer breaks commands that need confirm.** `run_command` passed
   `confirm` to `SshLink.run`, which has no such argument, so `shell_run`,
   SOS check-out and check-in and node migration all failed whenever SSH was

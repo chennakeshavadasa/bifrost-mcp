@@ -13,7 +13,8 @@
 #
 # No port is opened and no socket listens: the only way in is the account's
 # own SSH login, which can already change agent.il itself. When Virtuoso goes,
-# serve goes too and removes the pipes.
+# serve goes too and removes the pipes, unless a newer serve (another Virtuoso
+# of this account) has made them since: those are the newer one's.
 
 set -u
 DIR=${AG_RELAY_DIR:-$HOME/.bifrost/relay}
@@ -74,10 +75,19 @@ serve() {
     echo $$ > "$DIR/serve.pid"
     me=$$
     parent=$PPID
-    cleanup() { rm -f "$DIR/req" "$DIR/resp" "$DIR/serve.pid"; }
+    # Only while serve.pid names this serve: a newer one may own the pipes.
+    cleanup() {
+        [ "$(cat "$DIR/serve.pid" 2>/dev/null)" = "$me" ] &&
+            rm -f "$DIR/req" "$DIR/resp" "$DIR/serve.pid"
+    }
     trap 'cleanup; exit 0' TERM INT HUP
-    # Watch the parent (Virtuoso): when it is gone, take the pipes away.
-    ( while kill -0 "$parent" 2>/dev/null; do sleep 5; done
+    # Watch the parent (Virtuoso): when it is gone, take the pipes away. The
+    # watcher ends with this serve (killed outright, no trap runs), so it never
+    # outlives it to signal a process that has since taken its number.
+    ( while kill -0 "$parent" 2>/dev/null; do
+          kill -0 "$me" 2>/dev/null || exit 0
+          sleep 5
+      done
       cleanup; kill "$me" 2>/dev/null ) &
     while :; do
         IFS= read -r line < "$DIR/req" || continue
