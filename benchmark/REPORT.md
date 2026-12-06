@@ -215,11 +215,11 @@ change?
 integration rig (Xvnc TigerVNC 1.13.1; Xvnc 1280x800x24 and the client on one machine (no network)). The
 pixel window is an xterm 200x52, DejaVu Sans Mono 7 pt. The same harness measured the
 channel before Channel v2 (commit 58d24a0) and after it
-(commit 0285025); options the old code does not have are left out,
+(commit 46bbd90); options the old code does not have are left out,
 not faked. 3 attempts per configuration (10 for the shell
 round trip); a transfer counts as an error if it raised or returned bytes
 that differ from the file. Each bit depth uses the short render command a
-channel calibrated at that depth would use. .
+channel calibrated at that depth would use. Measured with the code of this commit (the fixes were in the working tree on top of 0285025 when it ran); rig and harness pinned to cores 0 and 1, as for the before run; the rig restarted fresh just before.
 Before Channel v2, the pixel reads (15:02 UTC) and the shell round trip and the two short uploads (15:28 UTC) were measured again with the current harness, the rig and harness pinned to cores 0 and 1 and the rig restarted fresh, as for the Channel v2 run. The first run's numbers (14:38 UTC, nothing pinned) stay in the results file, unused, except for the two long uploads. One of the first run's three 10 kB random uploads (141.9 s) overlapped an 85 s single-core simulation test on the same machine; the other two took 96.2 and 96.5 s, and the median is one of those.
 
 Reading a file from the screen (pixel channel):

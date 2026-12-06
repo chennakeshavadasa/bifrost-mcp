@@ -2,8 +2,8 @@
  "what": "live measurements on the integration rig with the server's own channel code; loopback, so no network latency is included",
  "environment": {
   "when": "2026-12-06T03:30:38+0000",
-  "commit": "0285025",
-  "harness_commit": "0285025",
+  "commit": "46bbd90",
+  "harness_commit": "46bbd90",
   "channel": "v2: streaming, 8-bit cells, compression",
   "python": "3.13.18",
   "machine": "x86_64",
@@ -11,7 +11,7 @@
   "vnc_server": "Xvnc TigerVNC 1.13.1 - built 2024-04-01 08:26",
   "rig": "Xvnc 1280x800x24 and the client on one machine (no network)",
   "pixel_window": "xterm 200x52, DejaVu Sans Mono 7 pt",
-  "note": ""
+  "note": "measured with the code of this commit (the fixes were in the working tree on top of 0285025 when it ran); rig and harness pinned to cores 0 and 1, as for the before run; the rig restarted fresh just before"
  },
  "repeats": 3,
  "calibration": {

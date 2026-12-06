@@ -106,5 +106,5 @@
 <circle cx='330' cy='642' r='5' fill='#c8641f'/>
 <text x='342' y='646'>before Channel v2 (commit 58d24a0)</text>
 <circle cx='630' cy='642' r='5' fill='#2370cd'/>
-<text x='642' y='646'>Channel v2 (commit 0285025)</text>
+<text x='642' y='646'>Channel v2 (commit 46bbd90)</text>
 </svg>

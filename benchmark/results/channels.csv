@@ -14,24 +14,24 @@ before,58d24a0,terminal upload,,"netlist text, 10 kB",gzip if it helps,,10000,3,
 before,58d24a0,terminal upload,,"random bytes, 10 kB",none,,10000,3,0,96.493,103.6,,,
 before,58d24a0,terminal upload,,"random bytes, 50 kB",none,,50000,1,0,457.387,109.3,,,
 before,58d24a0,remote shell round trip,,"echo, one line",,,,10,0,5.534,,,,
-after,0285025,pixel read,8,"netlist text, 2 kB",True,True,2000,3,0,1.136,1761.0,1,0.881,0
-after,0285025,pixel read,8,"netlist text, 20 kB",True,True,20000,3,0,1.323,15115.4,1,0.756,0
-after,0285025,pixel read,8,"random bytes, 20 kB",True,True,20000,3,0,2.155,9280.8,3,1.392,0
-after,0285025,pixel read,4,"netlist text, 2 kB",True,True,2000,3,0,1.057,1891.7,1,0.946,0
-after,0285025,pixel read,4,"netlist text, 20 kB",True,True,20000,3,0,1.211,16518.6,1,0.826,0
-after,0285025,pixel read,4,"random bytes, 20 kB",True,True,20000,3,0,2.293,8722.7,5,2.181,0
-after,0285025,pixel read,2,"netlist text, 2 kB",True,True,2000,3,0,1.079,1853.2,1,0.927,0
-after,0285025,pixel read,2,"netlist text, 20 kB",True,True,20000,3,0,1.482,13497.9,2,1.35,0
-after,0285025,pixel read,2,"random bytes, 20 kB",True,True,20000,3,0,3.372,5931.6,9,2.669,0
-after,0285025,pixel read,1,"netlist text, 2 kB",True,True,2000,3,0,1.074,1862.0,1,0.931,0
-after,0285025,pixel read,1,"netlist text, 20 kB",True,True,20000,3,0,1.916,10438.4,4,2.088,0
-after,0285025,pixel read,1,"random bytes, 20 kB",True,True,20000,3,0,5.524,3620.6,17,3.078,0
-after,0285025,pixel read,8,"PSF-style text, 300 kB",True,True,300000,3,0,5.174,57984.8,10,1.933,0
-after,0285025,pixel read,4,"netlist text, 20 kB",False,True,20000,3,0,2.313,8645.3,5,2.161,0
-after,0285025,pixel read,4,"netlist text, 20 kB",False,False,20000,3,0,4.086,4894.5,5,1.224,0
-after,0285025,pixel read,4,"PSF-style text, 300 kB",True,True,300000,3,0,6.165,48663.0,19,3.082,0
-after,0285025,terminal upload,,"random bytes, 1 kB",none,,1000,3,0,25.227,39.6,,,
-after,0285025,terminal upload,,"random bytes, 10 kB",none,,10000,3,0,92.351,108.3,,,
-after,0285025,terminal upload,,"netlist text, 10 kB",gzip if it helps,,10000,3,0,24.366,410.4,,,
-after,0285025,terminal upload,,"random bytes, 50 kB",none,,50000,1,0,434.36,115.1,,,
-after,0285025,remote shell round trip,,"echo, one line",,,,10,0,4.52,,,,
+after,46bbd90,pixel read,8,"netlist text, 2 kB",True,True,2000,3,0,1.136,1761.0,1,0.881,0
+after,46bbd90,pixel read,8,"netlist text, 20 kB",True,True,20000,3,0,1.323,15115.4,1,0.756,0
+after,46bbd90,pixel read,8,"random bytes, 20 kB",True,True,20000,3,0,2.155,9280.8,3,1.392,0
+after,46bbd90,pixel read,4,"netlist text, 2 kB",True,True,2000,3,0,1.057,1891.7,1,0.946,0
+after,46bbd90,pixel read,4,"netlist text, 20 kB",True,True,20000,3,0,1.211,16518.6,1,0.826,0
+after,46bbd90,pixel read,4,"random bytes, 20 kB",True,True,20000,3,0,2.293,8722.7,5,2.181,0
+after,46bbd90,pixel read,2,"netlist text, 2 kB",True,True,2000,3,0,1.079,1853.2,1,0.927,0
+after,46bbd90,pixel read,2,"netlist text, 20 kB",True,True,20000,3,0,1.482,13497.9,2,1.35,0
+after,46bbd90,pixel read,2,"random bytes, 20 kB",True,True,20000,3,0,3.372,5931.6,9,2.669,0
+after,46bbd90,pixel read,1,"netlist text, 2 kB",True,True,2000,3,0,1.074,1862.0,1,0.931,0
+after,46bbd90,pixel read,1,"netlist text, 20 kB",True,True,20000,3,0,1.916,10438.4,4,2.088,0
+after,46bbd90,pixel read,1,"random bytes, 20 kB",True,True,20000,3,0,5.524,3620.6,17,3.078,0
+after,46bbd90,pixel read,8,"PSF-style text, 300 kB",True,True,300000,3,0,5.174,57984.8,10,1.933,0
+after,46bbd90,pixel read,4,"netlist text, 20 kB",False,True,20000,3,0,2.313,8645.3,5,2.161,0
+after,46bbd90,pixel read,4,"netlist text, 20 kB",False,False,20000,3,0,4.086,4894.5,5,1.224,0
+after,46bbd90,pixel read,4,"PSF-style text, 300 kB",True,True,300000,3,0,6.165,48663.0,19,3.082,0
+after,46bbd90,terminal upload,,"random bytes, 1 kB",none,,1000,3,0,25.227,39.6,,,
+after,46bbd90,terminal upload,,"random bytes, 10 kB",none,,10000,3,0,92.351,108.3,,,
+after,46bbd90,terminal upload,,"netlist text, 10 kB",gzip if it helps,,10000,3,0,24.366,410.4,,,
+after,46bbd90,terminal upload,,"random bytes, 50 kB",none,,50000,1,0,434.36,115.1,,,
+after,46bbd90,remote shell round trip,,"echo, one line",,,,10,0,4.52,,,,
