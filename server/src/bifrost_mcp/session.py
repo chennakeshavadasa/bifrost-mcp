@@ -93,6 +93,9 @@ class Session:
         self.clip = clipboard_mod.ClipboardChannel(
             self.link, self.shell, self.cfg, self.guard)
         self.fs = sharedfs_mod.SharedFs(self.cfg, self.guard, self.shell)
+        from .tcprelay import TcpRelayLink
+        #: The TCP relay: off until tcp_relay('start', confirm=true).
+        self.tcp = TcpRelayLink(self.cfg, self.guard)
         self.transports = transport_mod.Stack()
         self.transports.replace(transport_mod.Probe(
             "vnc", True,
@@ -199,6 +202,11 @@ class Session:
                     "ssh", False, frozenset(), rank=10, note=str(exc)))
             except Exception as exc:  # noqa: BLE001
                 notes.append(f"the SSH probe raised {type(exc).__name__}: {exc}")
+        if self.tcp.token:
+            # Only a relay started this session, on request; never looked for.
+            self.transports.replace(self.tcp.probe())
+            if self.transports.get("tcp").available:
+                self.transports.unbench("tcp")
         try:
             self.transports.replace(self.clip.probe())
         except Exception as exc:  # noqa: BLE001
@@ -224,25 +232,39 @@ class Session:
         passing it one used to fail every shell_run, SOS and migration call
         the moment SSH was the working channel.
         """
-        choice = self.transports.choose(transport_mod.EXEC)
-        if choice is not None and choice.name == "ssh":
+        from .tcprelay import TcpUnavailable
+        runners = {"ssh": (self.ssh.run, SshUnavailable),
+                   "tcp": (self.tcp.run, TcpUnavailable)}
+        for probe in self._order(transport_mod.EXEC):
+            if probe.name not in runners:
+                break                      # the VNC channel, below
+            run, failure = runners[probe.name]
             shell_mod.vet(command)
             shell_mod.require_confirm(command, confirm)
             try:
-                return self.ssh.run(command, timeout_s=timeout_s,
-                                    workdir=workdir or "", max_bytes=max_bytes)
-            except SshUnavailable as exc:
+                return run(command, timeout_s=timeout_s,
+                           workdir=workdir or "", max_bytes=max_bytes)
+            except failure as exc:
                 # A transport that fails mid-session is benched rather than
                 # retried on every call, and the fallback is reported rather
                 # than silent -- a result whose provenance changed without
                 # anyone noticing is a result nobody can check.
-                self.transports.bench("ssh", str(exc))
+                self.transports.bench(probe.name, str(exc))
         result = self.shell.run(command, confirm=confirm, timeout_s=timeout_s,
                                 workdir=workdir, max_bytes=max_bytes)
-        if self.transports.benched.get("ssh"):
-            result.notes.append(
-                "fell back to the VNC channel: " + self.transports.benched["ssh"])
+        benched = [why for name, why in self.transports.benched.items() if name in runners]
+        if benched:
+            result.notes.append("fell back to the VNC channel: " + "; ".join(benched))
         return result
+
+    def _order(self, capability: str) -> list:
+        """The transports to try for *capability*, best first; only the pinned one if pinned."""
+        choice = self.transports.choose(capability)
+        if choice is None:
+            return []
+        if self.transports.pinned.get(capability):
+            return [choice]
+        return self.transports.candidates(capability)
 
     def read_remote(self, path: str, *,
                     max_bytes: int = 2_000_000) -> transport_mod.RemoteRead:
@@ -260,6 +282,7 @@ class Session:
         readers = {
             "sharedfs": lambda: self.fs.read_file(path, max_bytes=max_bytes),
             "ssh": lambda: self.ssh.read_file(path, max_bytes=max_bytes),
+            "tcp": lambda: self.tcp.read_file(path, max_bytes=max_bytes),
             "clipboard": lambda: self.clip.read_file(path, max_bytes=max_bytes),
         }
         skipped: list[str] = []
@@ -293,20 +316,22 @@ class Session:
 
     def put_remote(self, data: bytes, remote_path: str, **kw) -> dict:
         """Write a file, verified by readback whatever carried it."""
-        choice = self.transports.choose(transport_mod.WRITE)
-        if choice is not None and choice.name == "sharedfs":
+        from .tcprelay import TcpUnavailable
+        writers = {"sharedfs": (self.fs.put_file, OSError),
+                   "ssh": (self.ssh.put_file, SshUnavailable),
+                   "tcp": (self.tcp.put_file, TcpUnavailable)}
+        for probe in self._order(transport_mod.WRITE):
+            if probe.name not in writers:
+                break                      # the VNC channel, below
+            put, failure = writers[probe.name]
             try:
-                return self.fs.put_file(data, remote_path)
+                return put(data, remote_path)
             except PolicyViolation:
                 raise
-            except OSError as exc:
-                if not isinstance(exc, FileNotFoundError):
-                    self.transports.bench("sharedfs", str(exc))
-        if choice is not None and choice.name == "ssh":
-            try:
-                return self.ssh.put_file(data, remote_path)
-            except SshUnavailable as exc:
-                self.transports.bench("ssh", str(exc))
+            except failure as exc:
+                if probe.name == "sharedfs" and isinstance(exc, FileNotFoundError):
+                    continue               # not under the share: the next channel
+                self.transports.bench(probe.name, str(exc))
         result = self.terminal.upload(data, remote_path, **kw)
         result.setdefault("transport", "vnc")
         return result

@@ -341,6 +341,8 @@ def _session(*probes, ssh_fail: str = ""):
     sess.transports = stack(*probes)
     sess.ssh = _FakeSsh(ssh_fail)
     sess.shell = _FakeShell()
+    from bifrost_mcp.tcprelay import TcpRelayLink
+    sess.tcp = TcpRelayLink(None, None)    # not started, as in every session until asked
     return sess
 
 

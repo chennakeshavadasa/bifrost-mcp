@@ -54,6 +54,12 @@ bridge() {
     fi
     echo "AGRELAY up"
     while IFS= read -r line; do
+        # Checked before each line, so a line is never written to a pipe
+        # nobody will read: "down" means this call did not reach Virtuoso.
+        if ! kill -0 "$pid" 2>/dev/null || [ ! -p "$DIR/req" ]; then
+            echo "AGRELAY down"
+            exit 1
+        fi
         printf '%s\n' "$line" > "$DIR/req"
         cat "$DIR/resp"
     done

@@ -1513,13 +1513,15 @@ def transport_status() -> str:
 def skill_relay(action: str = "status", confirm: bool = False) -> str:
     """SKILL over SSH with nothing listening on the design server: start, stop, status.
 
-    start (needs confirm=true and a working SSH login): puts ag_relay.sh on the
-    server, has Virtuoso start it as its own child (ag_relayStart, typed once),
-    and keeps one SSH channel open to it. From then on every SKILL call goes
-    through it: the same checksummed ag_rq line that would have been typed,
-    evaluated the same way, with every line of the answer back at once, in
-    one round trip. A call it cannot carry is typed instead. The helper makes
-    two named pipes in ~/.bifrost/relay that only this account can open; no
+    start (needs confirm=true and a working SSH login, or the TCP relay where
+    SSH is closed): puts ag_relay.sh on the server, has Virtuoso start it as
+    its own child (ag_relayStart, typed once), and keeps one channel open to
+    it. From then on every SKILL call goes through it: the same checksummed
+    ag_rq line that would have been typed, evaluated the same way, with every
+    line of the answer back at once, in one round trip. A call that never
+    reached Virtuoso is typed instead; one that reached it and lost its answer
+    is not typed again, since it may have run. The helper makes two named
+    pipes in ~/.bifrost/relay that only this account can open; over SSH no
     port is opened and no socket listens. stop closes the channel and ends
     the helper; status says whether it is carrying calls.
     """
@@ -1540,11 +1542,16 @@ def skill_relay(action: str = "status", confirm: bool = False) -> str:
     SESSION.guard.vet_confirm(confirm, "starting the SKILL relay, a helper process "
                                        "inside Virtuoso")
     home = SESSION.cfg.remote.home
+    carrier = "ssh"
     try:
         SESSION.ssh.connect()
     except VVError as exc:
-        return (f"[ssh_unavailable] the relay needs an SSH login to the design server: "
-                f"{exc}. configure_ssh first; until then SKILL is typed, as before")
+        if not SESSION.tcp.reconnect():
+            return (f"[ssh_unavailable] the relay needs an SSH login to the design server "
+                    f"({exc}), or the TCP relay where SSH is closed: configure_ssh, or "
+                    "tcp_relay('start', confirm=true), first. Until then SKILL is typed, "
+                    "as before")
+        carrier = "tcp"
     relay.close()
     upload = SESSION.put_remote(assets.read_asset("ag_relay.sh").encode("ascii"),
                                 f"{home}/ag_relay.sh")
@@ -1555,9 +1562,13 @@ def skill_relay(action: str = "status", confirm: bool = False) -> str:
     deadline = time.monotonic() + 10.0
     last = ""
     while time.monotonic() < deadline:
-        stream, how = SESSION.ssh.open_stream(f"sh {home}/ag_relay.sh bridge")
+        if carrier == "tcp":
+            stream, how = SESSION.tcp.skill_stream(), "tcp relay, TLS"
+        else:
+            stream, how = SESSION.ssh.open_stream(f"sh {home}/ag_relay.sh bridge")
+            how = f"ssh, {how}"
         try:
-            relay.attach(stream, f"ssh, {how}")
+            relay.attach(stream, how)
             break
         except VVError as exc:        # the helper is still making its pipes
             last = str(exc)
@@ -1572,6 +1583,116 @@ def skill_relay(action: str = "status", confirm: bool = False) -> str:
                            "lines": ping.lines},
                   "note": "every SKILL call now goes through the relay; a call it cannot "
                           "carry is typed instead"})
+
+
+@mcp.tool()
+@guarded
+def tcp_relay(action: str = "status", host: str = "", port: int = 0,
+              idle_minutes: float = 10.0, confirm: bool = False) -> str:
+    """A fast channel where SSH is closed but the network is open: start, stop, status.
+
+    The one Bifrost channel that listens on a port, so it is off until asked
+    for. start (needs confirm=true) types ag_tcp.py onto the design server
+    through the VNC terminal and starts it there, as the designer, with no
+    privilege. It makes a TLS certificate and a 128-bit token, and writes
+    both, with the port, to ~/.bifrost/tcp.hello (mode 600), which is read
+    back exactly through the pixel channel: the token is never typed. Bifrost
+    then connects to host:port (host defaults to the VNC host), accepts only
+    that certificate, and logs in with the token; the server deletes the file
+    at that moment. Commands, file reads and verified writes then go over it
+    at network speed, with the same guards as every channel, and
+    skill_relay('start') can carry SKILL over it. One client at a time;
+    three failed logins, idle_minutes without a request, or eight hours end
+    it, and its key, certificate and token go with it. stop ends it now.
+    port 0 lets the server pick a free one; give one when only a known port
+    is open between here and the server.
+    """
+    from . import assets
+    from .tcprelay import TcpUnavailable
+    link = SESSION.tcp
+    home = SESSION.cfg.remote.home
+    if action == "status":
+        out = link.status()
+        probe = SESSION.transports.get("tcp")
+        out["transport"] = probe.as_dict() if probe else None
+        out["benched"] = SESSION.transports.benched.get("tcp")
+        return _dump(out)
+    if action == "stop":
+        was_started = bool(link.token)
+        link.stop()
+        # If the connection had already gone, end it on the server as well.
+        killed = SESSION.shell.run(
+            f"if [ -s {home}/tcp.pid ]; then kill $(cat {home}/tcp.pid) && echo stopped; "
+            "else echo none; fi", confirm=True, timeout_s=30.0)
+        SESSION.transports.replace(transport_mod.Probe(
+            "tcp", False, frozenset(), rank=20, note="stopped"))
+        return _dump({"running": False, "was_started": was_started,
+                      "server": killed.stdout.strip()})
+    if action != "start":
+        return "[bad_input] action is start, stop or status"
+    SESSION.guard.vet_confirm(confirm, "starting the TCP relay, a listening service on "
+                                       "the design server")
+    if link.reconnect():
+        SESSION.transports.replace(link.probe())
+        SESSION.transports.unbench("tcp")
+        return _dump({"running": True, "reconnected": True, **link.status()})
+    target = host or SESSION.cfg.connection.host
+    if not 0 <= int(port) < 65536 or not 1 <= float(idle_minutes) <= 480:
+        return "[bad_input] port is 0 to 65535 and idle_minutes 1 to 480"
+    # 1. Can the server run it? Python 3.6 or later (secrets) and openssl.
+    check = SESSION.shell.run(
+        "command -v openssl >/dev/null && python3 -c 'import ssl, secrets; print(\"AGTCP-OK\")'",
+        timeout_s=60.0)
+    if "AGTCP-OK" not in check.stdout:
+        return _dump({"running": False,
+                      "note": "the design server needs python3 (3.6 or later) and openssl "
+                              "for the TCP relay; every capability still works over the "
+                              "VNC channel", "server_said": check.stdout[-400:]})
+    # 2. The script, verified by readback like every write.
+    upload = SESSION.put_remote(assets.read_asset("ag_tcp.py").encode("utf-8"),
+                                f"{home}/ag_tcp.py")
+    # 3. Start it, detached from the terminal; nothing secret on its command line.
+    SESSION.shell.run(
+        f"rm -f {home}/tcp.hello; nohup python3 {home}/ag_tcp.py --port {int(port)} "
+        f"--dir {home} --idle {int(float(idle_minutes) * 60)} > {home}/tcp.log 2>&1 "
+        "< /dev/null &", confirm=True, timeout_s=30.0)
+    ready = SESSION.shell.run(
+        f"for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do [ -s {home}/tcp.hello ] && "
+        f"break; sleep 1; done; [ -s {home}/tcp.hello ] && echo AGTCP-READY || "
+        f"tail -5 {home}/tcp.log", timeout_s=60.0)
+    if "AGTCP-READY" not in ready.stdout:
+        return _dump({"running": False, "note": "the relay did not start",
+                      "server_said": ready.stdout[-600:]})
+    # 4. Port, fingerprint and token, read exactly, never typed.
+    hello = SESSION.read_remote(f"{home}/tcp.hello", max_bytes=400).text.split()
+    if len(hello) != 4 or hello[0] != "AGTCP":
+        return _dump({"running": False, "note": "the relay's hello file was not as written"})
+    _, got_port, fingerprint, token = hello
+    try:
+        link.connect(target, int(got_port), fingerprint, token)
+    except (TcpUnavailable, OSError) as exc:
+        SESSION.shell.run(f"[ -s {home}/tcp.pid ] && kill $(cat {home}/tcp.pid)",
+                          confirm=True, timeout_s=30.0)
+        return _dump({"running": False, "stopped_on_server": True,
+                      "note": f"the relay started on the server, port {got_port}, but this "
+                              f"machine could not use it at {target}: {exc}. The network "
+                              "between here and there is closed to that port (try one "
+                              "that is open with port=, or another host=); the relay "
+                              "has been stopped."})
+    started = time.monotonic()
+    ping = link.call({"op": "ping"}, timeout_s=10.0)
+    ping_s = round(time.monotonic() - started, 4)
+    SESSION.transports.replace(link.probe())
+    SESSION.transports.unbench("tcp")
+    SESSION.journal.record("tcp_relay_started", host=target, port=int(got_port),
+                           certificate_sha256=fingerprint, ping_s=ping_s)
+    return _dump({"running": True, **link.status(), "ping_s": ping_s,
+                  "server_pid": ping.get("pid"),
+                  "upload_verified": bool(upload.get("verified", True)),
+                  "serving": SESSION.transports.report()["serving"],
+                  "note": "commands, reads and writes now go over the TCP relay where it "
+                          "is the fastest channel; skill_relay('start', confirm=true) "
+                          "carries SKILL over it too. tcp_relay('stop') ends it."})
 
 
 @mcp.tool()

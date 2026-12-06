@@ -95,7 +95,31 @@ call then goes through it in one round trip, checksummed and evaluated exactly
 as a typed call, with every page of the answer at once. Nothing listens on
 the design server: the helper talks through two named pipes in
 `~/.bifrost/relay` that only this account can open. Say that when you offer
-it. If the relay fails, calls are typed again by themselves;
-`skill_relay("status")` says which is happening, and each result says
-which channel it was read through.
+it. If the relay fails before a call reaches Virtuoso, the call is typed
+instead. A call that reached it and lost its answer ends in `[relay_lost]`
+and is not typed again, because it may have run: read the state back before
+repeating it. `skill_relay("status")` says which is happening, and each
+result says which channel it was read through.
+
+## Where SSH is closed: the TCP relay
+
+Some sites close SSH but leave the network to the design server open.
+`tcp_relay("start", confirm=true)` types `ag_tcp.py` onto the server through
+the VNC terminal and starts it there as the designer. Bifrost connects over
+TLS, accepts only the certificate whose fingerprint it read back through the
+pixel channel, and logs in with a 128-bit token made on the server and never
+typed. From then on commands, reads and verified writes go over it, and
+`skill_relay("start", confirm=true)` carries SKILL over it too.
+
+It is the one channel that **listens on a port**. Offer it only where SSH is
+closed and the pixel channel is too slow for the work. Say plainly that a
+security scan of the server will see the port while the relay runs, and that
+a site forbidding user-run network services forbids this. Never start it
+without the designer's yes.
+
+One client is allowed at a time. Three failed logins, the idle timeout
+(10 minutes by default; `tcp_relay("start", idle_minutes=30, confirm=true)` for longer) or eight hours end it. `tcp_relay("stop")`
+ends it now; `tcp_relay("status")` says whether it is up. If the site's
+firewall blocks the port, start says so and stops it on the server; `port=`
+picks one that is open.
 

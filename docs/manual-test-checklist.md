@@ -373,9 +373,32 @@ Two machines that share the simulation directory are enough.
       in a directory `drwx------`; `ss -lntp` shows nothing new listening.
 - [ ] `get_schematic` on a 200-instance cell comes back in one call, every
       line, and matches the typed read.
-- [ ] A call while a modal form is open times out and is typed instead;
+- [ ] A call while a modal form is open times out and is **not** typed again:
+      it ends in `[relay_lost]` (it reached Virtuoso and may have run).
       `skill_relay("status")` then says it is down; start it again.
+- [ ] Kill the helper (`kill $(cat ~/.bifrost/relay/serve.pid)`): the next
+      call is typed instead, since the bridge says it never reached Virtuoso.
 - [ ] Quit Virtuoso: the pipes are gone within a few seconds.
+
+### 7t. The TCP relay (never run against a real site's network)
+
+- [ ] On a site where SSH is closed: `tcp_relay("start", confirm=true)`. The
+      terminal shows `ag_tcp.py` typed and started; the token appears nowhere
+      on screen and `history | tail` does not contain it.
+- [ ] `ls -l ~/.bifrost`: `tcp.hello` is gone, `tcp.key` is `-rw-------`.
+      `ss -lntp` shows one python3 listening on the reported port.
+- [ ] `probe_transports()` serves exec, read and write over `tcp`;
+      `shell_run("uname -a")` and a 5 MB `read_remote_file` come back in well
+      under a second, with `transport: tcp`.
+- [ ] `skill_relay("start", confirm=true)` with SSH still closed: the ping
+      says `read_via: relay(tcp relay, TLS)`.
+- [ ] From another machine, `openssl s_client -connect <server>:<port>` three
+      times: the relay ends after the third, and the next Bifrost call falls
+      back to VNC with the reason in its notes.
+- [ ] Leave it idle for `idle_minutes`: the process is gone, and so are its
+      files.
+- [ ] If the port is blocked by the site's firewall, start says so and the
+      relay is not left running on the server.
 
 ### 8. Simulation
 

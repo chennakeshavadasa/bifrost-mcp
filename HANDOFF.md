@@ -23,7 +23,7 @@ transfer, clipboard off, nothing installable on the EDA box. Bytes come back
 painted as **coloured terminal cells**, CRC-checked. Where a site allows
 more, it finds and uses that instead.
 
-143 tools · 1,300+ unit + 30 integration tests · 8 skills · 17 `/bf-*` commands. The plugin also ships as a Gemini CLI extension (`gemini/`); any MCP client and model works (`docs/any-agent.md`).
+144 tools · 1,300+ unit + 30 integration tests · 8 skills · 17 `/bf-*` commands. The plugin also ships as a Gemini CLI extension (`gemini/`); any MCP client and model works (`docs/any-agent.md`).
 
 Read `docs/concepts.md` for why it is shaped this way, `docs/getting-started.md`
 for a first session.
@@ -73,13 +73,15 @@ report and exit 1 otherwise, exit 2 if the session could not start. It runs
 there, not in a cloud scheduled task, because only that machine reaches the
 design server. Not yet run against a real Virtuoso.
 
-### 3. A fifth transport — considered and deliberately not built
-A bootstrapped TCP relay: type a small server onto the EDA box, connect to
-it. Not built because it opens a **listening service on a corporate EDA
-machine**, which is what a security scan finds and an account gets suspended
-over — and it would undercut the sanctioned-access conversation the owner is
-having with the foundry and Cadence. Build it only if the owner asks
-explicitly, knowing that.
+### 3. A fifth transport: the TCP relay (built 2026-12-06, on the owner's word)
+First held back because it opens a **listening service on a corporate EDA
+machine**, which is what a security scan finds. The owner asked for it anyway
+("7th really need it"), so it is built as narrowly as it can be. It is off
+until `tcp_relay("start", confirm=true)`. It uses TLS with the certificate
+pinned by a fingerprint read back over the pixel channel, and a 128-bit token
+made on the server and never typed. It takes one client; three failed logins,
+an idle timeout or eight hours end it. See `docs/tcp-relay.md`. Say plainly to
+anyone who asks that it is still an open port while it runs.
 
 ## Open, needing the owner
 
@@ -125,6 +127,31 @@ Also 2026-12-05: learning the circuit (`surrogate.py`, `bayesopt.py`,
 `SKY130_PDK`), the channels before and after Channel v2 on the live rig
 (`benchmark/channels/bench.py --repo` for a baseline), high-sigma coverage.
 BACKLOG items 31 and 32 say what is left. For Channel v2: calibration now chooses 4 or 8 bits per cell by timing both (see above).
+2026-12-06: the SKILL relay (`relay.py`, `docs/relay.md`), symbolic small-signal analysis (`smallsignal.py`), and the TCP relay (`tcprelay.py`, `skill/ag_tcp.py`, `docs/tcp-relay.md`). A relay call that lost its answer is no longer typed again (`[relay_lost]`).
+
+## Next, for whoever picks this up (2026-12-06)
+
+1. **Website for the TCP relay.** In the portfolio repo
+   (`src/pages/bifrost/guide.md`, section 2 on transports), add a paragraph
+   on the TCP relay: what it is, that it is off until asked for, and its
+   safeguards (from `docs/tcp-relay.md`). Change the tool count 143 to 144
+   wherever the site states it (`src/pages/bifrost/index.astro`, the guide,
+   `reference.md`), and update the unit-test count. Then run:
+   `node scripts/gen-bifrost-figs.mjs --check`, `npm run build`,
+   `python <bifrost>/docs/make_web.py --check dist/bifrost`. Push `HEAD:main`
+   and the branch.
+2. **The competitor benchmark with Bifrost's relays in the SKILL race**
+   (BACKLOG 35). Rebuild the harness below. Then add the rows to
+   `benchmark/competitors/bench.py`:
+   - Bifrost's SKILL relay over SSH: `ag_relay.sh serve` started under a
+     stand-in Virtuoso, as `tests/test_relay.py`'s `StandIn` does, with the
+     bridge over the benchmark's sshd;
+   - the TCP relay: `skill/ag_tcp.py` on 127.0.0.1, as
+     `tests/test_tcprelay.py` starts it, for commands, files and SKILL.
+
+   Re-run the benchmark, then `benchmark/summarise.py` (with `--web` for the
+   site page). Put SKILL back into the comparison pictures now that Bifrost
+   takes part, and only where it does.
 
 ## Done: the competitor comparison over SSH
 

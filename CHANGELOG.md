@@ -11,6 +11,17 @@ placed earlier that day).
 
 ### Added
 
+- **The TCP relay, a fast channel where SSH is closed.** `tcp_relay` types
+  `ag_tcp.py` onto the design server through VNC and starts it on request
+  (confirm=true): TLS with the certificate pinned by a fingerprint read back
+  exactly over the pixel channel, a 128-bit token made on the server and never
+  typed, one client, three failed logins or an idle timeout end it. Commands,
+  reads and verified writes use it as the `tcp` transport, and `skill_relay`
+  carries SKILL over it when SSH is closed. `docs/tcp-relay.md`.
+- **A SKILL call that a relay delivered and lost the answer to is no longer
+  typed again** (it may have run, and a second run could repeat a change): it
+  ends in `[relay_lost]`. Only a call that certainly did not reach Virtuoso is
+  typed; the bridge now checks the helper before each line to tell.
 - **The SKILL relay: SKILL over SSH with nothing listening.** `skill_relay`
   has Virtuoso start `ag_relay.sh` as its own child and keeps one SSH channel
   open to it; each SKILL call is the same checksummed `ag_rq` line, in one

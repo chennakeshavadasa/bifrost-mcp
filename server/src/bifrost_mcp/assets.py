@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .errors import VVError
 
-ASSETS = ("agent.il", "ag_px.sh", "ag_relay.sh")
+ASSETS = ("agent.il", "ag_px.sh", "ag_relay.sh", "ag_tcp.py")
 
 
 @lru_cache(maxsize=None)

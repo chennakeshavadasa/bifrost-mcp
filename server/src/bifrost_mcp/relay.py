@@ -15,9 +15,16 @@ checksum included, and Virtuoso evaluates it the same way; every line of the
 answer comes back at once, so there is no paging. A call is one round trip
 over a connection that is already open.
 
-If the relay fails (Virtuoso busy past the timeout, the helper gone, the SSH
-channel dropped), the call is typed instead, and the relay is marked down
-until it is started again.
+If the relay fails, it is marked down until it is started again, and what
+happens to the call depends on whether it reached Virtuoso. A call that
+certainly did not (the helper gone before it was written, the bridge closed
+before it was sent) is typed instead. A call that was delivered and whose
+answer did not come back (Virtuoso busy past the timeout, the connection
+dropped mid-answer) may have run, so it is not typed again: a second run
+could repeat a change. That call ends in [relay_lost], saying so.
+
+The same holds whichever connection carries the bridge's lines: an SSH
+channel, or the TCP relay where SSH is closed (tcprelay.py).
 """
 
 from __future__ import annotations
@@ -36,10 +43,23 @@ HEADER_RE = re.compile(r"^AGRS (?P<tok>\S+) (?P<st>\S+) (?P<n>\d+)$")
 END_RE = re.compile(r"^AGEND (?P<tok>\S+)$")
 
 
+class NotSent(TimeoutError):
+    """A stream failed before the line could have reached Virtuoso."""
+
+
 class RelayDown(VVError):
     code = "relay_down"
+    #: Whether the call may have reached Virtuoso before the relay failed.
+    sent = False
     hint = ("skill_relay('start', confirm=true) starts it again; until then calls are "
             "typed into the CIW as before.")
+
+
+class RelayLost(VVError):
+    code = "relay_lost"
+    hint = ("The call may have run. Read the state back (the cell, the parameter, the "
+            "file) before doing it again; calls are typed from now on, until "
+            "skill_relay('start', confirm=true).")
 
 
 class Stream:
@@ -64,7 +84,10 @@ class ChannelStream(Stream):
         self.buffer = b""
 
     def send(self, text: str) -> None:
-        self.channel.sendall(text.encode("utf-8"))
+        try:
+            self.channel.sendall(text.encode("utf-8"))
+        except Exception as exc:  # noqa: BLE001 -- a closed channel: the line never left
+            raise NotSent(f"the SSH channel to the bridge is closed ({exc})") from exc
 
     def readline(self, timeout_s: float) -> str | None:
         deadline = time.monotonic() + timeout_s
@@ -104,7 +127,7 @@ class ProcessStream(Stream):
             self.proc.stdin.write(text.encode("utf-8"))
             self.proc.stdin.flush()
         except (BrokenPipeError, ValueError) as exc:
-            raise TimeoutError(f"the relay bridge has gone ({exc})") from exc
+            raise NotSent(f"the relay bridge has gone ({exc})") from exc
 
     def readline(self, timeout_s: float) -> str | None:
         deadline = time.monotonic() + timeout_s
@@ -166,13 +189,20 @@ class SkillRelay:
         return first
 
     def call(self, line: str, token: str, *, timeout_s: float) -> Reply:
-        """Send one ag_rq line; return the answer Virtuoso wrote back."""
+        """Send one ag_rq line; return the answer Virtuoso wrote back.
+
+        Raises RelayDown with ``sent`` False when the line certainly did not
+        reach Virtuoso, and with ``sent`` True when it may have.
+        """
         if not self.ready or self.stream is None:
             raise RelayDown("the relay is not running")
         started = time.monotonic()
         try:
             self.stream.send(line + "\n")
             head = self.stream.readline(timeout_s)
+            if head == "AGRELAY down":
+                # The bridge checks the helper before writing each line.
+                raise NotSent("the relay helper in Virtuoso has gone")
             if head is None:
                 raise TimeoutError("the relay bridge closed")
             m = HEADER_RE.match(head)
@@ -191,13 +221,20 @@ class SkillRelay:
             self.failures += 1
             self.last_error = str(exc)
             self.close()
-            raise RelayDown(f"the relay failed ({exc}); this call and the next are typed "
-                            "instead") from exc
+            if isinstance(exc, NotSent):
+                down = RelayDown(f"the relay failed before the call reached Virtuoso "
+                                 f"({exc}); it is typed instead")
+            else:
+                down = RelayDown(f"the relay delivered the call but lost its answer ({exc})")
+                down.sent = True
+            raise down from exc
         if m.group("tok") != token:
             self.failures += 1
             self.close()
-            raise RelayDown(f"the relay answered token {m.group('tok')}, not {token}: an "
-                            "answer out of step; typing instead")
+            down = RelayDown(f"the relay answered token {m.group('tok')}, not {token}: an "
+                             "answer out of step")
+            down.sent = True
+            raise down
         self.calls += 1
         return Reply(token, m.group("st"), lines, round(time.monotonic() - started, 3))
 

@@ -273,7 +273,7 @@ class Ciw:
 
     def _via_relay(self, expr: str, call: str, token: str, timeout_s: float):
         """The call over the SKILL relay (relay.py), when it is up; None to type it."""
-        from .relay import RelayDown
+        from .relay import RelayDown, RelayLost
         relay = self.relay
         if relay is None or not relay.ready:
             return None
@@ -281,7 +281,12 @@ class Ciw:
             reply = relay.call(call, token, timeout_s=timeout_s)
         except RelayDown as exc:
             log.warning("%s", exc)
-            self.journal.record("relay_down", token=token, why=str(exc))
+            self.journal.record("relay_down", token=token, why=str(exc), sent=exc.sent)
+            if exc.sent:
+                # It may have run. Typing it again could run a change twice.
+                raise RelayLost(
+                    f"{exc}. The call {expr[:120]!r} reached Virtuoso and may have run, "
+                    "so it was not typed again.") from exc
             return None
         self.journal.record("skill", token=token, expr=expr, via="relay")
         result = SkillResult(token, reply.status, page=1, pages=1, lines=reply.lines,

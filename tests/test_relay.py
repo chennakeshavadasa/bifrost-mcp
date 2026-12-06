@@ -38,6 +38,7 @@ class StandIn:
         self.dir = relay_dir
         self.virtuoso = virtuoso
         self.requests: list[str] = []
+        self.silent = False             # Virtuoso busy: the line arrives, no answer
         self.child = subprocess.Popen(["sh", str(SCRIPT), "serve"], stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE, env=self.env)
         self.thread = threading.Thread(target=self._loop, daemon=True)
@@ -52,6 +53,8 @@ class StandIn:
         for raw in self.child.stdout:
             line = raw.decode().rstrip("\n")
             self.requests.append(line)
+            if self.silent:
+                continue
             if line.startswith("ag_rq("):
                 self.virtuoso.feed(line)
                 lines, status = self.virtuoso.lines, self.virtuoso.status
@@ -178,3 +181,20 @@ def test_nothing_listens() -> None:
     for word in ("socket", "listen", "nc ", "netcat", "socat", "ipcBeginProcess(cmd \"localhost"):
         assert word not in script
     assert "mkfifo -m 600" in script and "chmod 700" in script
+
+
+def test_a_call_whose_answer_is_lost_is_not_typed_again(stand_in, tmp_path) -> None:
+    """It reached Virtuoso and may have run: typing it again could repeat a change."""
+    ciw, virtuoso, _, _ = build(tmp_path)
+    stand_in.virtuoso = virtuoso
+    typed: list[str] = []
+    original = ciw.link.type_line
+    ciw.link.type_line = lambda text, **kw: (typed.append(text), original(text, **kw))[1]
+    ciw.relay = relay_mod.SkillRelay()
+    ciw.relay.attach(stand_in.bridge(), "test")
+    stand_in.silent = True
+    with pytest.raises(relay_mod.RelayLost, match="may have run"):
+        ciw.run("ag_ping()", timeout_s=1.5)
+    assert typed == [] and len(stand_in.requests) == 1        # delivered once, typed never
+    assert ciw.relay.ready is False
+    ciw.relay.close()
