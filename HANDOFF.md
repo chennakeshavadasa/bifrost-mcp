@@ -197,12 +197,16 @@ BACKLOG items 31 and 32 say what is left. For Channel v2: calibration now choose
    **Overnight, 2026-12-06 (owner asleep: "keep working and finish the
    tasks", "keep committing as things get done").** In order; each item is
    pushed when checked, and ticked here:
-   a. Pipelining over Bifrost's other SKILL paths: time the ssh-binary path
-      pipelined (OpenSSH's client keeps Nagle on for a command without a
-      terminal); fix in relay.py only if it stays safe, else write it down.
-   b. Pipelining over the TCP relay: a batch op in `skill/ag_tcp.py` and
-      `FrameSkillStream`, falling back to one line at a time with an older
-      helper; tests; timed.
+   a. Done: the ssh-binary path pipelines as well as paramiko (fifty calls
+      over 20 ms: 34.3 and 34.7 ms); nothing to fix.
+   b. Done (3e57861): `skill_many` in `ag_tcp.py`, announced in its hello;
+      `FrameSkillStream` sends held lines as one exchange (an older helper
+      gets one line at a time). Fifty calls over the TCP relay at 20 ms:
+      1,114 ms before, 32.7 ms after. On the way the race showed TCP relay
+      answers of 20 to 70 kB waiting about 40 ms each (Nagle's algorithm and
+      the client's delayed acknowledgement); both ends now set `TCP_NODELAY`
+      (d50fcd1): a 20 kB answer 44.4 ms to 2.3 ms on loopback. Site test
+      count 1,561 (portfolio 3b48eb6).
    c. Where Bifrost is 1 to 9 % behind skillbridge in the race: profile;
       remove real waste in the relay if there is any; then rerun the race
       (and, if relay code changed, the competitor benchmark and the site's
