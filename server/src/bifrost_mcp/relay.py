@@ -34,6 +34,7 @@ import re
 import select
 import subprocess
 import time
+from collections import deque
 from dataclasses import dataclass
 
 from .errors import VVError
@@ -76,12 +77,30 @@ class Stream:
         raise NotImplementedError
 
 
+class _Lines:
+    """Bytes in, whole lines out, in time linear in the bytes.
+
+    A long answer is thousands of lines in a few large reads; taking each line
+    off the front of one buffer copied the rest of the buffer every time."""
+
+    def __init__(self) -> None:
+        self.partial = b""                   # the start of a line not yet complete
+        self.done: deque[bytes] = deque()    # complete lines not yet read
+
+    def feed(self, chunk: bytes) -> None:
+        *whole, self.partial = (self.partial + chunk).split(b"\n")
+        self.done.extend(whole)
+
+    def pop(self) -> str:
+        return self.done.popleft().decode("utf-8", errors="replace")
+
+
 class ChannelStream(Stream):
     """A paramiko channel running the bridge."""
 
     def __init__(self, channel) -> None:
         self.channel = channel
-        self.buffer = b""
+        self.lines = _Lines()
 
     def send(self, text: str) -> None:
         try:
@@ -91,7 +110,7 @@ class ChannelStream(Stream):
 
     def readline(self, timeout_s: float) -> str | None:
         deadline = time.monotonic() + timeout_s
-        while b"\n" not in self.buffer:
+        while not self.lines.done:
             left = deadline - time.monotonic()
             if left <= 0:
                 raise TimeoutError("no answer from the relay in time")
@@ -102,9 +121,8 @@ class ChannelStream(Stream):
                 raise TimeoutError(f"no answer from the relay in time ({exc})") from exc
             if not chunk:
                 return None
-            self.buffer += chunk
-        line, _, self.buffer = self.buffer.partition(b"\n")
-        return line.decode("utf-8", errors="replace")
+            self.lines.feed(chunk)
+        return self.lines.pop()
 
     def close(self) -> None:
         try:
@@ -120,7 +138,7 @@ class ProcessStream(Stream):
     def __init__(self, argv: list[str], env: dict | None = None) -> None:
         self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.DEVNULL, env=env)
-        self.buffer = b""
+        self.lines = _Lines()
 
     def send(self, text: str) -> None:
         try:
@@ -132,7 +150,7 @@ class ProcessStream(Stream):
     def readline(self, timeout_s: float) -> str | None:
         deadline = time.monotonic() + timeout_s
         fd = self.proc.stdout.fileno()
-        while b"\n" not in self.buffer:
+        while not self.lines.done:
             left = deadline - time.monotonic()
             if left <= 0:
                 raise TimeoutError("no answer from the relay in time")
@@ -142,9 +160,8 @@ class ProcessStream(Stream):
             chunk = os.read(fd, 65536)
             if not chunk:
                 return None
-            self.buffer += chunk
-        line, _, self.buffer = self.buffer.partition(b"\n")
-        return line.decode("utf-8", errors="replace")
+            self.lines.feed(chunk)
+        return self.lines.pop()
 
     def close(self) -> None:
         try:

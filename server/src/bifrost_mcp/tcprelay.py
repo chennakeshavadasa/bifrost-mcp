@@ -34,6 +34,7 @@ import ssl
 import struct
 import threading
 import time
+from collections import deque
 
 from .errors import VVError
 from .relay import NotSent, Stream
@@ -246,7 +247,7 @@ class FrameSkillStream(Stream):
 
     def __init__(self, link: TcpRelayLink) -> None:
         self.link = link
-        self.lines: list[str] = []
+        self.lines: deque[str] = deque()     # popped from the front: a deque, not a list
         self.pending: str | None = None
         answer = link.call({"op": "skill_hello"}, timeout_s=10.0)
         self.lines.append(answer.get("line", "AGRELAY down"))
@@ -269,7 +270,7 @@ class FrameSkillStream(Stream):
             self.lines.extend(answer.get("text", "").splitlines())
         if not self.lines:
             return None
-        return self.lines.pop(0)
+        return self.lines.popleft()
 
     def close(self) -> None:
-        self.lines, self.pending = [], None
+        self.lines, self.pending = deque(), None

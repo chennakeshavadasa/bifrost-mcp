@@ -198,3 +198,37 @@ def test_a_call_whose_answer_is_lost_is_not_typed_again(stand_in, tmp_path) -> N
     assert typed == [] and len(stand_in.requests) == 1        # delivered once, typed never
     assert ciw.relay.ready is False
     ciw.relay.close()
+
+
+class _ManyLines:
+    """A Virtuoso whose answer to lines<N>() is N numbered lines of 106 characters."""
+
+    def __init__(self) -> None:
+        self.token, self.status, self.lines = "", "OK", []
+
+    def feed(self, line: str) -> None:
+        self.token = re.match(r'ag_rq\("([^"]*)"', line).group(1)
+        n = int(re.search(r"lines(\d+)", line).group(1))
+        self.lines = [f"{i:06d}" + "x" * 100 for i in range(n)]
+
+
+def test_long_answers_come_back_whole_and_in_step(tmp_path) -> None:
+    """Over 32 lines the helper copies with head, in blocks; under, with read.
+
+    Either way every line arrives once, in order, and the next answer starts
+    exactly where this one ended."""
+    from bifrost_mcp.ciw import Ciw
+    stand_in = StandIn(tmp_path / "relay", _ManyLines())
+    try:
+        relay = relay_mod.SkillRelay()
+        relay.attach(stand_in.bridge(), "test")
+        for n, tok in ((20_000, "ab12"), (3, "cd34"), (33, "ef56"), (32, "0a1b"),
+                       (0, "9f9f"), (5_000, "1234"), (1, "5678")):
+            line = Ciw.__new__(Ciw).build_call(f"lines{n}()", tok)
+            reply = relay.call(line, tok, timeout_s=30)
+            assert reply.status == "OK" and reply.token == tok
+            assert reply.lines == [f"{i:06d}" + "x" * 100 for i in range(n)]
+        assert relay.calls == 7 and relay.failures == 0
+        relay.close()
+    finally:
+        stand_in.stop()

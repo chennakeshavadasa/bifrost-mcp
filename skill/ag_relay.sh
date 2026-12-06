@@ -36,10 +36,33 @@ serve() {
         printf '%s\n' "$line"
         got=0
         {
-            while IFS= read -r r; do
+            # A long answer goes through head, which copies in blocks: the
+            # shell's read takes one byte per system call (it must not read
+            # past its line), which made a megabyte take a third of a second.
+            # The header says how many lines follow; head copies them and the
+            # end marker, and stops. Nothing follows an answer until the next
+            # request, so its blocks hold nothing of another answer. A short
+            # answer stays in the loop, cheaper than starting head.
+            if IFS= read -r r; then
                 printf '%s\n' "$r"
-                case "$r" in AGEND*) got=1; break ;; esac
-            done
+                n=${r##* }
+                case "$r" in
+                    AGEND*) got=1 ;;
+                    "AGRS "*" "*)
+                        case "$n" in
+                            ''|*[!0-9]*) ;;
+                            *) if [ "$n" -gt 32 ]; then
+                                   head -n "$((n + 1))"
+                                   # Stopped short only if Virtuoso has gone.
+                                   if kill -0 "$parent" 2>/dev/null; then got=1; else got=2; fi
+                               fi ;;
+                        esac ;;
+                esac
+                [ "$got" != 0 ] || while IFS= read -r r; do
+                    printf '%s\n' "$r"
+                    case "$r" in AGEND*) got=1; break ;; esac
+                done
+            fi
         } > "$DIR/resp"
         # No AGEND: standard input closed, so Virtuoso has gone.
         [ "$got" = 1 ] || { cleanup; exit 0; }
