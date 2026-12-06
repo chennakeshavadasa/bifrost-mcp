@@ -49,6 +49,11 @@ python3 docs/make_architecture.py   # architecture.svg
 rsvg-convert -w 2652 docs/architecture.svg -o docs/architecture.png
 ```
 
+The README's two pictures, `readme-architecture.png` and
+`readme-design-flow.png`, are the website's figures (made by the portfolio's
+`scripts/gen-bifrost-figs.mjs`), rendered at twice their size with Chromium.
+Render them again when those figures change.
+
 The figure generator checks its own output before writing: no two boxes may
 overlap, no arrow may be diagonal or shorter than 16px, and no label may be
 wider than the box it sits in.

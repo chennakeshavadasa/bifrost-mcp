@@ -40,7 +40,7 @@ filesystem both machines already mount, SSH, the TCP relay where SSH is
 closed (only when you ask), or the VNC clipboard — the same tool uses it and runs thousands of times faster, with identical guarantees.
 Which channels exist is measured, never assumed.
 
-![architecture](docs/architecture.png)
+![architecture](docs/readme-architecture.png)
 
 The capabilities and the guarantees are identical on every channel — writes
 verified by reading them back, the PDK boundary before any read, the stop
@@ -209,7 +209,7 @@ skill_run("ag_ping()")             → confirms the whole loop
 
 ## The flow it implements
 
-![design flow](docs/design-flow.png)
+![design flow](docs/readme-design-flow.png)
 
 Design down from a spec, verify up from the devices, and debug after *every*
 check rather than only at the end. [docs/design-flow.md](docs/design-flow.md)
