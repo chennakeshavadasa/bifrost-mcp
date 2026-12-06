@@ -179,3 +179,13 @@ def test_the_client_never_runs_with_tls_verification_from_a_ca() -> None:
 def test_the_packaged_copy_is_the_script() -> None:
     packaged = REPO / "server" / "src" / "bifrost_mcp" / "skill" / "ag_tcp.py"
     assert packaged.read_bytes() == SCRIPT.read_bytes()
+
+
+def test_neither_end_holds_a_frame_back_for_an_acknowledgement(server) -> None:
+    """Nagle's algorithm on: an answer of 20 to 70 kB went out as a first TLS
+    record and a tail held until the first was acknowledged, which the client
+    delays, so each such answer waited about 40 ms (benchmark/tasks)."""
+    link = server.link()
+    assert link.sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY)
+    assert "raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)" in SCRIPT.read_text()
+    link.close()

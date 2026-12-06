@@ -79,6 +79,9 @@ class TcpRelayLink:
         """Connect, check the certificate is the one read off the screen, authenticate."""
         self.close()
         raw = socket.create_connection((host, int(port)), timeout=timeout_s)
+        # Each frame is a whole request: sent at once, not held back by Nagle's
+        # algorithm until the last one is acknowledged (ag_tcp.py does the same).
+        raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         # No CA can vouch for a certificate made a minute ago on the server; the
         # fingerprint read off the screen is the check, done below, by hand.

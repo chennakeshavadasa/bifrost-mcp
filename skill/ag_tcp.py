@@ -297,6 +297,11 @@ def main():
                     continue
                 raise
             try:
+                # Nagle's algorithm held the tail of an answer (a TLS record
+                # after the first) until the client acknowledged the first,
+                # and the client delays that: answers of 20 to 70 kB waited
+                # about 40 ms each. Every frame is a whole request or answer.
+                raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 raw.settimeout(AUTH_SECONDS)
                 conn = context.wrap_socket(raw, server_side=True)
             except (ssl.SSLError, OSError):
