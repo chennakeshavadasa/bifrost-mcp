@@ -1,0 +1,156 @@
+# Bifrost 2: the leap
+
+Bifrost lets an outside AI agent work inside Cadence Virtuoso on a remote
+design server: over SSH where it is open, and through the VNC desktop where
+nothing else gets in. This is the plan to get 200× to 2000× ahead of
+virtuoso-bridge-lite and skillbridge on the work an agent actually does, and
+to prove it. Every number below says whether it was measured or is a target.
+
+## Where we stand
+
+Measured, over a 20 ms round trip, against a stand-in Virtuoso
+(`benchmark/REPORT.md`, section 5):
+
+| | Bifrost | virtuoso-bridge-lite | skillbridge |
+|---|---|---|---|
+| Open the SKILL path, first call | 253 ms | 1,675 ms | 296 ms |
+| A short SKILL call | 21.6 ms | 85.4 ms | 21.0 ms |
+| A SKILL call returning 1 MB | 35.4 ms | 292 ms | 50.4 ms |
+
+- Per call, Bifrost is 4× to 8× ahead of virtuoso-bridge-lite. Against
+  skillbridge it is ahead at opening and at 1 MB, and 0.6 ms behind at a
+  short call. That is near the end of the road: one round trip is 20 ms and
+  a short call takes 21.6. Nobody will ever be 200× faster per call, us
+  included.
+- Where only a VNC desktop reaches the server, neither of the others connects
+  at all.
+- So the leap has to come from the task: how many round trips, model turns
+  and simulations a job needs. Architecture decides those.
+
+## Five layers whose gains multiply
+
+Today Bifrost is a very good remote control: the agent asks, Bifrost does
+one thing, the agent reads the answer and thinks again. Bifrost 2 is a
+design engine the agent supervises. Each layer removes a different
+bottleneck, so their gains multiply instead of adding up.
+
+**1. A design mirror (removes round trips for reads).** The cells the agent
+works on are kept on the laptop too, versioned and checked against
+Virtuoso. Reads and analysis are answered locally; only changes travel.
+Target: a read in under 0.1 ms instead of 85.4 (virtuoso-bridge-lite), about
+1000×. Today `get_schematic` already reads a whole cell in one call, byte
+exact, and `analyse_circuit` and `review_schematic` run on the laptop.
+
+**2. One-trip transactions (removes round trips for writes).** An edit plan
+is checked against the mirror (matching, connectivity, names), then
+committed as one SKILL program that writes, reads back and rolls back on any
+mismatch. Target: 50 edits in one round trip instead of 50, about 20× to
+50×. Today `tx_begin`, `tx_stage`, `tx_diff` and `tx_commit` stage, diff and
+roll back.
+
+**3. Missions (removes model turns).** The agent gives the spec, the knobs
+and a budget once. Bifrost runs size, simulate, measure, step and verify by
+itself, on the farm, and comes back with a proposal or a question. Today the
+optimisers (`bo_*`, `optimise_*`, `high_sigma_*`) are stepped by the agent:
+two tool calls a round, so about 47 model turns for one median Bayesian run.
+Target: 2.
+
+**4. A simulation economy (removes simulations and waiting).** Surrogates,
+warm starts, high-sigma sampling and the farm, joined up, plus running the
+simulations the agent will most likely ask for next while it is still
+thinking. Most of the pieces exist but are not connected.
+
+**5. A design memory (removes repeated work).** Every simulation and every
+accepted change is kept on site and used to start the next design, so each
+similar block costs less than the last. It never leaves the site, so it is
+safe under NDA; code can be copied, a team's history cannot. Today the
+journal records every call; the reuse is to be built and measured.
+
+## How they multiply: three tasks
+
+1. **Review a 200-device cell over a 30-turn session** (reads). With
+   virtuoso-bridge-lite, about 300 reads at 85.4 ms: 26 s spent waiting on
+   the bridge. With the mirror: one sync (a 1 MB answer took 35.4 ms,
+   measured) and 300 local reads (target under 0.1 ms each): about 0.07 s,
+   about 400×.
+2. **Size an OTA to its spec at least power** (model turns). Measured on the
+   SKY130 5T OTA: Bayesian optimisation ran 103 simulations in 23.5 rounds,
+   18.3 s of compute with no agent. Driven by an agent, those rounds are
+   about 47 model turns: 4 to 8 minutes more at an assumed 5 to 10 s a turn,
+   253 to 488 s in all. As a mission, 2 turns: 28 to 38 s. About 9× to 13× in
+   wall time, and 47 model calls to pay for become 2.
+3. **Prove a 5-sigma failure rate at 5 corners** (simulations). Plain Monte
+   Carlo, which needs nothing but a bridge, needs about 1.3 billion
+   simulations per corner for the same precision (computed in the report): it
+   cannot be done. High-sigma sampling needed 2,270 (measured, on formulas
+   with exact answers): about 11,400 for 5 corners, about 2.5 minutes on 8
+   farm hosts at an assumed 0.1 s a simulation. That is more than 500,000×
+   fewer simulations; it still has to be shown on a real circuit.
+
+The target: a geometric mean of at least 200× over the task race below,
+against an agent on virtuoso-bridge-lite with the same model, and the right
+answer. These three land between 9× and 500,000×; only the race decides.
+
+## The proof: a task race (build it first)
+
+A new `benchmark/tasks/`, on SKY130 and the stand-in Virtuoso, each task with
+a checker for the right answer:
+
+1. Review: find the mismatched pair and the badly built mirror in
+   `demo_lib/ota_5t`.
+2. Edit: resize a differential pair so both halves change or neither does.
+3. Size: meet the 5T OTA spec at least power.
+4. Yield: a 5-sigma failure rate at 5 corners.
+5. VNC only: task 1 with SSH closed.
+
+Two modes. **Scripted:** replay the tool calls a careful agent makes, through
+each tool, to time the bridge itself; cheap, repeatable, fit for CI.
+**Live:** the same model and prompt drive each tool; record wall time, model
+turns, tokens, round trips, simulations and whether the answer is right. A
+wrong answer scores nothing. The live mode needs a model API key; the report
+names the model. The competitors are set up as `benchmark/competitors/bench.py`
+sets them up.
+
+## Where a new contributor starts
+
+These are software projects. They need no circuit design, no Cadence licence
+and no NDA material: everything runs against the stand-in Virtuoso
+(`benchmark/competitors/standin.py`) and SKY130 with ngspice. Read
+`CONTRIBUTING.md` first; `./scripts/preflight.sh` must pass before a push.
+
+1. **The task race, scripted mode** (`benchmark/tasks/`). Tasks 1 and 2 for
+   Bifrost and both competitors. Done when the report shows round trips and
+   wall time for each tool at both tasks.
+2. **Pipelining in the relay client** (`server/src/bifrost_mcp/relay.py`).
+   `SkillRelay.call` sends one line and waits for its answer. Add
+   `call_many`: send every line, then read the answers, each matched by its
+   token; agent.il evaluates the lines one at a time, in order. Then a
+   `skill_batch` tool. Done when 50 independent calls over a 20 ms round trip
+   take under 60 ms (about 1.1 s today), with tests on the stand-in.
+3. **The mirror** (a new `server/src/bifrost_mcp/mirror.py`). Keep each
+   `get_schematic` result by library, cell and view, with a change stamp;
+   our own `tx_commit` updates it; one cheap "changed since?" call per turn.
+   Done when a second read costs no round trip and a change made in Virtuoso
+   (the stand-in can make one) shows on the next turn.
+4. **Missions** (later, with the analog side). `mission_start(spec, knobs,
+   budget)` drives `bo_*`, `high_sigma_*` and `farm_*` in the background;
+   `mission_status` reports; a human approves at checkpoints.
+
+## Rules that do not bend
+
+- NDA: no foundry, process node or device names, and no minimum length that
+  implies a node. Neutral examples only (`demo_lib`, `ota_5t`,
+  `agent_scratch`, `pdk_lib/nmos`); SKY130 is fine.
+- A number is published only once measured, with what it was measured
+  against. The SKILL layer has never run against a real Virtuoso; until it
+  has, every SKILL number says "stand-in".
+- A failed run is never a pass, and a competitor's number is never invented.
+
+## Open questions
+
+- The mirror needs a cheap change stamp from Virtuoso. Which SKILL call gives
+  one has to be checked on a real Virtuoso.
+- Over VNC a call costs about a second (typing). Batching there means one
+  typed call carrying many expressions, which needs agent.il support.
+- Model turn times and token counts depend on the model; the race fixes the
+  model and reports it.
