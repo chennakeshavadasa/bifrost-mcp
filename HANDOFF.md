@@ -207,10 +207,21 @@ BACKLOG items 31 and 32 say what is left. For Channel v2: calibration now choose
       the client's delayed acknowledgement); both ends now set `TCP_NODELAY`
       (d50fcd1): a 20 kB answer 44.4 ms to 2.3 ms on loopback. Site test
       count 1,561 (portfolio 3b48eb6).
-   c. Where Bifrost is 1 to 9 % behind skillbridge in the race: profile;
-      remove real waste in the relay if there is any; then rerun the race
-      (and, if relay code changed, the competitor benchmark and the site's
-      benchmark page, with the four site checks).
+   c. Done, measured, no change shipped. One call, against the stand-in
+      (Bifrost paramiko / ssh binary / skillbridge, medians of 15): 400 B
+      1.22 / 1.46 / 0.61 ms on loopback, 23.15 / 23.05 / 22.14 ms at 20 ms;
+      3 kB 2.62 / 2.55 / 0.73 and 24.28 / 24.07 / 22.17; 20 kB 2.57 / 2.49 /
+      0.92 and 24.50 / 23.93 / 22.22. So about 1 ms a call is the design (one
+      more process, the bridge, and a pipe opened per line and per answer),
+      and once an answer is more than a few lines another 1 to 1.4 ms is the
+      shell copying it on both ends: its `read` takes a byte per system call
+      (about 0.27 µs a byte, each end) up to 32 lines, and a `head` per
+      answer above. A Python `serve` (it starts once, with Virtuoso, so it
+      costs no time to open) would take the serve end's half of that; the
+      full Python helper (`benchmark/experiments/`) both halves, at 15 ms more
+      to open. Neither removes the extra process, so neither would put
+      Bifrost ahead of skillbridge at these tasks, only nearer: the owner's
+      call, as it means a second relay to keep.
    d. Not without the owner: a `skill_batch` tool and `Ciw.run_many` (ciw.py
       is session A's, docs/ the other session's); the race on the website.
 
