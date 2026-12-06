@@ -149,13 +149,28 @@ BACKLOG items 31 and 32 say what is left. For Channel v2: calibration now choose
    The fix added one unit test; the site's home page count was raised to
    match, on the owner's word (`src/pages/bifrost/index.astro`, portfolio
    2f4b532), and the benchmark page went out with it (2bc1dfd).
+4. ~~Short SKILL calls.~~ Done 2026-12-06 (owner: "make skillbridge lose
+   the short calls too"). Two real costs found and removed: `ag_relay.sh
+   bridge` started a `cat` per call to copy the answer (about 1 ms), and the
+   journal synced each of a call's two records to disk before returning
+   (about 1 ms on an idle machine). Now both ends copy a short answer in the
+   shell and write it at once (eba616c), and the journal syncs in a
+   background thread (9b9540c; a crash of Bifrost loses nothing, a power cut
+   in that moment can lose the last records). A short call over 20 ms: 23.9
+   ms before, 21.6 after; skillbridge 21.0, so skillbridge still wins it,
+   by 0.6 ms. What is left is design, not waste: paramiko is Python where
+   skillbridge rides OpenSSH's C client, and Bifrost, listening on nothing,
+   passes each call through one more process (the bridge). Not tried: a
+   Python version of the relay helper (perhaps 0.2 ms); the ssh-binary path
+   is already 21.3 ms.
 
 ## Done: the competitor comparison, with Bifrost's relays (2026-12-06)
 
-Measured 2026-12-06 at bifrost-mcp 4aae6d9, after the relay fix (88 rows,
-both conditions, no errors, no uncommitted changes in the code that ran, in
-`benchmark/results/competitors.json`; the run before the fix, at 7d067ae, is
-kept as `competitors_before_relay_fix.json` for the before and after) and written up as section 5
+Measured 2026-12-06 at bifrost-mcp 9b9540c, after the relay and short-call
+fixes (88 rows, both conditions, no errors, no uncommitted changes in the
+code that ran, in `benchmark/results/competitors.json`; the runs before the
+fixes are kept for the before and after: `competitors_before_relay_fix.json`
+at 7d067ae, `competitors_before_short_fix.json` at 4aae6d9) and written up as section 5
 of `benchmark/REPORT.md` by `benchmark/summarise.py`, pictures first: who is
 fastest at each task (commands and files: Bifrost against
 virtuoso-bridge-lite; SKILL calls: all three), then bar panels per task for
@@ -172,11 +187,14 @@ TCP relay's hash in the reply (client half 0.07 ms), the ag_rq checksum
 (0.01 ms on the client; the far side's check is the stand-in's, not timed).
 
 Over 20 ms: Bifrost fastest at connecting (commands 1.6×, SKILL
-1.2×), running a command (1.5×), a 1 MB download (1.7×) and a 1 MB
-SKILL answer (1.4×: 38.8 ms, skillbridge 54.3, virtuoso-bridge-lite
-348); virtuoso-bridge-lite at the checked upload (2.6×); skillbridge at
-short SKILL calls (1.1×) and 100 kB answers (1.2×). Bifrost beat
-virtuoso-bridge-lite at all four SKILL tasks. The
+1.2×), running a command (1.5×), a 1 MB download (1.7×), a 100 kB
+SKILL answer (1.7×, see below) and a 1 MB SKILL answer (1.4×: 35.4 ms,
+skillbridge 50.4, virtuoso-bridge-lite 292); virtuoso-bridge-lite at the
+checked upload (2.6×); skillbridge at short SKILL calls (1.0×: 21.0 ms
+against 21.6). skillbridge's 100 kB answers fell into two groups in this
+run (5 of 10 near 22 ms, 5 near 65 ms; median 42.8, the run before 22.4):
+the report and both SKILL pictures say so (§), and its quick calls beat
+Bifrost's 24.5 ms. Bifrost beat virtuoso-bridge-lite at all four SKILL tasks. The
 pictures are 700 px wide, the website's text column. The website's
 benchmark page carries it as section 4; the pixel channel section stays in
 REPORT.md only. Rerun with the recipe below, then

@@ -910,6 +910,32 @@ STAND_IN = ("The SKILL rows are against a stand-in Virtuoso, not a real one: it 
             "each call at once, so they time each tool's own path to Virtuoso and back.")
 
 
+def splits(comp: dict, rtt: int) -> list[dict]:
+    """Default paths whose SKILL times fell into two groups, which makes a median
+    say less than usual: a wide gap, and at least three in ten on each side."""
+    found = []
+    for op in SKILL_OPS[1:]:
+        for tool in TOOLS:
+            r = _default_row(comp, rtt, op, tool) or {}
+            s = sorted(r.get("samples_ms") or [])
+            if len(s) < 4:
+                continue
+            gap, i = max((s[k + 1] - s[k], k) for k in range(len(s) - 1))
+            lo, hi = s[:i + 1], s[i + 1:]
+            if gap < 15 or gap < 0.25 * s[i] or min(len(lo), len(hi)) < max(2, round(0.3 * len(s))):
+                continue
+            found.append({"op": op, "tool": tool, "lo": lo, "hi": hi, "n": len(s),
+                          "median": r["median_ms"]})
+    return found
+
+
+def _split_note(sp: dict, rtt: int) -> str:
+    where = "Over the network" if rtt else "On one machine"
+    return (f"§ {where}, {sp['tool']}'s {PHRASES[sp['op']]} fell into two groups,\n"
+            f"{len(sp['lo'])} of {sp['n']} near {st.median(sp['lo']):.0f} ms and {len(sp['hi'])} near "
+            f"{st.median(sp['hi']):.0f} ms; its median sits between the two.")
+
+
 def winners_figure(comp: dict, path: Path) -> None:
     """The verdict in one picture: the fastest tool at each task, both conditions."""
     rtts = [c["rtt_ms"] for c in comp["conditions"]]
@@ -940,6 +966,8 @@ def winners_figure(comp: dict, path: Path) -> None:
             races = [race(comp, rtt, op) for rtt in rtts]
             mark = (" †" if any(r["checked"] for r in races) else
                     " ‡" if any(r["summed"] for r in races) else "")
+            if any(sp["op"] == op for rtt in rtts for sp in splits(comp, rtt)):
+                mark += " §"
             body.append(f"<text x='{left}' y='{cy + 4.5:.1f}' fill='{INK}'>{_esc(TASKS[op])}"
                         f"{mark}</text>")
             for k, r in enumerate(races):
@@ -968,7 +996,8 @@ def winners_figure(comp: dict, path: Path) -> None:
         (INK_2, "skillbridge carries SKILL only, so it races in the SKILL rows alone."),
         (INK_2, "† Bifrost reads every upload back and checks its hash, which takes time;\n"
                 "virtuoso-bridge-lite does not check what arrived."),
-        (INK_2, "‡ Bifrost puts a checksum on every SKILL call, checked before it is evaluated.")])
+        (INK_2, "‡ Bifrost puts a checksum on every SKILL call, checked before it is evaluated."),
+        *[(INK_2, _split_note(sp, rtt)) for rtt in rtts for sp in splits(comp, rtt)]])
     out = _svg(FIG_W, y - 8, "fig-winners", title,
                "Eight tasks against two conditions; each cell names the fastest tool, in its "
                "colour, and how many times faster it was than the next. " + ". ".join(desc) + ".")
@@ -1009,6 +1038,8 @@ def speed_figure(comp: dict, rtt: int, path: Path, ops: tuple = FILE_OPS) -> Non
             y0 = cy - 7
             x2 = base + length
             mark = _mark(r, tool)
+            if any(sp["op"] == op and sp["tool"] == tool for sp in splits(comp, rtt)):
+                mark += " §"
             verdict = ("fastest" if tool == r["winner"] else
                        f"{_x(v / r['times'][r['winner']])} slower")
             tip = f"{tool}, {_esc(TASKS[op][0].lower() + TASKS[op][1:])}: {_ms(v)} ms, {verdict}"
@@ -1040,6 +1071,7 @@ def speed_figure(comp: dict, rtt: int, path: Path, ops: tuple = FILE_OPS) -> Non
         notes = [(INK_2, f"‡ Bifrost puts a checksum on every call: {_ms(st.median(checksums))} ms "
                          "on the client here. The far\nside checks it before evaluating; here the "
                          "stand-in did, so that cost is not timed.")]
+        notes += [(INK_2, _split_note(sp, rtt)) for sp in splits(comp, rtt)]
     else:
         notes = [(INK_2, "† Bifrost reads every upload back and checks its hash; "
                          "virtuoso-bridge-lite\ndoes not. Its bar shows the transfer (solid) "
@@ -1129,6 +1161,18 @@ def competitor_section(comp: dict, n: int) -> str:
         skill += " Bifrost was faster than virtuoso-bridge-lite at all four."
     elif beat:
         skill += f" Bifrost was faster than virtuoso-bridge-lite at {_said(beat)}."
+    # A tool whose times fall into two groups: its median says less than usual.
+    for sp in splits(comp, far):
+        lo, hi, op, tool = sp["lo"], sp["hi"], sp["op"], sp["tool"]
+        skill += (f" {tool}'s {PHRASES[op]} fell into two groups: {len(lo)} of {sp['n']} "
+                  f"took {_ms(lo[0])} to {_ms(lo[-1])} ms and {len(hi)} took {_ms(hi[0])} to "
+                  f"{_ms(hi[-1])} ms, so its median ({_ms(sp['median'])} ms) depends on how "
+                  "many calls land in the slow group.")
+        others = {t: v for t, v in net[op]["times"].items() if t != tool and v}
+        quicker = [t for t, v in others.items() if lo[-1] < v]
+        if quicker:
+            skill += (" Its quick calls were faster than " + _said(
+                [f"{t}'s median ({_ms(others[t])} ms)" for t in quicker]) + ".")
     big = net["skill_1MB"]["times"]
     tcp_big = bif(far, "skill_1MB", "SKILL relay over the TCP relay (TLS)")
     if max(big, key=big.get) == "Bifrost" and tcp_big:
@@ -1167,6 +1211,33 @@ def competitor_section(comp: dict, n: int) -> str:
                 f"(the run at {before['tools']['Bifrost']['commit'][:7]}) to "
                 f"{_ms(big(comp, far))} ms, and on one machine from {_ms(big(before, 0))} ms "
                 f"to {_ms(big(comp, 0))} ms.\n")
+    # The run before the short-call fix (the bridge's cat, the journal's syncs).
+    before_short = _load("competitors_before_short_fix.json")
+    if before_short:
+        def small(data: dict, rtt: int, tool: str = "Bifrost") -> float | None:
+            return (_default_row(data, rtt, "skill_small", tool) or {}).get("median_ms")
+        if small(before_short, far) and small(comp, far):
+            fixed += (
+                "- **Bifrost's short SKILL call was slower than it needed to be.** The relay's "
+                "bridge started a `cat` for every call to copy the answer, and the journal "
+                "synced each of the call's two records to the disk before the call returned: "
+                "each cost about a millisecond. The bridge now copies a short answer itself "
+                "and sends it in one write, and the journal is synced by a background thread "
+                "(a crash of Bifrost loses nothing; a power cut in that moment can lose the "
+                "last records). A short call over the network went from "
+                f"{_ms(small(before_short, far))} ms (the run at "
+                f"{before_short['tools']['Bifrost']['commit'][:7]}) to {_ms(small(comp, far))} ms, "
+                f"and on one machine from {_ms(small(before_short, 0))} ms to "
+                f"{_ms(small(comp, 0))} ms.")
+            sb = small(comp, far, "skillbridge")
+            if sb and sb < small(comp, far):
+                fixed += (
+                    f" skillbridge still answers a short call sooner ({_ms(sb)} ms): its tunnel "
+                    "is OpenSSH's own client, written in C, where Bifrost's default connection is "
+                    "paramiko, written in Python; and its helper listens on a socket inside "
+                    "Virtuoso, where Bifrost, which listens on nothing, passes each call through "
+                    "one more process.")
+            fixed += "\n"
     ck = [p["checksum_ms"] for r in comp["rows"] if r["tool"] == "Bifrost"
           for p in [r.get("parts") or {}] if "checksum_ms" in p]
     sha = [p["client_sha256_ms"] for r in comp["rows"] if r["tool"] == "Bifrost"
