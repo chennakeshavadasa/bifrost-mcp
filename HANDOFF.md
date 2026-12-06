@@ -138,16 +138,25 @@ BACKLOG items 31 and 32 say what is left. For Channel v2: calibration now choose
    2026-12-06; how, in docs/README.md).
 2. ~~The competitor benchmark with Bifrost's relays in the SKILL race~~
    (BACKLOG 35). Done 2026-12-06: see below.
-3. **The SKILL relay's big answers.** A 1 MB answer took 427 ms over the
-   relay against 53.7 ms for skillbridge, because `ag_relay.sh serve` reads
-   the answer with the shell's `read`, a line at a time. Passing it through
-   in one piece (for example `cat` up to the end marker, or a length line
-   first) is the next speed-up; then re-run the benchmark.
+3. ~~The SKILL relay's big answers.~~ Done 2026-12-06 (owner: "fix the 1 MB
+   relay speed and rerun the benchmark"). `ag_relay.sh serve` copied the
+   answer with the shell's `read`, a byte per system call; it now copies an
+   answer over 32 lines with `head -n` (header count plus the end marker),
+   in blocks (9494738). The client's line readers are linear now (a deque,
+   not a buffer re-copied per line), and the stand-in's line cutting was
+   quadratic and is fixed (88fece9). A 1 MB answer over 20 ms: 427 ms
+   before, 38.8 ms after; on one machine 538 ms to 16.1 ms.
+   The fix added one unit test, so the home page's test count in
+   `src/pages/bifrost/index.astro` (the figures session's file) is one
+   behind and `make_web.py --check` fails on index.html until it is raised
+   by one; the benchmark page waits for that check before it is pushed.
 
 ## Done: the competitor comparison, with Bifrost's relays (2026-12-06)
 
-Measured 2026-12-06 at bifrost-mcp 7d067ae (88 rows, both conditions, no
-errors, in `benchmark/results/competitors.json`) and written up as section 5
+Measured 2026-12-06 at bifrost-mcp 4aae6d9, after the relay fix (88 rows,
+both conditions, no errors, no uncommitted changes in the code that ran, in
+`benchmark/results/competitors.json`; the run before the fix, at 7d067ae, is
+kept as `competitors_before_relay_fix.json` for the before and after) and written up as section 5
 of `benchmark/REPORT.md` by `benchmark/summarise.py`, pictures first: who is
 fastest at each task (commands and files: Bifrost against
 virtuoso-bridge-lite; SKILL calls: all three), then bar panels per task for
@@ -163,11 +172,12 @@ verification is reported apart: upload read-back (transfer and check), the
 TCP relay's hash in the reply (client half 0.07 ms), the ag_rq checksum
 (0.01 ms on the client; the far side's check is the stand-in's, not timed).
 
-Over 20 ms: Bifrost fastest at connecting (commands 1.7 times, SKILL 1.2
-times), running a command (1.5 times) and a 1 MB download (1.6 times);
-virtuoso-bridge-lite at the checked upload (2.5 times); skillbridge at
-short SKILL calls (1.1 times), 100 kB answers (2.2 times) and 1 MB answers
-(6.1 times), where Bifrost was slowest of the three (item 3 above). The
+Over 20 ms: Bifrost fastest at connecting (commands 1.6×, SKILL
+1.2×), running a command (1.5×), a 1 MB download (1.7×) and a 1 MB
+SKILL answer (1.4×: 38.8 ms, skillbridge 54.3, virtuoso-bridge-lite
+348); virtuoso-bridge-lite at the checked upload (2.6×); skillbridge at
+short SKILL calls (1.1×) and 100 kB answers (1.2×). Bifrost beat
+virtuoso-bridge-lite at all four SKILL tasks. The
 pictures are 700 px wide, the website's text column. The website's
 benchmark page carries it as section 4; the pixel channel section stays in
 REPORT.md only. Rerun with the recipe below, then
@@ -195,6 +205,12 @@ times as fast. On the rig it does: REPORT.md section 4 has the new numbers.
 - Starting a background job over SSH: `cd dir && nohup job &` backgrounds the
   whole list in a subshell that keeps the session's output open, so the SSH
   command never returns. Use `cd dir; nohup job > log 2>&1 < /dev/null &`.
+- The stand-in must answer at once for every tool: its copy of ag_wrap was
+  quadratic and charged Bifrost's big answers about 0.1 s (fixed 88fece9).
+- `uncommitted_changes` in the results looks only at what a run executes
+  (server/src, skill, benchmark/competitors): do not edit those during a run.
+- The container can restart between turns: sshd then has to be started
+  again (the recipe's sshd line); /opt/bench and the eda account survive.
 - `delay.py` holds its connection tasks and ignores a half-close on a socket
   already gone; short-lived TLS connections to the TCP relay used to print
   tracebacks (no timing was affected).

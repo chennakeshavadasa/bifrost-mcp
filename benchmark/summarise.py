@@ -1125,7 +1125,9 @@ def competitor_section(comp: dict, n: int) -> str:
               f"{_ms(small['virtuoso-bridge-lite'])} ms through virtuoso-bridge-lite.")
     beat = [PHRASES[op] for op in SKILL_OPS
             if net[op]["times"]["Bifrost"] < net[op]["times"]["virtuoso-bridge-lite"]]
-    if beat and len(beat) < len(SKILL_OPS):
+    if len(beat) == len(SKILL_OPS):
+        skill += " Bifrost was faster than virtuoso-bridge-lite at all four."
+    elif beat:
         skill += f" Bifrost was faster than virtuoso-bridge-lite at {_said(beat)}."
     big = net["skill_1MB"]["times"]
     tcp_big = bif(far, "skill_1MB", "SKILL relay over the TCP relay (TLS)")
@@ -1147,6 +1149,24 @@ def competitor_section(comp: dict, n: int) -> str:
                   f"checked 100 kB upload in {_ms(tcp['upload_100kB'])} ms and a short SKILL call "
                   f"in {_ms(tcp_small)} ms. It is in the table at the end rather than in the "
                   "pictures, which compare each tool's default path where SSH is open.")
+    # The run before the relay's fix, kept to show what the fix changed.
+    before = _load("competitors_before_relay_fix.json")
+    fixed = ""
+    if before:
+        def big(data: dict, rtt: int) -> float | None:
+            return (_default_row(data, rtt, "skill_1MB", "Bifrost") or {}).get("median_ms")
+        if big(before, far) and big(comp, far):
+            fixed = (
+                "- **Bifrost's SKILL relay was slow with big answers, and is fixed.** The "
+                "relay's shell helper copied Virtuoso's answer with the shell's `read`, one "
+                "byte per system call; it now copies a long answer with `head`, in blocks, "
+                "and Bifrost's line readers no longer copy the rest of a buffer for each "
+                "line. The stand-in had a fault of its own that only Bifrost's answers met: "
+                "it cut them into 108-column lines in quadratic time, and is fixed too. "
+                f"Together, a 1 MB answer over the network went from {_ms(big(before, far))} ms "
+                f"(the run at {before['tools']['Bifrost']['commit'][:7]}) to "
+                f"{_ms(big(comp, far))} ms, and on one machine from {_ms(big(before, 0))} ms "
+                f"to {_ms(big(comp, 0))} ms.\n")
     ck = [p["checksum_ms"] for r in comp["rows"] if r["tool"] == "Bifrost"
           for p in [r.get("parts") or {}] if "checksum_ms" in p]
     sha = [p["client_sha256_ms"] for r in comp["rows"] if r["tool"] == "Bifrost"
@@ -1240,12 +1260,7 @@ nothing and each tool's own overhead shows.*
 
 ### Found while measuring
 
-- Bifrost's SKILL relay is slow with big answers. agent.il prints a value as
-  lines 108 characters wide, and `ag_relay.sh serve` reads Virtuoso's answer
-  with the shell's `read`, a line at a time, before passing it on: about ten
-  thousand lines for a megabyte. Passing the answer through in one piece is
-  the next step.
-- Bifrost's own checked upload was slow and is fixed: unpipelined SFTP
+{fixed}- Bifrost's own checked upload was slow and is fixed: unpipelined SFTP
   writes, a new SFTP channel per call, and a remote checksum that stalled
   the next write. A file under a megabyte is now read back over the same
   channel and hashed here.

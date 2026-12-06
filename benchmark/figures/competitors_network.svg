@@ -1,6 +1,6 @@
 <svg xmlns='http://www.w3.org/2000/svg' width='700' height='490' viewBox='0 0 700 490' font-family="system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size='13' role='img' aria-labelledby='fig-speed-20-t fig-speed-20-d'>
 <title id='fig-speed-20-t'>Over a network (20 ms round trip): how long commands and files took</title>
-<desc id='fig-speed-20-d'>Connect, then run a first command, Bifrost: 230 ms, fastest. Connect, then run a first command, virtuoso-bridge-lite: 381 ms, 1.7× slower. Run a short command, Bifrost: 45.6 ms, fastest. Run a short command, virtuoso-bridge-lite: 68.3 ms, 1.5× slower. Download a 1 MB file, Bifrost: 175 ms, fastest. Download a 1 MB file, virtuoso-bridge-lite: 286 ms, 1.6× slower. Upload a 100 kB file, Bifrost: 191 ms, 2.5× slower. Upload a 100 kB file, virtuoso-bridge-lite: 75.9 ms, fastest.</desc>
+<desc id='fig-speed-20-d'>Connect, then run a first command, Bifrost: 235 ms, fastest. Connect, then run a first command, virtuoso-bridge-lite: 384 ms, 1.6× slower. Run a short command, Bifrost: 45.7 ms, fastest. Run a short command, virtuoso-bridge-lite: 68.5 ms, 1.5× slower. Download a 1 MB file, Bifrost: 176 ms, fastest. Download a 1 MB file, virtuoso-bridge-lite: 290 ms, 1.7× slower. Upload a 100 kB file, Bifrost: 195 ms, 2.6× slower. Upload a 100 kB file, virtuoso-bridge-lite: 76.3 ms, fastest.</desc>
 <rect width='700' height='490' fill='white'/>
 <text x='16' y='30' font-size='17' font-weight='bold' fill='#191919'>Over a network (20 ms round trip): how long commands and files took</text>
 <text x='16' y='52' fill='#666666'>Median of the attempts, each tool on its default path. Shorter is faster.</text>
@@ -8,36 +8,36 @@
 <text x='16' y='106' font-weight='bold' fill='#191919'>Connect, then run a first command</text>
 <line x1='154' x2='154' y1='114' y2='162' stroke='#d9d9d9'/>
 <text x='146' y='130.5' text-anchor='end' fill='#191919'>Bifrost</text>
-<path d='M154.0,119.0 H330.9 Q334.9,119.0 334.9,123.0 V129.0 Q334.9,133.0 330.9,133.0 H154.0 Z' fill='#257de0'><title>Bifrost, connect, then run a first command: 230 ms, fastest</title></path>
-<text x='342.9' y='130.5' fill='#191919'>230 ms <tspan fill='#191919' font-weight='bold'>fastest</tspan></text>
+<path d='M154.0,119.0 H333.3 Q337.3,119.0 337.3,123.0 V129.0 Q337.3,133.0 333.3,133.0 H154.0 Z' fill='#257de0'><title>Bifrost, connect, then run a first command: 235 ms, fastest</title></path>
+<text x='345.3' y='130.5' fill='#191919'>235 ms <tspan fill='#191919' font-weight='bold'>fastest</tspan></text>
 <text x='146' y='154.5' text-anchor='end' fill='#191919'>virtuoso-bridge-lite</text>
-<path d='M154.0,143.0 H450.0 Q454.0,143.0 454.0,147.0 V153.0 Q454.0,157.0 450.0,157.0 H154.0 Z' fill='#f47230'><title>virtuoso-bridge-lite, connect, then run a first command: 381 ms, 1.7× slower</title></path>
-<text x='462.0' y='154.5' fill='#191919'>381 ms <tspan fill='#666666'>1.7× slower</tspan></text>
+<path d='M154.0,143.0 H450.0 Q454.0,143.0 454.0,147.0 V153.0 Q454.0,157.0 450.0,157.0 H154.0 Z' fill='#f47230'><title>virtuoso-bridge-lite, connect, then run a first command: 384 ms, 1.6× slower</title></path>
+<text x='462.0' y='154.5' fill='#191919'>384 ms <tspan fill='#666666'>1.6× slower</tspan></text>
 <text x='16' y='184' font-weight='bold' fill='#191919'>Run a short command</text>
 <line x1='154' x2='154' y1='192' y2='240' stroke='#d9d9d9'/>
 <text x='146' y='208.5' text-anchor='end' fill='#191919'>Bifrost</text>
-<path d='M154.0,197.0 H350.3 Q354.3,197.0 354.3,201.0 V207.0 Q354.3,211.0 350.3,211.0 H154.0 Z' fill='#257de0'><title>Bifrost, run a short command: 45.6 ms, fastest</title></path>
-<text x='362.3' y='208.5' fill='#191919'>45.6 ms <tspan fill='#191919' font-weight='bold'>fastest</tspan></text>
+<path d='M154.0,197.0 H350.3 Q354.3,197.0 354.3,201.0 V207.0 Q354.3,211.0 350.3,211.0 H154.0 Z' fill='#257de0'><title>Bifrost, run a short command: 45.7 ms, fastest</title></path>
+<text x='362.3' y='208.5' fill='#191919'>45.7 ms <tspan fill='#191919' font-weight='bold'>fastest</tspan></text>
 <text x='146' y='232.5' text-anchor='end' fill='#191919'>virtuoso-bridge-lite</text>
-<path d='M154.0,221.0 H450.0 Q454.0,221.0 454.0,225.0 V231.0 Q454.0,235.0 450.0,235.0 H154.0 Z' fill='#f47230'><title>virtuoso-bridge-lite, run a short command: 68.3 ms, 1.5× slower</title></path>
-<text x='462.0' y='232.5' fill='#191919'>68.3 ms <tspan fill='#666666'>1.5× slower</tspan></text>
+<path d='M154.0,221.0 H450.0 Q454.0,221.0 454.0,225.0 V231.0 Q454.0,235.0 450.0,235.0 H154.0 Z' fill='#f47230'><title>virtuoso-bridge-lite, run a short command: 68.5 ms, 1.5× slower</title></path>
+<text x='462.0' y='232.5' fill='#191919'>68.5 ms <tspan fill='#666666'>1.5× slower</tspan></text>
 <text x='16' y='262' font-weight='bold' fill='#191919'>Download a 1 MB file</text>
 <line x1='154' x2='154' y1='270' y2='318' stroke='#d9d9d9'/>
 <text x='146' y='286.5' text-anchor='end' fill='#191919'>Bifrost</text>
-<path d='M154.0,275.0 H333.1 Q337.1,275.0 337.1,279.0 V285.0 Q337.1,289.0 333.1,289.0 H154.0 Z' fill='#257de0'><title>Bifrost, download a 1 MB file: 175 ms, fastest</title></path>
-<text x='345.1' y='286.5' fill='#191919'>175 ms <tspan fill='#191919' font-weight='bold'>fastest</tspan></text>
+<path d='M154.0,275.0 H331.7 Q335.7,275.0 335.7,279.0 V285.0 Q335.7,289.0 331.7,289.0 H154.0 Z' fill='#257de0'><title>Bifrost, download a 1 MB file: 176 ms, fastest</title></path>
+<text x='343.7' y='286.5' fill='#191919'>176 ms <tspan fill='#191919' font-weight='bold'>fastest</tspan></text>
 <text x='146' y='310.5' text-anchor='end' fill='#191919'>virtuoso-bridge-lite</text>
-<path d='M154.0,299.0 H450.0 Q454.0,299.0 454.0,303.0 V309.0 Q454.0,313.0 450.0,313.0 H154.0 Z' fill='#f47230'><title>virtuoso-bridge-lite, download a 1 MB file: 286 ms, 1.6× slower</title></path>
-<text x='462.0' y='310.5' fill='#191919'>286 ms <tspan fill='#666666'>1.6× slower</tspan></text>
+<path d='M154.0,299.0 H450.0 Q454.0,299.0 454.0,303.0 V309.0 Q454.0,313.0 450.0,313.0 H154.0 Z' fill='#f47230'><title>virtuoso-bridge-lite, download a 1 MB file: 290 ms, 1.7× slower</title></path>
+<text x='462.0' y='310.5' fill='#191919'>290 ms <tspan fill='#666666'>1.7× slower</tspan></text>
 <text x='16' y='340' font-weight='bold' fill='#191919'>Upload a 100 kB file</text>
 <line x1='154' x2='154' y1='348' y2='396' stroke='#d9d9d9'/>
 <text x='146' y='364.5' text-anchor='end' fill='#191919'>Bifrost</text>
-<rect x='154' y='353.0' width='99.7' height='14' fill='#257de0'><title>Bifrost, upload a 100 kB file: 191 ms, 2.5× slower: transfer 64.0 ms</title></rect>
-<path d='M255.7,353.0 H450.0 Q454.0,353.0 454.0,357.0 V363.0 Q454.0,367.0 450.0,367.0 H255.7 Z' fill='#257de0' fill-opacity='0.35'><title>Bifrost, upload a 100 kB file: 191 ms, 2.5× slower: check 127 ms</title></path>
-<text x='462.0' y='364.5' fill='#191919'>191 ms † <tspan fill='#666666'>2.5× slower</tspan></text>
+<rect x='154' y='353.0' width='99.7' height='14' fill='#257de0'><title>Bifrost, upload a 100 kB file: 195 ms, 2.6× slower: transfer 65.3 ms</title></rect>
+<path d='M255.7,353.0 H450.0 Q454.0,353.0 454.0,357.0 V363.0 Q454.0,367.0 450.0,367.0 H255.7 Z' fill='#257de0' fill-opacity='0.35'><title>Bifrost, upload a 100 kB file: 195 ms, 2.6× slower: check 129 ms</title></path>
+<text x='462.0' y='364.5' fill='#191919'>195 ms † <tspan fill='#666666'>2.6× slower</tspan></text>
 <text x='146' y='388.5' text-anchor='end' fill='#191919'>virtuoso-bridge-lite</text>
-<path d='M154.0,377.0 H269.4 Q273.4,377.0 273.4,381.0 V387.0 Q273.4,391.0 269.4,391.0 H154.0 Z' fill='#f47230'><title>virtuoso-bridge-lite, upload a 100 kB file: 75.9 ms, fastest</title></path>
-<text x='281.4' y='388.5' fill='#191919'>75.9 ms <tspan fill='#191919' font-weight='bold'>fastest</tspan></text>
+<path d='M154.0,377.0 H267.6 Q271.6,377.0 271.6,381.0 V387.0 Q271.6,391.0 267.6,391.0 H154.0 Z' fill='#f47230'><title>virtuoso-bridge-lite, upload a 100 kB file: 76.3 ms, fastest</title></path>
+<text x='279.6' y='388.5' fill='#191919'>76.3 ms <tspan fill='#191919' font-weight='bold'>fastest</tspan></text>
 <rect x='16' y='420' width='12' height='12' rx='3' fill='#257de0'/>
 <text x='34' y='430' fill='#191919'>Bifrost</text>
 <rect x='110.4' y='420' width='12' height='12' rx='3' fill='#f47230'/>
