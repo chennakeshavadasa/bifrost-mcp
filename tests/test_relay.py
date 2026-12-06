@@ -426,7 +426,7 @@ def test_a_stream_that_cannot_pipeline_gets_one_line_at_a_time() -> None:
     assert [w.count("\n") for w in stream.writes] == [1] * 6 and stream.peak == 1
 
 
-def test_only_the_byte_streams_pipeline() -> None:
+def test_the_byte_streams_pipeline_and_the_tcp_relay_only_when_its_helper_says_so() -> None:
     from bifrost_mcp.tcprelay import FrameSkillStream
     assert relay_mod.ChannelStream.pipelines and relay_mod.ProcessStream.pipelines
     assert not FrameSkillStream.pipelines and not relay_mod.Stream.pipelines

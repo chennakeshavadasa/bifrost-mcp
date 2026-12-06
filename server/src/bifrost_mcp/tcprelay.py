@@ -244,36 +244,50 @@ class TcpRelayLink:
 class FrameSkillStream(Stream):
     """The SKILL relay's line stream, carried as frames over the TCP relay.
 
-    A line sent is held until the first read, which makes the round trip with
+    Lines sent are held until the next read, which makes the round trip with
     the caller's timeout: a long SKILL call gets the time it was given.
+    Several lines (SkillRelay.call_many) go in one exchange, skill_many, where
+    the helper says it takes them; to an older helper, one at a time.
     """
 
     def __init__(self, link: TcpRelayLink) -> None:
         self.link = link
         self.lines: deque[str] = deque()     # popped from the front: a deque, not a list
-        self.pending: str | None = None
+        self.pending: list[str] = []
+        #: Why the last exchange stopped, raised once the answers before it are read.
+        self.failure: Exception | None = None
         answer = link.call({"op": "skill_hello"}, timeout_s=10.0)
         self.lines.append(answer.get("line", "AGRELAY down"))
+        self.pipelines = bool(answer.get("many"))
 
     def send(self, text: str) -> None:
         if not self.link.running:
             raise NotSent("the TCP relay connection is closed")
-        self.pending = text.rstrip("\n")
+        self.pending += text.rstrip("\n").split("\n")
 
     def readline(self, timeout_s: float) -> str | None:
-        if self.pending is not None:
-            line, self.pending = self.pending, None
+        if self.pending and self.failure is None:
+            lines, self.pending = self.pending, []
+            request = ({"op": "skill", "line": lines[0], "timeout": timeout_s}
+                       if len(lines) == 1 else
+                       {"op": "skill_many", "lines": lines, "timeout": timeout_s})
             try:
-                answer = self.link.call({"op": "skill", "line": line, "timeout": timeout_s},
-                                        timeout_s=timeout_s)
+                answer = self.link.call(request, timeout_s=timeout_s * len(lines))
+                texts = answer["texts"] if len(lines) > 1 else [answer.get("text", "")]
             except TcpUnavailable as exc:
-                if exc.answer.get("sent") is False:
-                    raise NotSent(str(exc)) from exc
-                raise TimeoutError(str(exc)) from exc
-            self.lines.extend(answer.get("text", "").splitlines())
-        if not self.lines:
-            return None
-        return self.lines.popleft()
+                # The answers that came back first are good; then the failure.
+                texts = exc.answer.get("texts") or []
+                self.failure = (NotSent(str(exc)) if exc.answer.get("sent") is False
+                                else TimeoutError(str(exc)))
+            for text in texts:
+                self.lines.extend(text.splitlines())
+        if self.lines:
+            return self.lines.popleft()
+        if self.failure is not None:
+            # Lines held after a failure never left; they did not run.
+            failure, self.failure, self.pending = self.failure, None, []
+            raise failure
+        return None
 
     def close(self) -> None:
-        self.lines, self.pending = deque(), None
+        self.lines, self.pending, self.failure = deque(), [], None

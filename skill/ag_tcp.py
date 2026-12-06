@@ -26,7 +26,8 @@ and it is built to be a narrow one:
 Requests and answers are frames: four bytes of length, then JSON. Ops: ping,
 run, read, write (answered with the SHA-256 of what is on disk, so Bifrost
 can verify it), skill_hello and skill (one ag_rq line to the SKILL relay's
-pipes, as ag_relay.sh bridge does), and stop.
+pipes, as ag_relay.sh bridge does), skill_many (several, one after another,
+in one exchange), and stop.
 
 Python 3.6 or later, standard library only.
 """
@@ -148,7 +149,24 @@ class Relay(object):
         return os.path.exists(os.path.join(self.relay_dir, "req"))
 
     def op_skill_hello(self, req):
-        return {"line": "AGRELAY up" if self._helper_up() else "AGRELAY down"}
+        # "many": this helper takes skill_many, so Bifrost may send a batch.
+        return {"line": "AGRELAY up" if self._helper_up() else "AGRELAY down",
+                "many": True}
+
+    def op_skill_many(self, req):
+        """Several ag_rq lines in one exchange, one after another, each as
+        op_skill sends it (the helper checked before each); the answers in
+        order. It stops at the first line that fails: its answer says why,
+        whether that line may have reached Virtuoso ("sent"), and carries the
+        answers before it ("texts"). The lines after it were not sent."""
+        texts = []
+        for line in req.get("lines") or []:
+            answer = self.op_skill({"line": line, "timeout": req.get("timeout", 90)})
+            if "text" not in answer:
+                answer["texts"] = texts
+                return answer
+            texts.append(answer["text"])
+        return {"texts": texts}
 
     def op_skill(self, req):
         """One ag_rq line through the SKILL relay's pipes, as ag_relay.sh bridge does."""

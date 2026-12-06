@@ -189,3 +189,81 @@ def test_neither_end_holds_a_frame_back_for_an_acknowledgement(server) -> None:
     assert link.sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY)
     assert "raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)" in SCRIPT.read_text()
     link.close()
+
+
+def test_a_batch_over_tcp_goes_in_one_exchange(server) -> None:
+    stand_in = StandIn(server.home / "relay", FakeVirtuoso())
+    try:
+        link = server.link()
+        stream = link.skill_stream()
+        assert stream.pipelines                       # this helper takes skill_many
+        relay = relay_mod.SkillRelay()
+        relay.attach(stream, "tcp")
+        toks = [f"{i:04x}" for i in range(20)]
+        calls = [(Ciw.__new__(Ciw).build_call("ag_ping()", t), t) for t in toks]
+        before = link.calls
+        replies = relay.call_many(calls, timeout_s=10)
+        assert [r.token for r in replies] == toks and {r.status for r in replies} == {"OK"}
+        assert link.calls - before == 1
+        assert stand_in.requests == [line for line, _ in calls]
+        assert relay.call(*calls[0], timeout_s=10).status == "OK"    # one call still works
+        link.close()
+    finally:
+        stand_in.stop()
+
+
+class _Link:
+    """The TCP relay as the stream sees it: a hello, then scripted answers."""
+    running = True
+
+    def __init__(self, hello: dict, answers: list[dict]) -> None:
+        self.hello, self.answers, self.requests = hello, list(answers), []
+
+    def call(self, request: dict, *, timeout_s: float) -> dict:
+        self.requests.append(request)
+        if request["op"] == "skill_hello":
+            return self.hello
+        answer = self.answers.pop(0)
+        if "error" in answer:
+            raise TcpUnavailable(f"the relay could not do it: {answer['error']}", answer)
+        return answer
+
+
+def _answer(tok: str) -> str:
+    return f"AGRS {tok} OK 1\nt\nAGEND {tok}\n"
+
+
+def _calls(n: int) -> list[tuple[str, str]]:
+    toks = [f"{i + 1:04x}" for i in range(n)]
+    return [(Ciw.__new__(Ciw).build_call("ag_ping()", t), t) for t in toks]
+
+
+def test_an_older_helper_gets_a_batch_one_line_at_a_time() -> None:
+    from bifrost_mcp.tcprelay import FrameSkillStream
+    calls = _calls(3)
+    link = _Link({"line": "AGRELAY up"}, [{"text": _answer(t)} for _, t in calls])
+    stream = FrameSkillStream(link)
+    assert not stream.pipelines
+    relay = relay_mod.SkillRelay()
+    relay.attach(stream, "tcp")
+    assert [r.token for r in relay.call_many(calls, timeout_s=1)] == [t for _, t in calls]
+    assert [r["op"] for r in link.requests] == ["skill_hello", "skill", "skill", "skill"]
+
+
+@pytest.mark.parametrize("sent, says", [(False, "did not run"), (True, "may have run")])
+def test_a_batch_over_tcp_that_stops_part_way(sent, says) -> None:
+    """The answers that came back are kept; the call that failed, and whether
+    it may have run, are said as over SSH."""
+    from bifrost_mcp.tcprelay import FrameSkillStream
+    calls = _calls(4)
+    stopped = {"error": "no answer from Virtuoso in time" if sent else
+               "the SKILL relay helper is not running", "sent": sent,
+               "texts": [_answer(calls[0][1]), _answer(calls[1][1])]}
+    link = _Link({"line": "AGRELAY up", "many": True}, [stopped])
+    relay = relay_mod.SkillRelay()
+    relay.attach(FrameSkillStream(link), "tcp")
+    with pytest.raises(relay_mod.RelayDown, match=says) as got:
+        relay.call_many(calls, timeout_s=1)
+    assert [r.token for r in got.value.done] == [calls[0][1], calls[1][1]]
+    assert got.value.sent is sent
+    assert [r["op"] for r in link.requests] == ["skill_hello", "skill_many"]
