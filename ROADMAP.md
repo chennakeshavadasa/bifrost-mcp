@@ -24,6 +24,10 @@ Measured, over a 20 ms round trip, against a stand-in Virtuoso
   included.
 - Where only a VNC desktop reaches the server, neither of the others connects
   at all.
+- Whole tasks, measured (section 6 of the report): each at its best,
+  Bifrost and skillbridge finished every task within about 6 ms of each
+  other, and virtuoso-bridge-lite took about 4× as long. That is the
+  baseline the layers below have to multiply.
 - So the leap has to come from the task: how many round trips, model turns
   and simulations a job needs. Architecture decides those.
 
@@ -118,15 +122,18 @@ and no NDA material: everything runs against the stand-in Virtuoso
 (`benchmark/competitors/standin.py`) and SKY130 with ngspice. Read
 `CONTRIBUTING.md` first; `./scripts/preflight.sh` must pass before a push.
 
-1. **The task race, scripted mode** (`benchmark/tasks/`). Tasks 1 and 2 for
-   Bifrost and both competitors. Done when the report shows round trips and
-   wall time for each tool at both tasks.
+1. **The task race, scripted mode** (`benchmark/tasks/race.py`). Built
+   2026-12-06: tasks 1 and 2 and a check of fifty independent calls, through
+   Bifrost and both competitors, one call at a time and merged by hand, and
+   Bifrost pipelined; round trips and wall time are in `benchmark/REPORT.md`
+   section 6. Left: tasks 3 to 5, and the live mode.
 2. **Pipelining in the relay client** (`server/src/bifrost_mcp/relay.py`).
-   `SkillRelay.call` sends one line and waits for its answer. Add
-   `call_many`: send every line, then read the answers, each matched by its
-   token; agent.il evaluates the lines one at a time, in order. Then a
-   `skill_batch` tool. Done when 50 independent calls over a 20 ms round trip
-   take under 60 ms (about 1.1 s today), with tests on the stand-in.
+   `SkillRelay.call_many` is built (2026-12-06): it sends independent calls
+   together and matches each answer to its call by token. Fifty calls over a
+   20 ms round trip took 34.7 ms, against 1,141 ms one at a time (stand-in;
+   the mark was under 60 ms). Left: a `skill_batch` tool and `Ciw.run_many`,
+   so an agent can send a batch; and the TCP relay, whose frames carry one
+   line per request, so `call_many` sends one call at a time over it.
 3. **The mirror** (a new `server/src/bifrost_mcp/mirror.py`). Keep each
    `get_schematic` result by library, cell and view, with a change stamp;
    our own `tx_commit` updates it; one cheap "changed since?" call per turn.

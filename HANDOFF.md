@@ -167,6 +167,33 @@ BACKLOG items 31 and 32 say what is left. For Channel v2: calibration now choose
    ms. The site's benchmark page went out with the rerun
    (portfolio 22e0168), and the home page's test count with it (6980035).
 
+5. ~~The task race, scripted, and pipelining~~ (ROADMAP.md projects 1
+   and 2). Done 2026-12-06 (owner: "start building the task race and
+   pipelining"). `SkillRelay.call_many` (abe858c) sends independent calls
+   together: the first line alone, then up to 32 kB more before reading;
+   answers matched by token; `RelayDown` says which answers came back and
+   whether the rest may have run. The race found two problems before they
+   shipped: Nagle's algorithm held a batch's second write for about a round
+   trip (`ChannelStream` now sets `TCP_NODELAY`; fifty calls over 20 ms,
+   58.7 to 38.4 ms in the check), and the TCP relay's `FrameSkillStream`
+   holds one line, so a batch would have lost lines (`Stream.pipelines`:
+   `call_many` goes one call at a time there). `benchmark/tasks/race.py`
+   (46dc4ad) replays review (9 calls, 3 waves), resize (10 calls, 3 waves)
+   and fifty calls through all three tools, one at a time and merged by
+   hand, Bifrost also pipelined; `benchmark/results/tasks.json`, REPORT.md
+   section 6, `figures/tasks_network.svg`. Over 20 ms, fifty calls: 1,141 ms
+   one at a time, 34.7 ms pipelined (ROADMAP mark: under 60). Honestly: run
+   the same way, skillbridge was 1 to 9 % ahead of Bifrost; each at its best
+   the two finished every task within 6.15 ms of each other;
+   virtuoso-bridge-lite took 3.9× to 4.1× as long. The section is kept off
+   the website (`web_page` drops it) until the owner asks. Left: a
+   `skill_batch` tool and `Ciw.run_many` (ciw.py is session A's file: ask
+   first), pipelining over the TCP relay (a batch op in `ag_tcp.py`), race
+   tasks 3 to 5, the live mode. Rerun: `taskset -c 0,1
+   /opt/bench/venv/bin/python benchmark/tasks/race.py --vbl <dir>
+   --skillbridge <dir>` on the competitor recipe below (about 5 minutes),
+   then `python3 benchmark/summarise.py`.
+
 ## Done: the competitor comparison, with Bifrost's relays (2026-12-06)
 
 Measured 2026-12-06 at bifrost-mcp 9b9540c, after the relay and short-call
