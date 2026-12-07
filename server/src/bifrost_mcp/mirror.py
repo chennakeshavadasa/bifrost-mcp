@@ -41,8 +41,8 @@ import logging
 import re
 import secrets
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import Callable
 
 from .ciw import SkillApi, SkillResult, safe_name, skill_string
 from .errors import VVError

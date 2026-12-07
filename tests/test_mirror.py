@@ -9,15 +9,14 @@ import re
 from dataclasses import replace
 
 import pytest
-from fake_ciw import AGENT_IL, FakePixelChannel, FakeVirtuoso
-from fakes import FakeLink, FakeShell
-
 from bifrost_mcp.ciw import Ciw, SkillApi
 from bifrost_mcp.config import Config
 from bifrost_mcp.errors import SkillTimeout
 from bifrost_mcp.guard import Guard
 from bifrost_mcp.journal import Journal
 from bifrost_mcp.mirror import Mirror
+from fake_ciw import AGENT_IL, FakePixelChannel, FakeVirtuoso
+from fakes import FakeLink, FakeShell
 
 
 class Clock:
@@ -170,7 +169,7 @@ def test_an_older_agent_il_turns_the_mirror_off_and_reads_as_before(tmp_path) ->
 
 
 def test_a_cell_that_cannot_be_opened_answers_as_ag_getSch_does(tmp_path) -> None:
-    mirror, virtuoso, _, _ = rig(tmp_path, FakeVirtuoso(missing={"demo_lib/gone"}))
+    mirror, _, _, _ = rig(tmp_path, FakeVirtuoso(missing={"demo_lib/gone"}))
     result = mirror.read("demo_lib", "gone")
     assert result.status == "ERR" and "cannot open demo_lib/gone" in result.text
     assert mirror.copies == {} and mirror.enabled
@@ -265,7 +264,7 @@ def tools(tmp_path, monkeypatch):
 
 
 def test_the_read_tools_answer_from_the_mirror(tools) -> None:
-    srv, mirror, virtuoso, clock = tools
+    srv, _, virtuoso, _ = tools
     first = json.loads(srv.get_schematic("demo_lib", "ota"))
     assert first["mirror"]["answer"] == "read" and "more" not in first
     calls = len(virtuoso.calls)
@@ -280,7 +279,7 @@ def test_the_read_tools_answer_from_the_mirror(tools) -> None:
 
 
 def test_a_tool_that_could_change_a_design_ends_the_trust(tools) -> None:
-    srv, mirror, virtuoso, clock = tools
+    srv, _, _, _ = tools
     srv.get_schematic("demo_lib", "ota")
     srv.resume()                         # not a read: anything may have changed
     after = json.loads(srv.get_schematic("demo_lib", "ota"))
