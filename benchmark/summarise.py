@@ -14,6 +14,7 @@ import html
 import json
 import math
 import re
+import textwrap
 import statistics as st
 import sys
 from pathlib import Path
@@ -1617,6 +1618,21 @@ def task_race_table(tasks: dict) -> str:
     return "\n".join(lines)
 
 
+def _pipelined_how(tasks: dict) -> str:
+    """What the pipelined runs went through: the skill_batch tool's code, or,
+    in a run made before it existed, the race's own copy of the same steps."""
+    if tasks.get("pipelined_via") == "Ciw.run_many":
+        text = ("Pipelined, each wave went through `Ciw.run_many`, the code of the "
+                "`skill_batch` tool that offers it to agents.")
+    else:
+        text = ("This run came before the `skill_batch` tool that offers pipelining to "
+                "agents: its pipelined waves went through the race's own copy of the "
+                "steps the tool's `Ciw.run_many` takes (each call vetted, checksummed "
+                "and journalled as `Ciw.run` does, all sent with "
+                "`SkillRelay.call_many`).")
+    return textwrap.fill(text, 75, break_on_hyphens=False)
+
+
 def task_race_section(tasks: dict, n: int, comp_n: int | None) -> str:
     far, env = _far(tasks), tasks["environment"]
     commit = tasks["tools"]["Bifrost"]["commit"][:7]
@@ -1788,9 +1804,7 @@ seconds each, are not in these times, and the live mode of the race (the
 same model driving each tool) is still to be built. There is no real
 Virtuoso: its evaluation time would add the same to every tool. The calls
 and their answer sizes are assumptions, and no write's effect is checked.
-Pipelining is in Bifrost's relay client but not yet offered to agents as a
-tool; here the race vets, checksums and journals each call itself, as
-`Ciw.run` does. Merging by hand needs the agent to write the merged SKILL,
+{_pipelined_how(tasks)} Merging by hand needs the agent to write the merged SKILL,
 and the wave then succeeds or fails as one expression. Calling the other
 tools from several threads at once was not tried.{closed_limits}"""
 

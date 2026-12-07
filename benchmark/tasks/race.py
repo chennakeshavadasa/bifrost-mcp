@@ -12,10 +12,11 @@ each task in every way it can:
 * ``merged``: each wave merged by hand into one SKILL expression that
   returns a list of the answers. Any bridge can carry that: one request per
   wave, at the price of rewriting the calls into one;
-* ``pipelined`` (Bifrost only): each wave's calls sent together over the
-  relay (``SkillRelay.call_many``). Each call stays its own expression with
-  its own token, checksum, status and journal record, vetted by the guard
-  first, as ``Ciw.run`` does for one call.
+* ``pipelined`` (Bifrost only): each wave's calls through ``Ciw.run_many``,
+  what the ``skill_batch`` tool does: sent together over the relay
+  (``SkillRelay.call_many``), each call its own expression with its own
+  token, checksum, status and journal record, vetted by the guard first, as
+  ``Ciw.run`` does for one call.
 
 Task 5 of the roadmap, the review with SSH closed (``review_no_ssh``), runs
 through what each tool has left when SSH is closed and the network between
@@ -150,29 +151,14 @@ def bifrost_call(tool, expr: str) -> str:
 
 
 def bifrost_wave(tool, exprs: list[str], timeout_s: float = 90.0) -> list[str]:
-    """Several calls over SkillRelay.call_many. Each is vetted, checksummed and
-    journalled the way Ciw.run does it for one call: the guard, the
-    compatibility gate, its own token, the ag_rq line, the two journal records.
-    (A Ciw.run_many would do the same; until it exists, the race does it.)"""
-    ciw, relay = tool.ciw, tool.relay
-    calls, tokens = [], set()
-    for expr in exprs:
-        ciw.guard.vet_text(expr)
-        ciw._vet_compat(expr)
-        token = ciw.token()
-        while token in tokens:                 # tokens in one batch are distinct
-            token = ciw.token()
-        tokens.add(token)
-        calls.append((ciw.build_call(expr, token), token))
-    replies = relay.call_many(calls, timeout_s=timeout_s)
-    source, out = f"relay({relay.how})", []
-    for expr, (_, token), reply in zip(exprs, calls, replies):
-        ciw.journal.record("skill", token=token, expr=expr, via="relay")
-        ciw.journal.record("skill_result", token=token, status=reply.status,
-                           source=source, lines=len(reply.lines))
-        if reply.status != "OK":
-            raise RuntimeError(f"{reply.status}: {''.join(reply.lines)[:120]}")
-        out.append("".join(reply.lines))
+    """A wave's calls through Ciw.run_many, as the skill_batch tool sends them:
+    each vetted, checksummed and journalled the way Ciw.run does one, all sent
+    together over the relay (SkillRelay.call_many)."""
+    out = []
+    for item in tool.ciw.run_many(exprs, timeout_s=timeout_s):
+        if getattr(item, "status", None) != "OK" or not item.source.startswith("relay("):
+            raise RuntimeError(f"{item!r}"[:160])
+        out.append("".join(item.lines))
     return out
 
 
@@ -298,8 +284,8 @@ def main() -> None:
         "ways": WAYS,
         "how": {"Bifrost": "Ciw.run over the SKILL relay over SSH (paramiko); with "
                            "SSH closed, over the TCP relay (TLS); pipelined: "
-                           "SkillRelay.call_many, each call vetted, checksummed and "
-                           "journalled as Ciw.run does",
+                           "Ciw.run_many (what skill_batch does), over "
+                           "SkillRelay.call_many",
                 "virtuoso-bridge-lite": "VirtuosoClient.execute_skill through its "
                                         "tunnel and daemon; with SSH closed, straight "
                                         "to its daemon over the network "
@@ -307,6 +293,7 @@ def main() -> None:
                 "skillbridge": "Workspace through ssh -N -L to its Unix socket "
                                "(its default)"},
         "cannot": {"review_no_ssh": CANNOT},
+        "pipelined_via": "Ciw.run_many",
         "conditions": conditions,
         "repeats": args.repeats,
         "rows": rows,

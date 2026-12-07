@@ -145,8 +145,9 @@ and no NDA material: everything runs against the stand-in Virtuoso
    fifty calls over a 20 ms round trip took 38.2 ms, against 1,162 ms one at
    a time (stand-in; the mark was under 60 ms). Over the TCP relay a batch
    goes in one exchange (`skill_many`, 2026-12-06): fifty calls over 20 ms
-   took 32.7 ms in a check, against 1,114 ms before. Left: a `skill_batch` tool and `Ciw.run_many`,
-   so an agent can send a batch.
+   took 32.7 ms in a check, against 1,114 ms before. Agents send a batch
+   with the `skill_batch` tool (`Ciw.run_many`, 2026-12-07, on the owner's
+   word), and the race's pipelined way now goes through it.
 3. **The mirror** (a new `server/src/bifrost_mcp/mirror.py`). Keep each
    `get_schematic` result by library, cell and view, with a change stamp;
    our own `tx_commit` updates it; one cheap "changed since?" call per turn.

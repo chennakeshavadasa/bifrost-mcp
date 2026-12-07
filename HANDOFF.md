@@ -23,7 +23,7 @@ transfer, clipboard off, nothing installable on the EDA box. Bytes come back
 painted as **coloured terminal cells**, CRC-checked. Where a site allows
 more, it finds and uses that instead.
 
-144 tools · 1,300+ unit + 30 integration tests · 8 skills · 17 `/bf-*` commands. The plugin also ships as a Gemini CLI extension (`gemini/`); any MCP client and model works (`docs/any-agent.md`).
+145 tools · 1,300+ unit + 30 integration tests · 8 skills · 17 `/bf-*` commands. The plugin also ships as a Gemini CLI extension (`gemini/`); any MCP client and model works (`docs/any-agent.md`).
 
 Read `docs/concepts.md` for why it is shaped this way, `docs/getting-started.md`
 for a first session.
@@ -190,10 +190,11 @@ BACKLOG items 31 and 32 say what is left. For Channel v2: calibration now choose
    virtuoso-bridge-lite took 4.0× to 4.1× as long. On the website since
    2026-12-06 (owner: "put the race on the website"): section 5 of the
    benchmark page, its full table folded under the reading (summarise.py
-   5047ab0, portfolio 3dca959, Cloudflare deploy succeeded). Left: a
-   `skill_batch` tool and `Ciw.run_many` (ciw.py is session A's file: ask
-   first), race tasks 3 and 4, task 5 with nothing but the VNC desktop, the
-   live mode. Rerun: `taskset -c 0,1 /opt/bench/venv/bin/python
+   5047ab0, portfolio 3dca959, Cloudflare deploy succeeded). The
+   `skill_batch` tool and `Ciw.run_many` are built (item d); the race's
+   pipelined way goes through `run_many` since, and a rerun records
+   `pipelined_via`. Left: race tasks 3 and 4, task 5 with nothing but the
+   VNC desktop, the live mode. Rerun: `taskset -c 0,1 /opt/bench/venv/bin/python
    benchmark/tasks/race.py --vbl <dir> --skillbridge <dir>` on the
    competitor recipe below (about 7 minutes), then `python3
    benchmark/summarise.py`.
@@ -244,9 +245,16 @@ BACKLOG items 31 and 32 say what is left. For Channel v2: calibration now choose
       process number (still running 6.5 s after the kill, before the fix).
       Two tests in `tests/test_relay.py`, failing on the old helper; site
       test count 1,563 (portfolio 3dca959).
-   d. Not without the owner: a `skill_batch` tool and `Ciw.run_many` (ciw.py
-      is session A's, docs/ the other session's). The race on the website:
-      done when asked (item 5).
+   d. Done 2026-12-07 on the owner's word ("build the skill_batch tool and
+      Ciw.run_many"): `Ciw.run_many` vets every expression before any is
+      sent, sends them over the relay with `call_many` (typed one at a time
+      without it) and returns an item per call; `RelayDown.reached` says
+      which calls of a failed batch may have reached Virtuoso, so a lost
+      answer leaves `[relay_lost]` for those and `[not_run]` for the rest,
+      and nothing is typed again. `skill_batch` is the tool (145 tools);
+      the plugin's transports skill, the server instructions, docs/relay.md
+      and the generated references say when to use it. The race on the
+      website: done when asked (item 5).
    e. Done (code 74a9a85; results with the next commit): race task 5, the
       review with SSH closed and the network open. Bifrost through its TCP
       relay; virtuoso-bridge-lite straight to its daemon over the network:

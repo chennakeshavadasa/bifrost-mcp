@@ -600,9 +600,10 @@ seconds each, are not in these times, and the live mode of the race (the
 same model driving each tool) is still to be built. There is no real
 Virtuoso: its evaluation time would add the same to every tool. The calls
 and their answer sizes are assumptions, and no write's effect is checked.
-Pipelining is in Bifrost's relay client but not yet offered to agents as a
-tool; here the race vets, checksums and journals each call itself, as
-`Ciw.run` does. Merging by hand needs the agent to write the merged SKILL,
+This run came before the `skill_batch` tool that offers pipelining to
+agents: its pipelined waves went through the race's own copy of the steps
+the tool's `Ciw.run_many` takes (each call vetted, checksummed and
+journalled as `Ciw.run` does, all sent with `SkillRelay.call_many`). Merging by hand needs the agent to write the merged SKILL,
 and the wave then succeeds or fails as one expression. Calling the other
 tools from several threads at once was not tried.
 Bifrost's ssh-binary path was not raced. With SSH closed, neither tool's
