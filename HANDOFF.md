@@ -254,7 +254,13 @@ BACKLOG items 31 and 32 say what is left. For Channel v2: calibration now choose
       and nothing is typed again. `skill_batch` is the tool (145 tools);
       the plugin's transports skill, the server instructions, docs/relay.md
       and the generated references say when to use it. The race on the
-      website: done when asked (item 5).
+      website: done when asked (item 5). Site: 145 tools, 1,572 unit tests,
+      `skill_batch` in the reference (portfolio f881611, deploy succeeded).
+      That push's smoke failed only at `/hbc_transceiver/` at 360 px: for
+      its first seconds that page's own simulation status line ("waiting
+      for the first symbols") is 3 px too wide. Untouched origin/main fails
+      the same way, on and off, so it is a timing race in that page, not
+      Bifrost's (like the d3 failure on `/analytics/?demo`).
    e. Done (code 74a9a85; results with the next commit): race task 5, the
       review with SSH closed and the network open. Bifrost through its TCP
       relay; virtuoso-bridge-lite straight to its daemon over the network:
