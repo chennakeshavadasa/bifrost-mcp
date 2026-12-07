@@ -21,7 +21,10 @@ placed earlier that day).
   compared, not a checksum. `fresh=true` on `get_schematic`,
   `analyse_circuit` and `review_schematic` checks first; every answer says
   how old its check is. An older agent.il turns it off and reads go to
-  `ag_getSch` as before. `docs/mirror.md`.
+  `ag_getSch` as before. `docs/mirror.md`. Measured on the stand-in
+  (`benchmark/tasks/mirror.py`, REPORT section 7): a 90-read review of a
+  20 kB cell took 726 ms with it and 2,336 ms without over a 20 ms round
+  trip.
 - **`skill_batch`: several SKILL calls in one round trip.** Calls that do
   not depend on each other's answers go together: over the SKILL relay they
   share one round trip instead of one each (`Ciw.run_many` over

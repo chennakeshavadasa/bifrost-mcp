@@ -108,3 +108,16 @@ Virtuoso shows at the next check; `fresh`; the trust ended by a tool that is
 not a read; a failed check; an agent.il without `ag_schSync`; a cell that
 cannot be opened; a three-page cell checked in one page; each session's own
 copies. Not yet run against a real Virtuoso: checklist section 7u.
+
+## What it saved, measured
+
+`benchmark/tasks/mirror.py` times a scripted review against the stand-in
+Virtuoso (`benchmark/REPORT.md`, section 7): 30 turns, three reads of a
+20 kB cell in each, the designer changing the cell before turn 16. Over a
+20 ms round trip the 90 reads took 726 ms with the mirror, 2,336 ms without
+it and 2,199 ms with every read checked (`mirror.trust_s = 0`): a read from
+the copy took 0.017 ms, a check 23.8 ms and a read of the whole cell
+25.8 ms. So the saving comes from the reads inside the trust window; when
+every read is a check, only the transfer is saved. The stand-in answers at
+once, so Virtuoso's own time to read the cell, which a check pays as a read
+does, is not in these numbers.

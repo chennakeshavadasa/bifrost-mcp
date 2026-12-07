@@ -157,8 +157,13 @@ and no NDA material: everything runs against the stand-in Virtuoso
    included), one call checks, and a change made in Virtuoso shows there
    (tested against the unit tests' fake Virtuoso). The check compares the
    text, so Virtuoso still reads the cell; a cheaper change stamp is the
-   open question below. Left: measuring it on the stand-in, and the reads
-   it does not cover yet (`get_instance`).
+   open question below. Measured the same day on the stand-in
+   (`benchmark/tasks/mirror.py`, REPORT section 7): a scripted 30-turn
+   review, 90 reads of a 20 kB cell, took 726 ms with the mirror against
+   2,336 ms without it over a 20 ms round trip (30 calls instead of 90),
+   and 2,199 ms with every read checked, so the saving depends on how
+   many reads fall inside the trust window. Left: the reads it does not
+   cover yet (`get_instance`), and a run on a real Virtuoso (checklist 7u).
 4. **Missions** (later, with the analog side). `mission_start(spec, knobs,
    budget)` drives `bo_*`, `high_sigma_*` and `farm_*` in the background;
    `mission_status` reports; a human approves at checkpoints.
