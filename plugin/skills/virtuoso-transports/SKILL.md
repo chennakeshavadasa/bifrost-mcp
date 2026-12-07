@@ -101,6 +101,16 @@ and is not typed again, because it may have run: read the state back before
 repeating it. `skill_relay("status")` says which is happening, and each
 result says which channel it was read through.
 
+Calls that do not depend on each other's answers (six devices' parameters,
+four writes and then their read-backs) go together with `skill_batch`. Over
+the relay the batch waits about one round trip instead of one per call; each
+call is still checksummed, vetted and answered on its own, and Virtuoso runs
+them one after another in the order given. Without the relay they are typed
+one at a time. One refused expression stops the batch before anything is
+sent. If the relay loses an answer part way, that call is `[relay_lost]` (it
+may have run) and the calls it had not sent are `[not_run]`: read the state
+back, then send again only what did not run.
+
 ## Where SSH is closed: the TCP relay
 
 Some sites close SSH but leave the network to the design server open.

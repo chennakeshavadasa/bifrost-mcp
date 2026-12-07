@@ -11,6 +11,7 @@ and the fallback to typing are all real; only Virtuoso is not.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import signal
@@ -24,7 +25,7 @@ from fake_ciw import FakeVirtuoso
 from test_ciw import build
 
 from bifrost_mcp import relay as relay_mod
-from bifrost_mcp.errors import SkillError
+from bifrost_mcp.errors import PolicyViolation, SkillError, VVError
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "skill" / "ag_relay.sh"
@@ -458,6 +459,7 @@ def test_a_batch_stops_where_the_bridge_found_the_helper_gone() -> None:
     with pytest.raises(relay_mod.RelayDown, match="did not run") as got:
         relay.call_many(calls, timeout_s=1)
     assert got.value.sent is False and [r.token for r in got.value.done] == toks[:2]
+    assert got.value.reached == 2                     # the answered ones, nothing after
     assert relay.ready is False and relay.calls == 2 and relay.failures == 1
 
 
@@ -468,19 +470,22 @@ def test_a_batch_that_loses_an_answer_says_the_rest_may_have_run() -> None:
     with pytest.raises(relay_mod.RelayDown, match="may have run") as got:
         relay.call_many(calls, timeout_s=1)
     assert got.value.sent is True and [r.token for r in got.value.done] == toks[:2]
+    assert got.value.reached == 5                     # all five were written
     assert relay.ready is False
 
 
-@pytest.mark.parametrize("write, sent", [(0, False), (1, True)])
-def test_a_batch_whose_stream_fails_says_whether_anything_left(write, sent) -> None:
+@pytest.mark.parametrize("write, sent, reached", [(0, False, 0), (1, True, 5)])
+def test_a_batch_whose_stream_fails_says_whether_anything_left(write, sent, reached) -> None:
     """Failing on the first write, the first line on its own: nothing left
-    whole. Failing on the second: the first line was on its way."""
+    whole. Failing on the second: the first line was on its way, and the
+    four in the failed write may have left too."""
     calls, toks = _batch(5)
     stream = _Script([_ok(t) for t in toks])
     stream.fail_on_write = write
     with pytest.raises(relay_mod.RelayDown) as got:
         _attached(stream).call_many(calls, timeout_s=1)
     assert got.value.sent is sent and list(got.value.done) == []
+    assert got.value.reached == reached
 
 
 def test_an_answer_out_of_step_stops_a_batch() -> None:
@@ -490,6 +495,7 @@ def test_an_answer_out_of_step_stops_a_batch() -> None:
     with pytest.raises(relay_mod.RelayDown, match="out of step") as got:
         relay.call_many(calls, timeout_s=1)
     assert got.value.sent is True and [r.token for r in got.value.done] == toks[:1]
+    assert got.value.reached == 3
     assert relay.ready is False
 
 
@@ -530,3 +536,153 @@ def test_the_channel_stream_turns_nagle_off() -> None:
     relay_mod.ChannelStream(Channel())
     assert Sock.options == [(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)]
     relay_mod.ChannelStream(object())         # no transport (a test double): no error
+
+
+# ------------------------------------------------------ Ciw.run_many, skill_batch
+def _relayed_ciw(stand_in, tmp_path):
+    """A CIW whose calls go through the stand-in's relay, every typed line kept."""
+    ciw, virtuoso, _, _ = build(tmp_path)
+    stand_in.virtuoso = virtuoso
+    typed: list[str] = []
+    original = ciw.link.type_line
+    ciw.link.type_line = lambda text, **kw: (typed.append(text), original(text, **kw))[1]
+    ciw.relay = relay_mod.SkillRelay()
+    ciw.relay.attach(stand_in.bridge(), "test")
+    return ciw, virtuoso, typed
+
+
+def _journal(tmp_path) -> list[dict]:
+    return [json.loads(line) for line in (tmp_path / "j.jsonl").read_text().splitlines()]
+
+
+def test_a_batch_goes_over_the_relay_each_call_its_own(stand_in, tmp_path) -> None:
+    ciw, virtuoso, typed = _relayed_ciw(stand_in, tmp_path)
+    exprs = ["ag_ping()", "ag_version_info()", "ag_listLibs()"]
+    results = ciw.run_many(exprs)
+    assert [r.status for r in results] == ["OK"] * 3
+    assert {r.source for r in results} == {"relay(test)"}
+    assert results[1].lines[0].startswith("VERSION")
+    assert len(results[2].lines) == 96 and results[2].pages == 1     # whole, no paging
+    assert len({r.token for r in results}) == 3                       # each its own token
+    assert virtuoso.calls == exprs and typed == []                    # in order, none typed
+    kinds = {(e["kind"], e.get("token")) for e in _journal(tmp_path)}
+    assert all({("skill", r.token), ("skill_result", r.token)} <= kinds for r in results)
+    ciw.relay.close()
+
+
+def test_a_refused_expression_stops_a_batch_before_anything_is_sent(stand_in, tmp_path) -> None:
+    ciw, virtuoso, typed = _relayed_ciw(stand_in, tmp_path)
+    with pytest.raises(PolicyViolation, match="expression 2 of 3 .nothing in the batch"):
+        ciw.run_many(["ag_ping()", "ddDeleteObj(cv)", "ag_ping()"])
+    assert stand_in.requests == [] and virtuoso.calls == [] and typed == []
+    with pytest.raises(VVError, match="at most 100"):
+        ciw.run_many(["ag_ping()"] * 101)
+    ciw.relay.close()
+
+
+def test_a_batch_without_the_relay_is_typed_and_read_whole(tmp_path) -> None:
+    ciw, virtuoso, _, _ = build(tmp_path)
+    ping, libs = ciw.run_many(["ag_ping()", "ag_listLibs()"])
+    assert ping.ok and ping.source.startswith("pixel")
+    assert len(libs.lines) == 96 and libs.page == libs.pages == 3     # every page read
+    assert virtuoso.calls == ["ag_ping()", "ag_listLibs()", "ag_page(2)", "ag_page(3)"]
+
+
+def test_when_the_helper_is_gone_a_batch_is_typed_instead(stand_in, tmp_path) -> None:
+    ciw, virtuoso, typed = _relayed_ciw(stand_in, tmp_path)
+    stand_in.stop()                                   # gone before the batch: nothing sent
+    results = ciw.run_many(["ag_ping()", "ag_version_info()"], timeout_s=2.0)
+    assert all(r.ok and not r.source.startswith("relay") for r in results)
+    assert len(typed) == 2 and virtuoso.calls == ["ag_ping()", "ag_version_info()"]
+    assert ciw.relay.ready is False
+
+
+class _BusyAfterTwo(StandIn):
+    """Virtuoso answers two requests, then is busy: lines arrive, none is answered."""
+
+    @property
+    def silent(self) -> bool:
+        return len(self.requests) > 2
+
+    @silent.setter
+    def silent(self, value: bool) -> None:            # the count decides, not the flag
+        pass
+
+
+def test_a_batch_that_loses_an_answer_sends_nothing_again(tmp_path, monkeypatch) -> None:
+    """Calls 1 and 2 answered; 3 delivered and its answer lost, so it may have
+    run; 4 and 5 never written (one line on the wire at a time), so they did
+    not. Nothing is typed: the lost call could run twice, and Virtuoso may
+    still be busy with it."""
+    monkeypatch.setattr(relay_mod, "MAX_IN_FLIGHT", 1)
+    stand_in = _BusyAfterTwo(tmp_path / "relay", FakeVirtuoso())
+    try:
+        ciw, virtuoso, typed = _relayed_ciw(stand_in, tmp_path)
+        exprs = ["ag_ping()", "ag_version_info()", "ag_listLibs()", "ag_ping()", "ag_ping()"]
+        items = ciw.run_many(exprs, timeout_s=1.0)
+        assert [type(i).__name__ for i in items] == [
+            "SkillResult", "SkillResult", "RelayLost", "NotRun", "NotRun"]
+        assert "may have run" in str(items[2]) and items[3].code == "not_run"
+        assert len(stand_in.requests) == 3 and typed == [] and ciw.relay.ready is False
+        lost = [e for e in _journal(tmp_path) if e["kind"] == "skill" and "answered" in e]
+        assert [e["expr"] for e in lost] == ["ag_listLibs()"]     # the call that may have run
+    finally:
+        stand_in.stop()
+
+
+def test_a_corrupted_call_in_a_batch_is_refused_and_the_rest_stand(stand_in, tmp_path) -> None:
+    ciw, virtuoso, typed = _relayed_ciw(stand_in, tmp_path)
+    real = ciw.build_call
+
+    def corrupt(expr, token):                         # a wrong checksum on the second only
+        line = real(expr, token)
+        return re.sub(r'" \d+ ', '" 1 ', line, count=1) if expr == "ag_version_info()" else line
+    ciw.build_call = corrupt
+    items = ciw.run_many(["ag_ping()", "ag_version_info()", "ag_ping()"])
+    assert items[0].ok and items[2].ok
+    assert isinstance(items[1], SkillError) and "checksum" in str(items[1])
+    ciw.relay.close()
+
+
+def test_typing_a_batch_stops_at_the_first_call_that_fails(tmp_path) -> None:
+    ciw, virtuoso, _, cfg = build(tmp_path)
+    cfg.set_region("output", 0, 0, 400, 200)          # so the OCR fallback is reachable
+    ciw.diagnose = lambda: "Virtuoso is busy"
+    virtuoso.busy_calls = 1                           # the first call never answers
+    items = ciw.run_many(["ag_ping()", "ag_ping()", "ag_ping()"], timeout_s=1.0)
+    assert items[0].code == "skill_timeout"
+    assert [i.code for i in items[1:]] == ["not_run", "not_run"]
+    assert "call 1 of the batch failed" in str(items[1])
+    assert virtuoso.calls == ["ag_ping()"]            # the other two were never typed
+
+
+def test_skill_batch_reports_every_call_in_order(stand_in, tmp_path, monkeypatch) -> None:
+    from bifrost_mcp import ciw as ciw_mod
+    from bifrost_mcp import server
+    ciw, virtuoso, typed = _relayed_ciw(stand_in, tmp_path)
+    monkeypatch.setattr(server.SESSION, "ciw", ciw)
+    out = json.loads(server.skill_batch(["ag_ping()", "ag_version_info()"]))
+    assert out["calls"] == 2 and out["ok"] == 2
+    assert [r["status"] for r in out["results"]] == ["OK", "OK"]
+    assert out["results"][0]["read_via"] == "relay(test)"
+    assert out["results"][1]["lines"][0].startswith("VERSION")
+    refused = server.skill_batch(["ag_ping()", "ddDeleteObj(cv)"])
+    assert refused.startswith("[policy] expression 2 of 2") and virtuoso.calls == [
+        "ag_ping()", "ag_version_info()"]
+    assert f"At most {ciw_mod.MAX_BATCH}" in server.skill_batch.__doc__
+    ciw.relay.close()
+
+
+def test_skill_batch_says_which_calls_did_not_run(tmp_path, monkeypatch) -> None:
+    from bifrost_mcp import server
+    monkeypatch.setattr(relay_mod, "MAX_IN_FLIGHT", 1)
+    stand_in = _BusyAfterTwo(tmp_path / "relay", FakeVirtuoso())
+    try:
+        ciw, virtuoso, typed = _relayed_ciw(stand_in, tmp_path)
+        monkeypatch.setattr(server.SESSION, "ciw", ciw)
+        out = json.loads(server.skill_batch(["ag_ping()"] * 4, timeout_s=1.0))
+        assert out["calls"] == 4 and out["ok"] == 2
+        assert [r["status"] for r in out["results"]] == ["OK", "OK", "relay_lost", "not_run"]
+        assert "may have run" in out["results"][2]["error"] and out["results"][2]["hint"]
+    finally:
+        stand_in.stop()

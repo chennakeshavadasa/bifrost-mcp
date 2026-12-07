@@ -162,6 +162,10 @@ WORKING WELL
     changed and let the designer judge.
   * Long output is paginated (40 lines). get_schematic returns page 1 and tells
     you the total; use skill_page(n) for the rest.
+  * Calls that do not depend on each other's answers go in one skill_batch:
+    over the SKILL relay they share one round trip instead of one each, every
+    call still checksummed and answered on its own. A [relay_lost] call may
+    have run: read the state back before sending it again.
   * Simulations run detached. run_ocean returns at once; poll with cat_file.
   * If a call times out, take a full screenshot before retrying. A modal dialog
     swallowing keystrokes looks exactly like a slow machine.

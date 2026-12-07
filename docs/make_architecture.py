@@ -147,7 +147,7 @@ ax, aw = AX + 18, AW - 36
 card(*place("client", ax, PY_ + 42, aw, 60), ORANGE, ORANGE_FILL,
      "Claude Code", "or any MCP client")
 card(*place("mcp", ax, PY_ + 142, aw, 60), ORANGE, ORANGE_FILL,
-     "bifrost-mcp", "144 tools, one server")
+     "bifrost-mcp", "145 tools, one server")
 listbox(*place("adds", ax, PY_ + 242, aw, 148), "What it adds", [
     "topology options, ranked",
     "schematic review, with reasons",

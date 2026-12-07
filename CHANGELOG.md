@@ -11,6 +11,15 @@ placed earlier that day).
 
 ### Added
 
+- **`skill_batch`: several SKILL calls in one round trip.** Calls that do
+  not depend on each other's answers go together: over the SKILL relay they
+  share one round trip instead of one each (`Ciw.run_many` over
+  `SkillRelay.call_many`); without it they are typed one at a time. Each is
+  still its own checksummed call with its own token and status, vetted and
+  journalled as `skill_run` does one, and Virtuoso runs them in order. One
+  refused expression stops the batch before anything is sent. A call whose
+  answer the relay lost may have run and is not sent again (`[relay_lost]`);
+  the calls after a failure are not sent (`[not_run]`). At most 100 a batch.
 - **The TCP relay, a fast channel where SSH is closed.** `tcp_relay` types
   `ag_tcp.py` onto the design server through VNC and starts it on request
   (confirm=true): TLS with the certificate pinned by a fingerprint read back

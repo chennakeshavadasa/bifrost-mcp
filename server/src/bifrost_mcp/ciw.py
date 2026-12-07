@@ -55,6 +55,20 @@ class UnsafeName(VVError):
     hint = "Library, cell, view and instance names must be plain identifiers."
 
 
+#: The most calls run_many takes at once.
+MAX_BATCH = 100
+#: The most pages of one typed answer run_many reads, as read_all_pages does.
+BATCH_PAGES = 20
+
+
+class NotRun(VVError):
+    """A call of a batch that was not sent, because of a failure before it."""
+
+    code = "not_run"
+    hint = ("Nothing of this call was sent, so it did not run. Send it again once the "
+            "failure before it is dealt with.")
+
+
 @dataclass
 class SkillResult:
     token: str
@@ -112,6 +126,13 @@ def safe_name(value: str, what: str = "name") -> str:
 def adler_pair(text: str) -> tuple[int, int]:
     value = zlib.adler32(text.encode("ascii"))
     return value & 0xFFFF, (value >> 16) & 0xFFFF
+
+
+def _corrupted(result: SkillResult) -> SkillError:
+    """Virtuoso's ERRCK answer to a relayed call: it evaluated nothing."""
+    return SkillError(
+        "Virtuoso received a corrupted expression and refused to evaluate "
+        "it (checksum mismatch). Nothing was changed.\n" + result.text)
 
 
 class Ciw:
@@ -288,16 +309,122 @@ class Ciw:
                     f"{exc}. The call {expr[:120]!r} reached Virtuoso and may have run, "
                     "so it was not typed again.") from exc
             return None
+        result = self._relayed(expr, token, reply, relay.how)
+        if result.status == "ERRCK":
+            raise _corrupted(result)
+        return result
+
+    def _relayed(self, expr: str, token: str, reply, how: str) -> SkillResult:
+        """A relay's answer as a result, journalled as a typed call is."""
         self.journal.record("skill", token=token, expr=expr, via="relay")
         result = SkillResult(token, reply.status, page=1, pages=1, lines=reply.lines,
-                             source=f"relay({relay.how})", seconds=reply.seconds)
+                             source=f"relay({how})", seconds=reply.seconds)
         self.journal.record("skill_result", token=token, status=result.status,
                             source=result.source, lines=len(result.lines))
-        if result.status == "ERRCK":
-            raise SkillError(
-                "Virtuoso received a corrupted expression and refused to evaluate "
-                "it (checksum mismatch). Nothing was changed.\n" + result.text)
         return result
+
+    # -- several calls at once ----------------------------------------------
+    def run_many(
+        self,
+        exprs: list[str],
+        *,
+        timeout_s: float = 90.0,
+        gated: bool = True,
+    ) -> list[SkillResult | VVError]:
+        """Evaluate expressions that do not depend on each other's answers, in
+        order, each its own call. One item comes back for each: its
+        SkillResult, or the VVError that says why it has none.
+
+        Every expression is vetted as run() vets one (the guard, the
+        compatibility gate, the line it becomes) before any is sent, so one
+        that is refused stops the batch before anything runs. Over the SKILL
+        relay the calls go together (SkillRelay.call_many) and share one round
+        trip instead of taking one each; each keeps its own token, checksum,
+        status and journal records, and Virtuoso still evaluates them one at a
+        time, in order. Without the relay they are typed one at a time, as
+        run() types one, and each answer is read whole before the next call
+        replaces it in Virtuoso.
+
+        If the relay fails part way, the answers that came back stand. When it
+        failed before the next call reached Virtuoso (its helper gone), that
+        call and the rest are typed, as run() types a call the relay could not
+        carry. When it delivered a call and lost the answer, that call may have
+        run, and so may any other it had sent: none is sent again (RelayLost),
+        and the calls it had not sent are not sent either (NotRun), as
+        Virtuoso may still be busy with the lost one. Typing stops at the first
+        call that fails; the calls after it are not sent (NotRun).
+        """
+        from .relay import RelayDown, RelayLost
+        if not exprs:
+            raise VVError("no SKILL expressions to run")
+        if len(exprs) > MAX_BATCH:
+            raise VVError(f"{len(exprs)} expressions; one batch takes at most {MAX_BATCH}")
+        calls: list[tuple[str, str]] = []
+        tokens: set[str] = set()
+        for n, expr in enumerate(exprs, 1):
+            try:
+                self.guard.vet_text(expr)
+                if gated:
+                    self._vet_compat(expr)
+                token = self.token()
+                while token in tokens:              # tokens within a batch are distinct
+                    token = self.token()
+                tokens.add(token)
+                calls.append((self.build_call(expr, token), token))
+            except VVError as exc:
+                exc.args = (f"expression {n} of {len(exprs)} (nothing in the batch was "
+                            f"sent): {exc}",)
+                raise
+
+        out: list[SkillResult | VVError] = []
+        relay = self.relay
+        if relay is not None and relay.ready:
+            down = None
+            try:
+                replies = relay.call_many(calls, timeout_s=timeout_s)
+            except RelayDown as exc:
+                replies, down = list(exc.done), exc
+            for expr, (_, token), reply in zip(exprs, calls, replies):
+                result = self._relayed(expr, token, reply, relay.how)
+                out.append(_corrupted(result) if result.status == "ERRCK" else result)
+            if down is None:
+                return out
+            log.warning("%s", down)
+            self.journal.record("relay_down", token=calls[len(out)][1], why=str(down),
+                                sent=down.sent)
+            if down.sent:
+                reached = len(calls) if down.reached is None else down.reached
+                first = len(out)
+                for i in range(first, reached):
+                    self.journal.record("skill", token=calls[i][1], expr=exprs[i],
+                                        via="relay", answered=False)
+                    out.append(RelayLost(
+                        f"{down}. This call reached Virtuoso and may have run, so it was "
+                        "not sent again." if i == first else
+                        "the relay had sent this call after one whose answer it lost; it may "
+                        "have run, so it was not sent again."))
+                while len(out) < len(calls):
+                    out.append(NotRun("not sent: the relay lost the answer to a call before "
+                                      "it, and Virtuoso may still be busy with that one"))
+                return out
+        # Typed, one at a time: no relay, or it failed before these reached Virtuoso.
+        for i in range(len(out), len(calls)):
+            try:
+                self.guard.check_stop()
+                started = time.monotonic()
+                result = self.run(exprs[i], timeout_s=timeout_s, gated=gated)
+                if result.pages > result.page:
+                    result = self.read_all_pages(result, limit=BATCH_PAGES)
+                    result.page = min(result.pages, BATCH_PAGES)
+                    result.seconds = round(time.monotonic() - started, 1)
+                out.append(result)
+            except VVError as exc:
+                out.append(exc)
+                break
+        failed = len(out)
+        while len(out) < len(calls):
+            out.append(NotRun(f"not sent: call {failed} of the batch failed before it"))
+        return out
 
     # -- the compatibility gate ------------------------------------------
     def _vet_compat(self, expr: str) -> None:

@@ -84,6 +84,7 @@ GROUPS: list[tuple[str, str, list[str]]] = [
             "load_skill",
             "verify_ciw",
             "skill_run",
+            "skill_batch",
             "skill_page",
             "read_output",
             "virtuoso_version",

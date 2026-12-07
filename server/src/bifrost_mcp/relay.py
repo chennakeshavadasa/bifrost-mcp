@@ -62,6 +62,9 @@ class RelayDown(VVError):
     sent = False
     #: From call_many: the answers that came back before it failed, in order.
     done: tuple | list = ()
+    #: From call_many: how many of its calls, the answered ones included, may
+    #: have reached Virtuoso; the calls from there on certainly did not.
+    reached: int | None = None
     hint = ("skill_relay('start', confirm=true) starts it again; until then calls are "
             "typed into the CIW as before.")
 
@@ -287,7 +290,9 @@ class SkillRelay:
         the stream failed on the first line, which is written on its own: a
         line cut short is never evaluated. Otherwise they may have: a line the
         bridge has been given can still reach Virtuoso after this side gave up
-        on an answer.
+        on an answer. ``reached`` counts the calls, the answered ones
+        included, that may have reached Virtuoso; the calls after those were
+        never written, so they certainly did not.
         """
         if not self.ready or self.stream is None:
             raise RelayDown("the relay is not running")
@@ -295,6 +300,7 @@ class SkillRelay:
         sizes = [len(line) + 1 for line, _ in calls]
         done: list[Reply] = []
         sent = in_flight = 0           # lines written; their bytes not yet answered
+        reached = 0                    # lines that may have left: written, or in a failed write
         window = MAX_IN_FLIGHT if self.stream.pipelines else 0
         try:
             while len(done) < len(calls):
@@ -304,6 +310,7 @@ class SkillRelay:
                     if sent:
                         while stop < len(calls) and total + sizes[stop] <= window:
                             total, stop = total + sizes[stop], stop + 1
+                    reached = stop
                     try:
                         self.stream.send("".join(line + "\n" for line, _ in calls[sent:stop]))
                     except NotSent as exc:
@@ -320,7 +327,7 @@ class SkillRelay:
                     down = RelayDown(f"the relay answered token {m.group('tok')}, not "
                                      f"{token}, at call {len(done) + 1} of {len(calls)}: "
                                      "an answer out of step")
-                    down.sent, down.done = True, done
+                    down.sent, down.done, down.reached = True, done, sent
                     raise down
                 done.append(Reply(token, m.group("st"), lines,
                                   round(time.monotonic() - started, 3)))
@@ -334,10 +341,11 @@ class SkillRelay:
             if isinstance(exc, NotSent):
                 down = RelayDown(f"the relay failed before {at} reached Virtuoso ({exc}); "
                                  "the rest did not run")
+                down.reached = len(done)
             else:
                 down = RelayDown(f"the relay lost the answer to {at} ({exc}); it and the "
                                  "calls after it may have run")
-                down.sent = True
+                down.sent, down.reached = True, reached
             down.done = done
             raise down from exc
         return done

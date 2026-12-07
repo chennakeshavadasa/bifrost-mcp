@@ -17,7 +17,7 @@
 <text x="174.0" y="113.0" font-size="13" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">or any MCP client</text>
 <rect x="42.0" y="166.0" width="264.0" height="60.0" fill="#FBE5D6" stroke="#B34700" stroke-width="2.0"/>
 <text x="174.0" y="192.0" font-size="18" fill="#111111" text-anchor="middle" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">bifrost-mcp</text>
-<text x="174.0" y="213.0" font-size="13" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">144 tools, one server</text>
+<text x="174.0" y="213.0" font-size="13" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">145 tools, one server</text>
 <rect x="42.0" y="266.0" width="264.0" height="148.0" fill="#FFFFFF" stroke="#C8CCD0" stroke-width="1.6"/>
 <rect x="42.0" y="266.0" width="9" height="148.0" fill="#B34700"/>
 <text x="66.0" y="295.0" font-size="15" fill="#111111" text-anchor="start" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">What it adds</text>

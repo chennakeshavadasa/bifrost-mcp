@@ -106,6 +106,10 @@ def guarded(fn: Callable[..., Any]) -> Callable[..., Any]:
 
 
 def _result(result: SkillResult, *, note: str = "") -> str:
+    return _dump(_payload(result, note=note))
+
+
+def _payload(result: SkillResult, *, note: str = "") -> dict:
     payload = result.as_dict()
     if note:
         payload["note"] = note
@@ -126,7 +130,7 @@ def _result(result: SkillResult, *, note: str = "") -> str:
         )
     if result.pages > result.page:
         payload["more"] = f"page {result.page} of {result.pages}; use skill_page(n)"
-    return _dump(payload)
+    return payload
 
 
 # ---------------------------------------------------------------- session
@@ -429,6 +433,48 @@ def skill_run(expr: str, timeout_s: float = 90.0, all_pages: bool = False) -> st
     if all_pages:
         result = SESSION.ciw.read_all_pages(result)
     return _result(result)
+
+
+@mcp.tool()
+@guarded
+def skill_batch(exprs: list[str], timeout_s: float = 90.0) -> str:
+    """Evaluate several SKILL expressions that do not depend on each other's answers.
+
+    Each is its own checksummed call with its own status, vetted as skill_run
+    vets one, and Virtuoso runs them one after another in the order given.
+    Over the SKILL relay (skill_relay) they are sent together, so the batch
+    waits about one round trip instead of one per call, and every answer
+    comes back whole; without the relay they are typed one at a time. For
+    calls you can write before seeing any answer: six devices' parameters,
+    or four writes, then their read-backs in a second batch. At most 100
+    expressions; timeout_s is the wait for each answer.
+
+    Returns every call's result, in order. One refused expression stops the
+    batch before anything is sent. A call the relay delivered and lost the
+    answer to may have run, so it is not sent again ([relay_lost]); calls
+    after a failure are not sent ([not_run]): nothing of them ran.
+    """
+    started = time.monotonic()
+    items = SESSION.ciw.run_many(exprs, timeout_s=timeout_s)
+    results = []
+    for item in items:
+        if isinstance(item, SkillResult):
+            entry = _payload(item)
+            if "more" in entry:
+                entry["more"] = (f"pages 1 to {item.page} of {item.pages} came back; later "
+                                 "calls of the batch have replaced this answer in Virtuoso, "
+                                 "so run it alone with skill_run to read the rest")
+        else:
+            entry = {"status": item.code, "error": str(item)}
+            if item.hint:
+                entry["hint"] = item.hint
+        results.append(entry)
+    return _dump({
+        "calls": len(items),
+        "ok": sum(isinstance(item, SkillResult) and item.ok for item in items),
+        "seconds": round(time.monotonic() - started, 3),
+        "results": results,
+    })
 
 
 # -- SKILL API discovery, from the installed documentation ---------------------
