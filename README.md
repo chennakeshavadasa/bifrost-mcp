@@ -40,6 +40,11 @@ filesystem both machines already mount, SSH, the TCP relay where SSH is
 closed (only when you ask), or the VNC clipboard — the same tool uses it and runs thousands of times faster, with identical guarantees.
 Which channels exist is measured, never assumed.
 
+Reads are kept as well: the schematic mirror answers a read of a cell it
+already holds from the laptop, and checks its copy against Virtuoso with one
+short call when the copy is more than a few seconds old or a tool that could
+change a design has run. [The schematic mirror](docs/mirror.md).
+
 ![architecture](docs/readme-architecture.png)
 
 The capabilities and the guarantees are identical on every channel — writes

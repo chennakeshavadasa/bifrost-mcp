@@ -128,6 +128,7 @@ Also 2026-12-05: learning the circuit (`surrogate.py`, `bayesopt.py`,
 (`benchmark/channels/bench.py --repo` for a baseline), high-sigma coverage.
 BACKLOG items 31 and 32 say what is left. For Channel v2: calibration now chooses 4 or 8 bits per cell by timing both (see above).
 2026-12-06: the SKILL relay (`relay.py`, `docs/relay.md`), symbolic small-signal analysis (`smallsignal.py`), and the TCP relay (`tcprelay.py`, `skill/ag_tcp.py`, `docs/tcp-relay.md`). A relay call that lost its answer is no longer typed again (`[relay_lost]`).
+2026-12-07: `skill_batch` (`Ciw.run_many`), and the schematic mirror (BACKLOG 36, ROADMAP layer 1, on the owner's word "start the schematic cache"): `mirror.py`, `ag_schSync`/`ag_schLines` in agent.il 1.3.0, `tests/test_mirror.py`, `docs/mirror.md` (code c9f9f9c). Reads go through it from `get_schematic`, `analyse_circuit`, `review_schematic` and `Session.read_circuit`; `server.MIRROR_KEEPS` lists the tools that leave its copies trusted, and `guarded` distrusts them around every other tool. Next: measure it on the stand-in (reads per turn over a session, with and without), then the report and the website.
 
 ## Next, for whoever picks this up (2026-12-06)
 

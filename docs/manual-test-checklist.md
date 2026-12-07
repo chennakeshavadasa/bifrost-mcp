@@ -400,6 +400,23 @@ Two machines that share the simulation directory are enough.
 - [ ] If the port is blocked by the site's firewall, start says so and the
       relay is not left running on the server.
 
+### 7u. The schematic mirror (never run against a real Virtuoso)
+
+- [ ] `get_schematic` on a cell twice within a few seconds: the first
+      answer's `mirror` says `"answer": "read"`, the second `"copy"`, and the
+      CIW shows one typed `ag_schSync` only.
+- [ ] Wait past `mirror.trust_s` (10 s) and read again: one `ag_schSync`,
+      and the output file holds the single line `MIRROR same 1`.
+- [ ] Change a parameter by hand in the schematic editor (do not save), wait
+      past the window and read: `"answer": "read"`, version 2, with the new
+      value. Then edit again and read at once with `fresh=true`.
+- [ ] `set_param` on a scratch cell, then `get_schematic`: it checks first
+      (`"same"` or `"read"`, never `"copy"`) and shows the new value.
+- [ ] The text is the same either way: `get_schematic` with
+      `mirror.enabled` false gives the same lines as with it on.
+- [ ] An agent.il older than 1.3.0 (or `ag_schSync` renamed in the CIW):
+      reads still work, and `status()` says the mirror is off and why.
+
 ### 8. Simulation
 
 - [ ] `run_ocean("<a short ocean script>", confirm=true)` returns immediately.

@@ -11,6 +11,17 @@ placed earlier that day).
 
 ### Added
 
+- **The schematic mirror: reads answered on the laptop.** Each cell read
+  whole is kept with the version Virtuoso gave it, and agent.il keeps the
+  same lines for the session (`ag_schSync`, agent.il 1.3.0). A read is
+  answered from the copy with no call while its last check is under
+  `mirror.trust_s` seconds old (10) and no tool that could change a design
+  has run since; otherwise one call checks it, and Virtuoso answers one
+  line if the cell is unchanged or the whole cell if not. The text is
+  compared, not a checksum. `fresh=true` on `get_schematic`,
+  `analyse_circuit` and `review_schematic` checks first; every answer says
+  how old its check is. An older agent.il turns it off and reads go to
+  `ag_getSch` as before. `docs/mirror.md`.
 - **`skill_batch`: several SKILL calls in one round trip.** Calls that do
   not depend on each other's answers go together: over the SKILL relay they
   share one round trip instead of one each (`Ciw.run_many` over
@@ -135,6 +146,11 @@ placed earlier that day).
   is deliberately not split: shared seeds would duplicate samples.
 
 ### Fixed
+
+- A multi-page answer read to its end (`get_schematic` and every other
+  `all_pages` read over VNC) no longer says "page 1 of N; use
+  skill_page(n)": it reports the last page read, and one cut at the page
+  limit says where it stopped.
 
 - **A SKILL relay helper that stops no longer takes a newer one's pipes.**
   `ag_relay.sh serve` removed the pipes whenever it stopped, even if a newer

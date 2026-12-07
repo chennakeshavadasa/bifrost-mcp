@@ -148,11 +148,17 @@ and no NDA material: everything runs against the stand-in Virtuoso
    took 32.7 ms in a check, against 1,114 ms before. Agents send a batch
    with the `skill_batch` tool (`Ciw.run_many`, 2026-12-07, on the owner's
    word), and the race's pipelined way now goes through it.
-3. **The mirror** (a new `server/src/bifrost_mcp/mirror.py`). Keep each
-   `get_schematic` result by library, cell and view, with a change stamp;
-   our own `tx_commit` updates it; one cheap "changed since?" call per turn.
-   Done when a second read costs no round trip and a change made in Virtuoso
-   (the stand-in can make one) shows on the next turn.
+3. **The mirror** (`server/src/bifrost_mcp/mirror.py`, `docs/mirror.md`).
+   Built 2026-12-07 on the owner's word ("start the schematic cache"): each
+   cell read whole is kept by library, cell and view with the version
+   Virtuoso gave it, and agent.il keeps the same lines (`ag_schSync`). A
+   second read inside `mirror.trust_s` (10 s) costs no round trip; after
+   that, or after any tool that could change a design (our own writes
+   included), one call checks, and a change made in Virtuoso shows there
+   (tested against the unit tests' fake Virtuoso). The check compares the
+   text, so Virtuoso still reads the cell; a cheaper change stamp is the
+   open question below. Left: measuring it on the stand-in, and the reads
+   it does not cover yet (`get_instance`).
 4. **Missions** (later, with the analog side). `mission_start(spec, knobs,
    budget)` drives `bo_*`, `high_sigma_*` and `farm_*` in the background;
    `mission_status` reports; a human approves at checkpoints.
@@ -169,8 +175,11 @@ and no NDA material: everything runs against the stand-in Virtuoso
 
 ## Open questions
 
-- The mirror needs a cheap change stamp from Virtuoso. Which SKILL call gives
-  one has to be checked on a real Virtuoso.
+- The mirror's check reads the cell again in Virtuoso and compares the
+  text. A change stamp that needs no read (an OpenAccess modification
+  counter, or the saved file's time together with `modifiedButNotSaved`)
+  would spare that; which SKILL call gives one has to be checked on a real
+  Virtuoso.
 - Over VNC a call costs about a second (typing). Batching there means one
   typed call carrying many expressions, which needs agent.il support.
 - Model turn times and token counts depend on the model; the race fixes the
