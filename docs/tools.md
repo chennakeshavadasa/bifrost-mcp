@@ -202,9 +202,16 @@ Every CDF parameter of one instance, not just the whitelisted ones that
 
 > appear in a schematic dump. Use this before changing anything.
 
-### `get_schematic(lib: str, cell: str, view?: str, all_pages?: bool)`
+### `get_schematic(lib: str, cell: str, view?: str, all_pages?: bool, fresh?: bool)`
 
 Dump a schematic: one line per instance, with parameters and nets.
+
+> Read whole (all_pages), the cell is kept in the schematic mirror and
+> answered from that copy, with no call to Virtuoso, while its last check
+> is under mirror.trust_s seconds old (10 by default) and no tool that
+> could change a design has run since; otherwise one short call checks it
+> first. The "mirror" field says which, and how old the check is. Pass
+> fresh=true to check now, e.g. after the designer says they changed it.
 
 ### `list_cells(lib: str, pattern?: str | None)`
 
@@ -242,16 +249,18 @@ Replace the list of libraries that may be modified.
 
 ## Understanding a circuit
 
-### `analyse_circuit(lib: str, cell: str, view?: str)`
+### `analyse_circuit(lib: str, cell: str, view?: str, fresh?: bool)`
 
 Read a schematic and return it as a circuit, not a device list.
 
 > Identifies differential pairs, current mirrors (with their ratios),
 > cascodes, bias nets, supplies and output devices, so you can reason about
 > the topology instead of re-deriving it from the netlist every time.
-> Costs one read; all the analysis happens locally.
+> Costs one read, often none: the read goes through the schematic mirror as
+> get_schematic's does (fresh=true checks with Virtuoso first). All the
+> analysis happens locally.
 
-### `review_schematic(lib: str, cell: str, view?: str, min_length?: float | None, block?: str | None)`
+### `review_schematic(lib: str, cell: str, view?: str, min_length?: float | None, block?: str | None, fresh?: bool)`
 
 Review a schematic for the mistakes that cost silicon.
 
@@ -264,7 +273,9 @@ Review a schematic for the mistakes that cost silicon.
 > Pass min_length (in metres, e.g. 1.5e-07) to use the real process minimum
 > rather than inferring it from the design. Name the block (its lib/cell)
 > to record the result as its "checks" tier; high or medium findings leave
-> it open until fixed, or accepted by the designer with record_tier.
+> it open until fixed, or accepted by the designer with record_tier. The
+> read goes through the schematic mirror as get_schematic's does;
+> fresh=true checks with Virtuoso first.
 
 ## Transactional edits
 

@@ -31,8 +31,10 @@ unless( boundp('ag_pageCols)   ag_pageCols = 108)
 unless( boundp('ag_writeLibs)  ag_writeLibs = list("agent_scratch"))
 unless( boundp('ag_closeReads) ag_closeReads = nil)
 unless( boundp('ag_dryRun)     ag_dryRun = nil)
+;; The schematic mirror's copies, per Bifrost session and cellview (ag_schSync).
+unless( boundp('ag_mirror)     ag_mirror = makeTable("ag_mirror" nil))
 
-ag_version = "1.2.0"
+ag_version = "1.3.0"
 ag_lines   = nil            ; every line of the last result
 ag_curTok  = "load"         ; token of the call in flight
 ag_emitted = nil            ; has a helper already produced output?
@@ -326,45 +328,78 @@ procedure( ag_instConns(inst)
           out = strcat(out sprintf(nil "%s=%s " tn or(nn "<open>"))))))
     out))
 
-procedure( ag_getSch(lib cell @optional (view "schematic"))
-  ;; One line per instance, plus pins and nets.  The workhorse read.
+procedure( ag_schLines(lib cell view)
+  ;; The lines ag_getSch prints for LIB/CELL/VIEW: one per instance, plus pins
+  ;; and nets.  nil if the cellview cannot be opened.  ag_getSch and
+  ;; ag_schSync both read through here, so they see exactly the same text.
   ;;
   ;; Instances whose master lives in the 'basic' library -- wires, pins, ipins --
   ;; are skipped: they are never what the question is about and they would swamp
   ;; the page budget.
   let( (cv lines (count 0) (skipped 0) mlib mcell nm (pins "") (nets "") (nn 0))
     cv = ag_open(lib cell view)
-    if( null(cv) then
+    when( cv
+      lines = list(sprintf(nil "SCH %s/%s/%s" lib cell view))
+      foreach( inst cv~>instances
+        mlib  = ag_safe('getq(ag_safe('getq(inst 'master)) 'libName))
+        mcell = ag_safe('getq(ag_safe('getq(inst 'master)) 'cellName))
+        nm    = ag_safe('getq(inst 'name))
+        if( mlib == "basic" then
+            skipped = skipped + 1
+          else
+            progn(
+              count = count + 1
+              lines = cons(sprintf(nil "I %s %s/%s %s| %s"
+                                   or(nm "?") or(mlib "?") or(mcell "?")
+                                   ag_instParams(inst) ag_instConns(inst))
+                           lines))))
+      foreach( term cv~>terminals
+        when( term~>name
+          pins = strcat(pins sprintf(nil "%s:%s " term~>name
+                                     or(ag_safe('getq(term 'direction)) "?")))))
+      lines = cons(strcat("PINS " pins) lines)
+      foreach( net cv~>nets
+        when( net~>name
+          nn = nn + 1
+          nets = strcat(nets net~>name " ")))
+      lines = cons(sprintf(nil "NETS %d %s" nn nets) lines)
+      lines = cons(sprintf(nil "COUNT instances=%d skipped_basic=%d" count skipped) lines)
+      when( ag_closeReads errset(dbClose(cv) nil))
+      reverse(lines))))
+
+procedure( ag_getSch(lib cell @optional (view "schematic"))
+  ;; One line per instance, plus pins and nets.  The workhorse read.
+  let( (lines)
+    lines = ag_schLines(lib cell view)
+    if( null(lines) then
         ag_emit(list(sprintf(nil "cannot open %s/%s/%s for reading" lib cell view)) "ERR")
       else
-        progn(
-          lines = list(sprintf(nil "SCH %s/%s/%s" lib cell view))
-          foreach( inst cv~>instances
-            mlib  = ag_safe('getq(ag_safe('getq(inst 'master)) 'libName))
-            mcell = ag_safe('getq(ag_safe('getq(inst 'master)) 'cellName))
-            nm    = ag_safe('getq(inst 'name))
-            if( mlib == "basic" then
-                skipped = skipped + 1
-              else
-                progn(
-                  count = count + 1
-                  lines = cons(sprintf(nil "I %s %s/%s %s| %s"
-                                       or(nm "?") or(mlib "?") or(mcell "?")
-                                       ag_instParams(inst) ag_instConns(inst))
-                               lines))))
-          foreach( term cv~>terminals
-            when( term~>name
-              pins = strcat(pins sprintf(nil "%s:%s " term~>name
-                                         or(ag_safe('getq(term 'direction)) "?")))))
-          lines = cons(strcat("PINS " pins) lines)
-          foreach( net cv~>nets
-            when( net~>name
-              nn = nn + 1
-              nets = strcat(nets net~>name " ")))
-          lines = cons(sprintf(nil "NETS %d %s" nn nets) lines)
-          lines = cons(sprintf(nil "COUNT instances=%d skipped_basic=%d" count skipped) lines)
-          when( ag_closeReads errset(dbClose(cv) nil))
-          ag_emit(reverse(lines))))))
+        ag_emit(lines))))
+
+procedure( ag_schSync(key lib cell view ver)
+  ;; The schematic mirror's check: is LIB/CELL/VIEW still what the laptop holds?
+  ;;
+  ;; KEY names one Bifrost session and VER the version of the copy it holds (0
+  ;; for none).  ag_mirror keeps, per session and cellview, the version and the
+  ;; lines last sent.  If the cellview still reads exactly as that copy and VER
+  ;; is its version, the answer is one line, "MIRROR same VER".  Otherwise it is
+  ;; "MIRROR changed N" and then every line as ag_getSch prints them, kept here
+  ;; as version N.  The text itself is compared, not a checksum of it, so no
+  ;; change goes unseen.  The cell is read as ag_getSch reads it; what is saved
+  ;; is sending back lines the laptop already has.
+  let( (lines slot held nv)
+    lines = ag_schLines(lib cell view)
+    slot = sprintf(nil "%s %s/%s/%s" key lib cell view)
+    held = ag_mirror[slot]
+    cond(
+      (null(lines)
+       ag_emit(list(sprintf(nil "cannot open %s/%s/%s for reading" lib cell view)) "ERR"))
+      (and(held car(held) == ver equal(cadr(held) lines))
+       ag_emit(list(sprintf(nil "MIRROR same %d" ver))))
+      (t
+       nv = if( held then car(held) + 1 else 1)
+       ag_mirror[slot] = list(nv lines)
+       ag_emit(cons(sprintf(nil "MIRROR changed %d" nv) lines))))))
 
 procedure( ag_getInst(lib cell inst @optional (view "schematic"))
   ;; Every CDF parameter of one instance, not just the whitelist.

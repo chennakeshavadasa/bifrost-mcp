@@ -87,7 +87,7 @@ anyone who asks that it is still an open port while it runs.
 
 1. ~~Make the repo public.~~ Done by 2026-12-05 (BACKLOG item 1).
 2. **Validate against real Virtuoso.** *Still the most important item.* None
-   of the 59 SKILL procedures, none of the generated OCEAN, no DRC/LVS, no
+   of the 61 SKILL procedures, none of the generated OCEAN, no DRC/LVS, no
    Maestro call has ever run against a real CIW. `docs/manual-test-checklist.md`
    is the script. Expect the first real session to be a debugging session.
 

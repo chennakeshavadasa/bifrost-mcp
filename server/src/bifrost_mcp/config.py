@@ -355,6 +355,22 @@ class PdkCfg:
 
 
 @dataclass
+class MirrorCfg:
+    """The schematic mirror: each schematic read, kept on the laptop (mirror.py).
+
+    A read is answered from the kept copy, with no call to Virtuoso, while
+    the copy was checked less than trust_s seconds ago and no tool that
+    could change a design has run since; otherwise one short call checks it
+    first. A change the designer makes in Virtuoso therefore shows at most
+    trust_s seconds late; fresh=true on a read always checks.
+    """
+
+    enabled: bool = True
+    #: Seconds a check against Virtuoso is trusted for. 0 checks every read.
+    trust_s: float = 10.0
+
+
+@dataclass
 class Config:
     connection: ConnectionCfg = field(default_factory=ConnectionCfg)
     typing: TypingCfg = field(default_factory=TypingCfg)
@@ -369,6 +385,7 @@ class Config:
     sharedfs: SharedFsCfg = field(default_factory=SharedFsCfg)
     clipboard: ClipboardCfg = field(default_factory=ClipboardCfg)
     farm: FarmCfg = field(default_factory=FarmCfg)
+    mirror: MirrorCfg = field(default_factory=MirrorCfg)
     points: dict[str, Point] = field(default_factory=dict)
     regions: dict[str, Region] = field(default_factory=dict)
     #: Saved per-machine setups. Calibration is specific to one desktop
@@ -547,6 +564,7 @@ class Config:
         fill(cfg.sharedfs, raw.get("sharedfs"))
         fill(cfg.clipboard, raw.get("clipboard"))
         fill(cfg.farm, raw.get("farm"))
+        fill(cfg.mirror, raw.get("mirror"))
         for name, p in (raw.get("points") or {}).items():
             cfg.points[name] = Point(int(p["x"]), int(p["y"]))
         for name, r in (raw.get("regions") or {}).items():

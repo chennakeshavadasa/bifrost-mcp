@@ -80,6 +80,9 @@ class Session:
         self.shell = RemoteShell(self.terminal, self.pixel, self.cfg,
                                  self.guard, self.journal)
         self.skill = SkillApi(self.ciw, self.guard)
+        from .mirror import Mirror
+        #: Each schematic read whole, kept and checked against Virtuoso.
+        self.mirror = Mirror(self.skill, self.cfg)
         from .relay import SkillRelay
         self.relay = SkillRelay()
         self.ciw.relay = self.relay
@@ -154,6 +157,13 @@ class Session:
                 "dry_run": self.cfg.safety.dry_run,
                 "confirm_writes": self.cfg.safety.confirm_writes,
                 "stopped": self.guard.stopped,
+            },
+            "schematic_mirror": {
+                "enabled": self.mirror.enabled,
+                "off_reason": self.mirror.off_reason,
+                "trust_s": self.cfg.mirror.trust_s,
+                "copies": len(self.mirror.copies),
+                "answers": dict(self.mirror.answers),
             },
             "config_path": str(self.cfg.path or default_config_path()),
             "next_step": self._next_step(missing_points, missing_regions),
@@ -606,12 +616,17 @@ class Session:
         self.transactions.open(name, tx)
         return tx
 
-    def read_circuit(self, lib: str, cell: str, view: str = "schematic"):
-        """Read a schematic exactly and turn it into a circuit graph."""
+    def read_circuit(self, lib: str, cell: str, view: str = "schematic", *,
+                     fresh: bool = False):
+        """Read a schematic exactly and turn it into a circuit graph.
+
+        The read goes through the schematic mirror: from its copy while that
+        is trusted, else checked against Virtuoso first (fresh=True always
+        checks).
+        """
         from .topology import Circuit
 
-        result = self.skill.get_schematic(lib, cell, view)
-        full = self.ciw.read_all_pages(result)
+        full = self.mirror.read(lib, cell, view, fresh=fresh)
         if not full.ok:
             raise VVError(f"could not read {lib}/{cell}: {full.status}\n{full.text}")
         circuit = Circuit.from_netlist(full.lines)
@@ -682,8 +697,10 @@ class Session:
             f'load(simplifyFilename("{path}"))', focus_point=point
         )
         self.journal.record("load_skill", path=path)
-        # It may be another Virtuoso now: learn its release again.
+        # It may be another Virtuoso now: learn its release again, and give
+        # the schematic mirror another try with this agent.il.
         self.ciw.forget_release()
+        self.mirror.reset()
         time.sleep(2.0)
         return {
             "loaded": path,

@@ -144,6 +144,15 @@ Machines a corner grid may be split across, and the licence rule.
 | `licence_command` | `''` | The lmstat command, if "lmstat -a" is not right at this site. |
 | `max_parallel` | `8` | Never more runs at once than this, however many licences are free. |
 
+## `mirror`
+
+The schematic mirror: each schematic read, kept on the laptop and checked against Virtuoso.
+
+| setting | default | what it is |
+|---|---|---|
+| `enabled` | `True` |  |
+| `trust_s` | `10.0` | Seconds a check against Virtuoso is trusted for. 0 checks every read. |
+
 ## `remote`
 
 Paths on the EDA machine.

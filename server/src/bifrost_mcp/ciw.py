@@ -83,6 +83,9 @@ class SkillResult:
     #: For a write, how the value that came back compared with the one asked
     #: for. None for reads.
     verification: "verify.Verification | None" = None
+    #: For a read through the schematic mirror (mirror.py): how it was
+    #: answered, the copy's version and how long ago it was checked.
+    mirror: dict | None = None
 
     @property
     def ok(self) -> bool:
@@ -105,6 +108,8 @@ class SkillResult:
         }
         if self.verification is not None:
             payload["verification"] = self.verification.as_dict()
+        if self.mirror is not None:
+            payload["mirror"] = self.mirror
         return payload
 
 
@@ -470,12 +475,17 @@ class Ciw:
         if first.pages <= 1:
             return first
         lines = list(first.lines)
+        seconds = first.seconds
         for n in range(2, min(first.pages, limit) + 1):
             nxt = self.page(n)
             lines.extend(nxt.lines)
+            seconds += nxt.seconds
+        # page is the last page read, so a complete answer does not say there
+        # is more to fetch, and one cut at the limit says where it stopped.
         merged = SkillResult(
-            token=first.token, status=first.status, page=1, pages=first.pages,
-            lines=lines, raw=first.raw, source=first.source, exact=first.exact,
+            token=first.token, status=first.status, page=min(first.pages, limit),
+            pages=first.pages, lines=lines, raw=first.raw, source=first.source,
+            exact=first.exact, seconds=seconds,
         )
         return merged
 

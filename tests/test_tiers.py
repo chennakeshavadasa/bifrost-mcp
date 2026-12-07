@@ -271,7 +271,7 @@ def test_compare_to_model_reads_a_table_row(server, monkeypatch) -> None:
 def test_review_and_operating_point_record_their_tiers(server, monkeypatch) -> None:
     circuit = SimpleNamespace(summary=lambda: {"description": "a test circuit"})
     monkeypatch.setattr(server.SESSION, "read_circuit",
-                        lambda lib, cell, view: (circuit, SimpleNamespace(exact=True)))
+                        lambda lib, cell, view, **kw: (circuit, SimpleNamespace(exact=True)))
     monkeypatch.setattr(server, "run_review", lambda c, o: [])
     out = json.loads(server.review_schematic("lib", "ota", block="lib/ota"))
     assert out["recorded"]["tier"] == "checks"

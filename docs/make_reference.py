@@ -225,6 +225,9 @@ def write_configuration() -> int:
          "RFB server cut text as a read channel."),
         ("farm", config_mod.FarmCfg,
          "Machines a corner grid may be split across, and the licence rule."),
+        ("mirror", config_mod.MirrorCfg,
+         "The schematic mirror: each schematic read, kept on the laptop and "
+         "checked against Virtuoso."),
         ("remote", config_mod.RemoteCfg, "Paths on the EDA machine."),
         ("ocr", config_mod.OcrCfg, "The indicative-only fallback read."),
     ]

@@ -8,7 +8,7 @@ talking to, keeps the answer, and acts on it.
 
 ```mermaid
 flowchart LR
-  A[agent.il<br/>59 procedures] -->|read once| D[dependency map<br/>67 functions, 646 call sites]
+  A[agent.il<br/>61 procedures] -->|read once| D[dependency map<br/>67 functions, 661 call sites]
   D --> L1[1. defined?<br/>fboundp, one call]
   D --> L2[2. documented arguments<br/>the release's SKILL Finder]
   D --> L3[3. behaviour, opt-in<br/>two cells in scratch]
@@ -33,7 +33,7 @@ in a message is never mistaken for a call) and finds:
 - for each function, every procedure that needs it, directly or through
   another procedure (`schCreatePin` is needed by `ag_buildCell` and so by
   `ag_makeCell`), and the code that runs while `agent.il` loads;
-- at each of the 646 call sites, how many arguments are passed. Three sites
+- at each of the 661 call sites, how many arguments are passed. Three sites
   pass infix arithmetic (`width + 1`) and are not counted.
 
 A call made only after checking `fboundp('name)` in the same procedure is

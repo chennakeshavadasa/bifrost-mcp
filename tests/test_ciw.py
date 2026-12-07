@@ -131,6 +131,11 @@ def test_pagination_is_reported_and_fetchable(tmp_path) -> None:
     everything = ciw.read_all_pages(first)
     assert len(everything.lines) == 96
     assert everything.lines[-1] == "lib_094"
+    # Read to the end, so nothing says there is more to fetch ...
+    assert everything.page == everything.pages == 3
+    # ... and a read cut at its limit says where it stopped.
+    cut = ciw.read_all_pages(ciw.run("ag_listLibs()"), limit=2)
+    assert len(cut.lines) == 80 and (cut.page, cut.pages) == (2, 3)
 
 
 def test_a_corrupted_expression_is_refused_by_virtuoso(tmp_path) -> None:

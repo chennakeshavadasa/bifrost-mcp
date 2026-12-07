@@ -80,7 +80,7 @@
 <text x="837.0" y="128.0" font-size="12" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif" font-style="italic">nothing installed</text>
 <rect x="1024.0" y="66.0" width="258.0" height="74.0" fill="#E1F2EA" stroke="#0F7B5F" stroke-width="2.0"/>
 <text x="1153.0" y="99.0" font-size="17" fill="#111111" text-anchor="middle" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">Virtuoso CIW</text>
-<text x="1153.0" y="120.0" font-size="13" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">agent.il, 59 procedures</text>
+<text x="1153.0" y="120.0" font-size="13" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">agent.il, 61 procedures</text>
 <rect x="692.0" y="182.0" width="290.0" height="74.0" fill="#E1F2EA" stroke="#0F7B5F" stroke-width="2.0"/>
 <text x="837.0" y="205.0" font-size="17" fill="#111111" text-anchor="middle" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">AGENT_PX</text>
 <text x="837.0" y="226.0" font-size="13" fill="#555555" text-anchor="middle" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">bytes as coloured cells</text>

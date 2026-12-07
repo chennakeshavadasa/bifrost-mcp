@@ -28,6 +28,10 @@ AG_SETPARAM = re.compile(
 AG_GETSCH = re.compile(
     r'^ag_getSch\("(?P<lib>[^"]*)" "(?P<cell>[^"]*)"(?: "(?P<view>[^"]*)")?\)$'
 )
+AG_SCHSYNC = re.compile(
+    r'^ag_schSync\("(?P<key>[^"]*)" "(?P<lib>[^"]*)" "(?P<cell>[^"]*)" '
+    r'"(?P<view>[^"]*)" (?P<ver>\d+)\)$'
+)
 AG_GETINST = re.compile(
     r'^ag_getInst\("(?P<lib>[^"]*)" "(?P<cell>[^"]*)" "(?P<inst>[^"]*)" '
     r'"(?P<view>[^"]*)"\)$'
@@ -44,6 +48,18 @@ def _format_from_skill(marker: str) -> str:
 
 HEADER_FMT = _format_from_skill("<<AG ")
 FOOTER_FMT = _format_from_skill("<<END ")
+
+
+def _sprintf_from_skill(marker: str) -> str:
+    """Pull one sprintf format string straight out of agent.il."""
+    match = re.search(r'sprintf\(nil "(' + re.escape(marker) + r'[^"]*)"', AGENT_IL)
+    if not match:
+        raise AssertionError(f"agent.il no longer has a sprintf starting {marker!r}")
+    return match.group(1)
+
+
+MIRROR_SAME_FMT = _sprintf_from_skill("MIRROR same ")
+MIRROR_CHANGED_FMT = _sprintf_from_skill("MIRROR changed ")
 
 
 def unescape_skill_string(value: str) -> str:
@@ -95,6 +111,13 @@ class FakeVirtuoso:
     refuse: set = field(default_factory=set)
     #: Stand in for a CDF callback that overrides whatever it is given.
     clamp_to: str | None = None
+    #: The schematic mirror's copies, as agent.il's ag_mirror keeps them:
+    #: "key lib/cell/view" -> (version, lines).
+    mirror: dict = field(default_factory=dict)
+    #: Cells ("lib/cell") that cannot be opened.
+    missing: set = field(default_factory=set)
+    #: Procedures this agent.il does not have (an older one), by name.
+    undefined: set = field(default_factory=set)
 
     def feed(self, line: str) -> None:
         line = line.strip()
@@ -125,6 +148,11 @@ class FakeVirtuoso:
         self._evaluate(expr)
 
     def _evaluate(self, expr: str) -> None:
+        name = expr.split("(", 1)[0]
+        if name in self.undefined:
+            # What ag_rq answers when evaluating the call raises an error.
+            self._emit(["SKILL error:", f"*Error* eval: undefined function - {name}"], "ERR")
+            return
         if match := AG_PAGE.match(expr):
             # Mirrors agent.il: ag_page republishes an existing result and
             # counts as having emitted, so ag_rq must not overwrite it.
@@ -165,8 +193,28 @@ class FakeVirtuoso:
                           if k not in ("master", "conns")]
                        + [f"CONN {device.get('conns', '')}"])
         elif match := AG_GETSCH.match(expr):
-            self._emit(self.netlist(match.group("lib"), match.group("cell"),
-                                    match.group("view") or "schematic"))
+            lib, cell = match.group("lib"), match.group("cell")
+            view = match.group("view") or "schematic"
+            if f"{lib}/{cell}" in self.missing:
+                self._emit([f"cannot open {lib}/{cell}/{view} for reading"], "ERR")
+                return
+            self._emit(self.netlist(lib, cell, view))
+        elif match := AG_SCHSYNC.match(expr):
+            # agent.il's ag_schSync: compare the cell with the copy kept for
+            # this session; one line if it is the same, else every line.
+            lib, cell, view = match.group("lib"), match.group("cell"), match.group("view")
+            if f"{lib}/{cell}" in self.missing:
+                self._emit([f"cannot open {lib}/{cell}/{view} for reading"], "ERR")
+                return
+            lines = self.netlist(lib, cell, view)
+            slot = f"{match.group('key')} {lib}/{cell}/{view}"
+            held, ver = self.mirror.get(slot), int(match.group("ver"))
+            if held and held[0] == ver and held[1] == lines:
+                self._emit([MIRROR_SAME_FMT % ver])
+            else:
+                version = held[0] + 1 if held else 1
+                self.mirror[slot] = (version, lines)
+                self._emit([MIRROR_CHANGED_FMT % version] + lines)
         elif expr.startswith("ag_checkAndSave"):
             self._emit(["CHECKSAVE ok", "schCheck (0 0)", "saved"])
         elif "ag_refuse" in expr:

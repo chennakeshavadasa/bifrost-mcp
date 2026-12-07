@@ -82,6 +82,25 @@ def _dump(payload: Any) -> str:
     return json.dumps(payload, indent=2, default=str, ensure_ascii=False)
 
 
+#: Tools that cannot change a design. Running one leaves the schematic
+#: mirror's copies trusted (mirror.py). Every other tool, a write and a SKILL
+#: call or shell command of the agent's own included, ends that trust before
+#: it runs and after, so the next read checks with Virtuoso first.
+MIRROR_KEEPS = frozenset({
+    # the session and the screen
+    "status", "vnc_screenshot", "list_calibration", "transport_status",
+    "journal_tail",
+    # reads of the design
+    "list_libs", "list_cells", "list_views", "get_schematic", "get_instance",
+    "get_hierarchy", "get_symbol", "get_layout", "get_cell_properties",
+    "virtuoso_version", "skill_page", "read_output", "cat_file",
+    # analysis on the laptop, of those reads
+    "analyse_circuit", "review_schematic", "topology_options",
+    "manifest_from_schematic", "small_signal", "tx_list", "tx_diff",
+    "verification_status",
+})
+
+
 def guarded(fn: Callable[..., Any]) -> Callable[..., Any]:
     """Turn our exceptions into something the agent can act on.
 
@@ -89,10 +108,17 @@ def guarded(fn: Callable[..., Any]) -> Callable[..., Any]:
     which is how inspect.signature -- and therefore FastMCP's schema
     generation -- still sees the real parameters. Without it every tool would
     advertise an empty argument schema and silently accept nothing.
+
+    It also keeps the schematic mirror honest: a tool not in MIRROR_KEEPS
+    makes every kept copy check with Virtuoso before it is used again.
     """
+    keeps = fn.__name__ in MIRROR_KEEPS
 
     @functools.wraps(fn)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
+        mirror = None if keeps else getattr(SESSION, "mirror", None)
+        if mirror is not None:
+            mirror.distrust()
         try:
             return fn(*args, **kwargs)
         except VVError as exc:
@@ -101,6 +127,9 @@ def guarded(fn: Callable[..., Any]) -> Callable[..., Any]:
         except Exception as exc:  # noqa: BLE001
             log.exception("%s failed", fn.__name__)
             return f"[internal_error] {type(exc).__name__}: {exc}"
+        finally:
+            if mirror is not None:
+                mirror.distrust()
 
     return wrapper
 
@@ -990,12 +1019,19 @@ def list_views(lib: str, cell: str) -> str:
 @mcp.tool()
 @guarded
 def get_schematic(lib: str, cell: str, view: str = "schematic",
-                  all_pages: bool = True) -> str:
-    """Dump a schematic: one line per instance, with parameters and nets."""
-    result = SESSION.skill.get_schematic(lib, cell, view)
+                  all_pages: bool = True, fresh: bool = False) -> str:
+    """Dump a schematic: one line per instance, with parameters and nets.
+
+    Read whole (all_pages), the cell is kept in the schematic mirror and
+    answered from that copy, with no call to Virtuoso, while its last check
+    is under mirror.trust_s seconds old (10 by default) and no tool that
+    could change a design has run since; otherwise one short call checks it
+    first. The "mirror" field says which, and how old the check is. Pass
+    fresh=true to check now, e.g. after the designer says they changed it.
+    """
     if all_pages:
-        result = SESSION.ciw.read_all_pages(result)
-    return _result(result)
+        return _result(SESSION.mirror.read(lib, cell, view, fresh=fresh))
+    return _result(SESSION.skill.get_schematic(lib, cell, view))
 
 
 @mcp.tool()
@@ -2028,18 +2064,23 @@ if __name__ == "__main__":
 # ------------------------------------------------- circuit understanding
 @mcp.tool()
 @guarded
-def analyse_circuit(lib: str, cell: str, view: str = "schematic") -> str:
+def analyse_circuit(lib: str, cell: str, view: str = "schematic",
+                    fresh: bool = False) -> str:
     """Read a schematic and return it as a circuit, not a device list.
 
     Identifies differential pairs, current mirrors (with their ratios),
     cascodes, bias nets, supplies and output devices, so you can reason about
     the topology instead of re-deriving it from the netlist every time.
-    Costs one read; all the analysis happens locally.
+    Costs one read, often none: the read goes through the schematic mirror as
+    get_schematic's does (fresh=true checks with Virtuoso first). All the
+    analysis happens locally.
     """
-    circuit, result = SESSION.read_circuit(lib, cell, view)
+    circuit, result = SESSION.read_circuit(lib, cell, view, fresh=fresh)
     payload = circuit.summary()
     payload["read_via"] = result.source
     payload["exact"] = result.exact
+    if getattr(result, "mirror", None) is not None:
+        payload["mirror"] = result.mirror
     return _dump(payload)
 
 
@@ -2063,7 +2104,7 @@ def _findings_status(counts: dict) -> str:
 @guarded
 def review_schematic(lib: str, cell: str, view: str = "schematic",
                      min_length: float | None = None,
-                     block: str | None = None) -> str:
+                     block: str | None = None, fresh: bool = False) -> str:
     """Review a schematic for the mistakes that cost silicon.
 
     Checks matching on differential pairs, how current-mirror ratios are
@@ -2075,14 +2116,18 @@ def review_schematic(lib: str, cell: str, view: str = "schematic",
     Pass min_length (in metres, e.g. 1.5e-07) to use the real process minimum
     rather than inferring it from the design. Name the block (its lib/cell)
     to record the result as its "checks" tier; high or medium findings leave
-    it open until fixed, or accepted by the designer with record_tier.
+    it open until fixed, or accepted by the designer with record_tier. The
+    read goes through the schematic mirror as get_schematic's does;
+    fresh=true checks with Virtuoso first.
     """
-    circuit, result = SESSION.read_circuit(lib, cell, view)
+    circuit, result = SESSION.read_circuit(lib, cell, view, fresh=fresh)
     options = ReviewOptions(min_length=min_length) if min_length else ReviewOptions()
     payload = summarise(run_review(circuit, options))
     payload["cell"] = f"{lib}/{cell}/{view}"
     payload["description"] = circuit.summary()["description"]
     payload["exact"] = result.exact
+    if getattr(result, "mirror", None) is not None:
+        payload["mirror"] = result.mirror
     if not result.exact:
         payload["warning"] = (
             "this review is based on an OCR read, so the numbers in it are not "

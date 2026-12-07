@@ -195,7 +195,7 @@ c2x, c2w = CX + 352, 258
 card(*place("xterm", c1x, PY_ + 42, c1w, 74), GREEN, GREEN_FILL, "xterm",
      "ag_px.sh · remote shell", "nothing installed", ts=17)
 card(*place("ciw", c2x, PY_ + 42, c2w, 74), GREEN, GREEN_FILL, "Virtuoso CIW",
-     "agent.il, 59 procedures", ts=17)
+     "agent.il, 61 procedures", ts=17)
 card(*place("px", c1x, PY_ + 158, c1w, 74), GREEN, GREEN_FILL, "AGENT_PX",
      "bytes as coloured cells", "CRC-verified", ts=17)
 card(*place("files", c2x, PY_ + 158, c2w, 74), GREEN, GREEN_FILL, "Files",
