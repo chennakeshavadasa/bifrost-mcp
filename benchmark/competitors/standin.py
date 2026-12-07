@@ -21,6 +21,18 @@ Replies, the same for every tool:
 * anything else           -> ``t`` (``True`` for skillbridge, whose SKILL
   side hands Python its values in Python's syntax)
 
+For Bifrost only, three more, for timing the schematic mirror
+(benchmark/tasks/mirror.py):
+
+* ``ag_getSch(lib cell view)`` -> the lines agent.il's ``ag_getSch`` prints for
+  a made-up cell ``bench_N`` of N transistors (``bench_cell``), as many lines
+  as agent.il would emit, not one wrapped value
+* ``ag_schSync(key lib cell view ver)`` -> agent.il's ``ag_schSync``: ``MIRROR
+  same VER`` when the cell still reads as the copy kept for that key at that
+  version, else ``MIRROR changed N`` and every line, kept as version N
+* ``benchEdit(lib cell)`` -> the designer changes the cell (each edit widens
+  M1 by a micron); the answer is how many edits the cell has had
+
 For Bifrost, the stand-in also does what agent.il does around the value:
 it evaluates only an ``ag_rq`` line, checks the expression's Adler-32
 checksum first (``ag_rq``), wraps the printed value into lines 108 columns
@@ -55,6 +67,10 @@ ALPHABET = (string.ascii_letters + string.digits).encode()
 BYTES = re.compile(rb"benchBytes\(\s*(\d+)\s*\)")
 MANY = re.compile(rb"benchMany\(\s*([\d\s]*?)\s*\)")
 PLUS = re.compile(rb"plus\(\s*1\s+1\s*\)")
+GETSCH = re.compile(rb'^ag_getSch\("([^"]*)" "([^"]*)"(?: "([^"]*)")?\)$')
+SCHSYNC = re.compile(rb'^ag_schSync\("([^"]*)" "([^"]*)" "([^"]*)" "([^"]*)" (\d+)\)$')
+EDIT = re.compile(rb'^benchEdit\("([^"]*)" "([^"]*)"\)$')
+BENCH_CELL = re.compile(rb"^bench_(\d+)$")
 
 
 def payload(n: int) -> bytes:
@@ -118,9 +134,68 @@ def wrap(text: bytes, width: int = PAGE_COLS) -> list[bytes]:
     return out
 
 
+def bench_cell(lib: bytes, cell: bytes, view: bytes, edits: int) -> list[bytes] | None:
+    """The lines agent.il's ag_schLines prints for the made-up cell ``bench_N``
+    (N transistors in a chain, each on its own nets) after *edits* changes by
+    the designer, each widening M1 by a micron; None for any other cell, as
+    for a cell that cannot be opened. Same layout as agent.il: the SCH line,
+    one ``I`` line per instance, PINS, NETS, COUNT."""
+    found = BENCH_CELL.match(cell)
+    if not found or lib != b"demo_lib" or view != b"schematic":
+        return None
+    n = int(found.group(1))
+    lines = [b"SCH %s/%s/%s" % (lib, cell, view)]
+    for i in range(1, n + 1):
+        kind, rail = (b"nmos", b"VSS") if i % 2 else (b"pmos", b"VDD")
+        width = 4 + edits if i == 1 else 4
+        lines.append(b"I M%d pdk_lib/%s w=%du l=1u nf=2 m=1 | D=n%d G=n%d S=%s B=%s "
+                     % (i, kind, width, i, i + 1, rail, rail))
+    lines.append(b"PINS inp:input inn:input out:output vb:input "
+                 b"VDD:inputOutput VSS:inputOutput ")
+    lines.append(b"NETS %d %s" % (n + 3, b"".join(b"n%d " % i for i in range(1, n + 2))
+                                  + b"VDD VSS "))
+    lines.append(b"COUNT instances=%d skipped_basic=0" % n)
+    return lines
+
+
+def bifrost_schematic(expr: bytes, state: dict) -> tuple[bytes, list[bytes]] | None:
+    """agent.il's ag_getSch, ag_schSync and the designer's edit, on the
+    made-up cells; None for any other expression. *state*: each cell's edit
+    count, and the copies ag_schSync keeps per key (agent.il's ag_mirror)."""
+    edits = state.setdefault("edits", {})
+    kept = state.setdefault("mirror", {})
+    sch = GETSCH.match(expr)
+    sync = SCHSYNC.match(expr)
+    edit = EDIT.match(expr)
+    if sch:
+        lib, cell, view = sch.group(1), sch.group(2), sch.group(3) or b"schematic"
+    elif sync:
+        lib, cell, view = sync.group(2), sync.group(3), sync.group(4)
+    elif edit:
+        cell = edit.group(1) + b"/" + edit.group(2)
+        edits[cell] = edits.get(cell, 0) + 1
+        return b"OK", [b"%d" % edits[cell]]
+    else:
+        return None
+    lines = bench_cell(lib, cell, view, edits.get(lib + b"/" + cell, 0))
+    if lines is None:
+        return b"ERR", [b"cannot open %s/%s/%s for reading" % (lib, cell, view)]
+    if sch:
+        return b"OK", lines
+    slot = (sync.group(1), lib, cell, view)
+    ver = int(sync.group(5))
+    held = kept.get(slot)
+    if held and held[0] == ver and held[1] == lines:
+        return b"OK", [b"MIRROR same %d" % ver]
+    version = held[0] + 1 if held else 1
+    kept[slot] = (version, lines)
+    return b"OK", [b"MIRROR changed %d" % version] + lines
+
+
 def bifrost_replier():
     """agent.il's ag_relayServe, ag_rq and ag_relayReply, with the fixed values."""
     current = [b"load"]                         # ag_curTok: the last call's token
+    state: dict = {}                            # the made-up cells (bifrost_schematic)
 
     def reply(line: bytes) -> bytes:
         found = RQ.match(line)
@@ -134,7 +209,7 @@ def bifrost_replier():
                     b"checksum mismatch: the expression was corrupted in transit; "
                     b"it was NOT evaluated"]
             else:
-                status, lines = b"OK", wrap(value(expr))
+                status, lines = bifrost_schematic(expr, state) or (b"OK", wrap(value(expr)))
         tok = current[0]
         return (b"AGRS %s %s %d\n" % (tok, status, len(lines))
                 + b"".join(x + b"\n" for x in lines) + b"AGEND %s\n" % tok)
