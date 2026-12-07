@@ -1809,6 +1809,266 @@ and the wave then succeeds or fails as one expression. Calling the other
 tools from several threads at once was not tried.{closed_limits}"""
 
 
+# ------------------------------------------------------------ the schematic mirror
+#: Each way of reading in the mirror's review, in the order the picture and
+#: the table show them.
+MIRROR_LANES = (("Bifrost", "mirror"), ("Bifrost", "mirror, every read checked"),
+                ("Bifrost", "no mirror"), ("virtuoso-bridge-lite", "each read"),
+                ("skillbridge", "each read"))
+MIRROR_WAYS = {"mirror": "mirror on", "mirror, every read checked": "every read checked",
+               "no mirror": "mirror off", "each read": "keeps nothing"}
+#: How Bifrost answered a read, as the mirror reports it ("plain": the mirror off).
+MIRROR_ANSWERS = (("copy", "mirror", "from the copy, no call"),
+                  ("same", "mirror", "checked, unchanged: one line back"),
+                  ("read", "mirror", "read whole: the first, or changed"),
+                  ("plain", "no mirror", "mirror off: read whole"))
+
+
+def _mirror_far(m: dict) -> int:
+    return max(c["rtt_ms"] for c in m["conditions"])
+
+
+def _mirror_row(m: dict, rtt: int, tool: str, way: str) -> dict | None:
+    return next((r for r in m["rows"] if (r["rtt_ms"], r["tool"], r["way"]) == (rtt, tool, way)),
+                None)
+
+
+def _per_read(m: dict, rtt: int, answer: str, way: str) -> float | None:
+    r = _mirror_row(m, rtt, "Bifrost", way)
+    got = (r or {}).get("per_read_ms", {}).get(answer)
+    return got["median"] if got else None
+
+
+def _size(n: float) -> str:
+    """Answer bytes for running text: kB below a megabyte, else MB."""
+    return f"{n / 1e6:.1f} MB" if n >= 1e6 else f"{n / 1e3:.0f} kB" if n >= 1e4 else \
+        f"{n / 1e3:.1f} kB"
+
+
+def _ms_fine(x: float) -> str:
+    """Milliseconds, with the digits a time well under one needs."""
+    return f"{x:.3f}" if x < 0.1 else _ms(x)
+
+
+def mirror_rows(m: dict) -> list[dict]:
+    rows = []
+    for c in m["conditions"]:
+        for tool, way in MIRROR_LANES:
+            r = _mirror_row(m, c["rtt_ms"], tool, way)
+            if not r:
+                continue
+            a = r["answers"]
+            rows.append({"rtt_ms": r["rtt_ms"], "tool": tool, "way": way, "how": r["how"],
+                         "reads": r["reads"], "from_copy": a.get("copy", 0),
+                         "checked_unchanged": a.get("same", 0),
+                         "read_whole": a.get("read", 0) + a.get("plain", 0),
+                         "calls": r["calls"], "answer_bytes": r["answer_bytes"],
+                         "n": r["n"], "median_ms": r["median_ms"], "min_ms": r["min_ms"],
+                         "max_ms": r["max_ms"], "errors": r["errors"]})
+    return rows
+
+
+def mirror_figure(m: dict, path: Path) -> None:
+    """The review over the delayed link, a bar per way of reading; then one
+    read, by how Bifrost answered it."""
+    far, s, cell = _mirror_far(m), m["session"], m["cell"]
+    reads = s["turns"] * s["reads_per_turn"]
+    left, way_x, base, bar_max = 16, 168, 300, 200
+    title = f"Reading one cell again and again, over a {far} ms round trip"
+    body = [f"<text x='{left}' y='30' font-size='17' font-weight='bold' fill='{INK}'>"
+            f"{_esc(title)}</text>",
+            f"<text x='{left}' y='52' fill='{INK_2}'>A review of {s['turns']} turns, "
+            f"{s['reads_per_turn']} reads of a {cell['bytes'] / 1e3:.0f} kB cell in each: "
+            f"{reads} reads. Median of {m['repeats']} runs. Shorter is faster.</text>",
+            f"<text x='{left}' y='70' fill='{INK}'>Against a stand-in Virtuoso, not a real "
+            "one.</text>"]
+    desc = []
+    y = 108
+    body.append(f"<text x='{left}' y='{y}' font-weight='bold' fill='{INK}'>The whole review"
+                f"<tspan font-weight='normal' fill='{INK_2}'>: the {reads} reads' time, added "
+                "up</tspan></text>")
+    lanes = [lane for lane in MIRROR_LANES if _mirror_row(m, far, *lane)]
+    top_v = max(_mirror_row(m, far, *lane)["median_ms"] for lane in lanes)
+    body.append(f"<line x1='{base}' x2='{base}' y1='{y + 8}' y2='{y + 8 + 24 * len(lanes)}' "
+                f"stroke='{HAIR}'/>")
+    shown = None
+    for j, (tool, way) in enumerate(lanes):
+        cy = y + 20 + j * 24
+        r = _mirror_row(m, far, tool, way)
+        v = r["median_ms"]
+        if tool != shown:
+            body.append(f"<text x='{left}' y='{cy + 4.5:.1f}' fill='{INK}'>{tool}</text>")
+            shown = tool
+        body.append(f"<text x='{way_x}' y='{cy + 4.5:.1f}' fill='{INK_2}'>"
+                    f"{MIRROR_WAYS[way]}</text>")
+        length = max(3.0, bar_max * v / top_v)
+        extra = f", {r['calls']} calls, {_size(r['answer_bytes'])}"
+        tip = f"{tool}, {MIRROR_WAYS[way]}: {_ms(v)} ms{extra}"
+        body.append(f"<path d='{_rounded_bar(base, cy - 7, length)}' "
+                    f"fill='{TOOL_COLOURS[tool]}'><title>{_esc(tip)}</title></path>")
+        body.append(f"<text x='{base + length + 8:.1f}' y='{cy + 4.5:.1f}' fill='{INK}'>"
+                    f"{_ms(v)} ms<tspan fill='{INK_2}'>{_esc(extra)}</tspan></text>")
+        desc.append(f"The whole review, {tip}")
+    y += 8 + 24 * len(lanes) + 34
+    body.append(f"<text x='{left}' y='{y}' font-weight='bold' fill='{INK}'>One read, by how "
+                f"Bifrost answered it<tspan font-weight='normal' fill='{INK_2}'>: median of "
+                "every such read</tspan></text>")
+    kinds = [(k, w, label, _per_read(m, far, k, w)) for k, w, label in MIRROR_ANSWERS]
+    kinds = [x for x in kinds if x[3] is not None]
+    top_k = max(v for *_, v in kinds)
+    body.append(f"<line x1='{base}' x2='{base}' y1='{y + 8}' y2='{y + 8 + 24 * len(kinds)}' "
+                f"stroke='{HAIR}'/>")
+    for j, (_kind, _way, label, v) in enumerate(kinds):
+        cy = y + 20 + j * 24
+        body.append(f"<text x='{left}' y='{cy + 4.5:.1f}' fill='{INK}'>{_esc(label)}</text>")
+        length = max(3.0, bar_max * v / top_k)
+        tip = f"One read, {label}: {_ms_fine(v)} ms"
+        body.append(f"<path d='{_rounded_bar(base, cy - 7, length)}' "
+                    f"fill='{TOOL_COLOURS['Bifrost']}'><title>{_esc(tip)}</title></path>")
+        body.append(f"<text x='{base + length + 8:.1f}' y='{cy + 4.5:.1f}' fill='{INK}'>"
+                    f"{_ms_fine(v)} ms</text>")
+        desc.append(tip)
+    y += 8 + 24 * len(kinds) + 34
+    _legend(body, left, y)
+    notes = [(INK_2, "Calls: requests that reached Virtuoso. kB, MB: the answer text that came "
+                     "back."),
+             (INK_2, f"The gaps between reads are assumed: {s['reads_per_turn']} reads a turn, "
+                     f"{s['read_gap_s']:g} s apart, turns {s['turn_gap_s']:g} s apart;\nthe "
+                     f"mirror trusts a check for {m['session']['trust_s']['mirror']:g} s. The "
+                     f"designer changes the cell before turn {s['edit_before_turn']}."),
+             (INK_2, "The stand-in answers at once: Virtuoso's own time to read the cell, "
+                     "which a check\npays just as a read does, is not in these times.")]
+    y = _notes(body, left, y + 26, notes)
+    out = _svg(FIG_W, y - 8, "fig-mirror", title, ". ".join(desc) + ".")
+    path.write_text("\n".join(out + body + ["</svg>"]) + "\n")
+
+
+def mirror_table(m: dict) -> str:
+    rtts = [c["rtt_ms"] for c in m["conditions"]]
+    head = " | ".join("Loopback" if r == 0 else f"{r} ms round trip" for r in rtts)
+    lines = [f"| Tool | Way | Reads: from the copy / checked, unchanged / read whole | "
+             f"Calls to Virtuoso | Answer bytes | {head} | Reads with an error |",
+             "|---|---|---|---|---|" + "---|" * len(rtts) + "---|"]
+    for tool, way in MIRROR_LANES:
+        rows = [_mirror_row(m, r, tool, way) for r in rtts]
+        if not all(rows):
+            continue
+        a = rows[0]["answers"]
+        whole = a.get("read", 0) + a.get("plain", 0)
+        times = " | ".join(f"{_ms(r['median_ms'])} ms ({_ms(r['min_ms'])} to "
+                           f"{_ms(r['max_ms'])})" for r in rows)
+        errors = sum(r["errors"] for r in rows)
+        reads = sum(r["reads"] * r["n"] for r in rows)
+        lines.append(f"| {tool} | {MIRROR_WAYS[way]} | {a.get('copy', 0)} / {a.get('same', 0)} / "
+                     f"{whole} | {rows[0]['calls']} | {rows[0]['answer_bytes']:,} | {times} | "
+                     f"{errors} of {reads:,} |")
+    per = ["| One read (Bifrost), answered | " + " | ".join(
+               "Loopback" if r == 0 else f"{r} ms round trip" for r in rtts) + " |",
+           "|---|" + "---|" * len(rtts)]
+    for kind, way, label in MIRROR_ANSWERS:
+        cells = [(_mirror_row(m, r, "Bifrost", way) or {}).get("per_read_ms", {}).get(kind)
+                 for r in rtts]
+        if not all(cells):
+            continue
+        per.append(f"| {label} | " + " | ".join(
+            f"{_ms_fine(c['median'])} ms ({c['n']:,} reads)" for c in cells) + " |")
+    return "\n".join(lines) + "\n\n" + "\n".join(per)
+
+
+def mirror_section(m: dict, n: int, comp_n: int | None) -> str:
+    far, s, cell, env = _mirror_far(m), m["session"], m["cell"], m["environment"]
+    commit = m["tools"]["Bifrost"]["commit"][:7]
+    dirty = m["tools"]["Bifrost"].get("uncommitted_changes")
+    reads = s["turns"] * s["reads_per_turn"]
+
+    def row(tool: str, way: str, rtt: int = far) -> dict:
+        return _mirror_row(m, rtt, tool, way)
+
+    on, checked, off = (row("Bifrost", w) for w in ("mirror", "mirror, every read checked",
+                                                    "no mirror"))
+    vbl, sb = row("virtuoso-bridge-lite", "each read"), row("skillbridge", "each read")
+    on0, off0 = row("Bifrost", "mirror", 0), row("Bifrost", "no mirror", 0)
+    a = on["answers"]
+    copy, same = _per_read(m, far, "copy", "mirror"), _per_read(m, far, "same", "mirror")
+    whole, plain = _per_read(m, far, "read", "mirror"), _per_read(m, far, "plain", "no mirror")
+    saved = 100 * (1 - on["median_ms"] / off["median_ms"])
+    saved_checked = 100 * (1 - checked["median_ms"] / off["median_ms"])
+    saved0 = 100 * (1 - on0["median_ms"] / off0["median_ms"])
+    wrong = sum(r["errors"] for r in m["rows"])
+    total = sum(r["reads"] * r["n"] for r in m["rows"])
+    pages = -(-cell["lines"] // 40)
+    where = f"section {comp_n}" if comp_n else "the competitor benchmark"
+    return f"""## {n}. The schematic mirror: one cell read again and again
+
+**Question.** Every Bifrost tool that reasons about a circuit reads the cell
+whole, and an agent reviewing a cell reads it many times. How much of that
+does the schematic mirror (`docs/mirror.md`) save, and does a change the
+designer makes in Virtuoso still show?
+
+**Setup.** A scripted review of one cell: {s['turns']} turns, {s['reads_per_turn']}
+reads of the cell in each, {s['read_gap_s']:g} s apart, and turns {s['turn_gap_s']:g} s
+apart, longer than the mirror's {s['trust_s']['mirror']:g} s trust window, so each
+turn's first read checks the copy against Virtuoso. Before turn
+{s['edit_before_turn']} the designer changes the cell in Virtuoso, not through
+Bifrost, so the mirror is not told. The gaps are assumptions: the mirror's
+clock is stepped by them, not waited out, and only the reads are timed. The
+cell is the stand-in's made-up `{cell['name'].split('/')[1]}`: 280 transistors,
+{cell['lines']} lines and {cell['bytes']:,} bytes as `ag_getSch` prints them, the size
+the task race assumes for a cell's instances. Bifrost read it through
+`Mirror.read`, which every tool that reads a circuit calls, three ways:
+**mirror on** (its default trust window); **every read checked**
+(`mirror.trust_s = 0`), the case where no two of the agent's reads fall
+inside the window; and **mirror off**, `ag_getSch` every read, as before the
+mirror; all over its default path, the SKILL relay over SSH (paramiko).
+virtuoso-bridge-lite and skillbridge keep nothing, so each of their reads
+brought the whole cell (`benchBytes({cell['bytes']})`, as the task race reads a
+cell). The rig of {where}: loopback, and {far} ms of round trip added by
+`delay.py`. {m['repeats']} runs of each review, interleaved. Every answer was
+checked outside the timed part: Bifrost's lines against the cell as the
+stand-in held it after the edits so far, and how the mirror answered each
+read against the script; the other tools' answers byte for byte. Bifrost
+commit {commit}{' (with changes not yet committed)' if dirty else ''}; {env['date']}.
+
+![Reading one cell again and again, through each tool](figures/mirror.svg)
+
+*Above: median time of the whole review over a {far} ms round trip, a bar per
+tool and way of reading (Bifrost blue, virtuoso-bridge-lite orange,
+skillbridge green), with the calls that reached Virtuoso and the answer text
+that came back. Below: one Bifrost read, by how it was answered. Against a
+stand-in Virtuoso, not a real one.*
+
+**Reading.** Over {far} ms, the review's {reads} reads took Bifrost
+{_ms(on['median_ms'])} ms with the mirror on and {_ms(off['median_ms'])} ms with it off,
+{saved:.0f} % less: {on['calls']} calls to Virtuoso instead of {off['calls']}, and
+{_size(on['answer_bytes'])} of answers instead of {_size(off['answer_bytes'])}. The
+{a.get('copy', 0)} reads inside the trust window came from the copy, with no
+call, in {_ms_fine(copy)} ms each. The first read of each other turn checked the
+copy in one call whose answer was one line ({_ms(same)} ms, against
+{_ms(plain)} ms for a read of the whole cell with the mirror off). The first
+read, and the first after the designer's change, brought the cell whole
+({_ms(whole)} ms): the change showed at the first read after it, as the script
+required. With every read checked, the review took {_ms(checked['median_ms'])} ms,
+{saved_checked:.0f} % less than with the mirror off: what is saved then is only
+the transfer. On loopback the mirror on saved {saved0:.0f} %
+({_ms(on0['median_ms'])} against {_ms(off0['median_ms'])} ms). Keeping nothing,
+skillbridge took {_ms(sb['median_ms'])} ms and virtuoso-bridge-lite
+{_ms(vbl['median_ms'])} ms over {far} ms. {wrong} of {total:,} reads were wrong.
+
+{mirror_table(m)}
+
+**What this does not show.** The stand-in answers at once. In Virtuoso a
+check reads the cell just as a read does, so Virtuoso's own time to read it
+adds to every read but those answered from the copy, which then save more
+than here. The gaps between reads are assumed: how many reads fall inside
+the trust window decides the saving, between the rows "mirror on" and
+"every read checked". A change the designer makes shows at the next check,
+up to the trust window late; the script makes its change between turns, so
+that delay is not in it. Over VNC a read is a typed call and a page read for
+every 40 lines (this cell: {pages} pages) and a check is one page; the rig has no
+CIW, so that case is not timed. The mirror has not run against a real
+Virtuoso (`docs/manual-test-checklist.md`, section 7u)."""
+
+
 # ------------------------------------------------------------------ report
 def write_csv(path: Path, rows: list[dict]) -> None:
     with path.open("w", newline="") as fh:
@@ -1864,7 +2124,8 @@ def _sky_reading(sky: dict) -> str:
 
 
 def report(opt: dict, hs: dict, sky: dict | None, before: dict | None,
-           ch: dict | None, comp: dict | None = None, tasks: dict | None = None) -> str:
+           ch: dict | None, comp: dict | None = None, tasks: dict | None = None,
+           mirror: dict | None = None) -> str:
     opt_table, f = optimiser_table(opt)
     hs_table, _ = highsigma_table(hs)
     o5, b5 = f[("ota_5t", "pattern_search")], f[("ota_5t", "bayesian")]
@@ -1901,6 +2162,11 @@ def report(opt: dict, hs: dict, sky: dict | None, before: dict | None,
             "tool, with no model, over SSH and (the review) with SSH closed; against a "
             "stand-in Virtuoso, not a real one |"
             if tasks else "not measured yet | |")),
+        ("| The schematic mirror: one cell read again and again over a review | "
+         + ("measured, loopback and a 20 ms round trip | a scripted review through Bifrost "
+            "with the mirror on, every read checked and off, and through the other two "
+            "tools; against a stand-in Virtuoso, not a real one |"
+            if mirror else "not measured yet | |")),
     ]
     out = ["""# Bifrost benchmark: what is measured so far
 
@@ -2228,7 +2494,11 @@ own pages:
 {competitor_table()}""")
 
     if tasks:
-        out.append(task_race_section(tasks, n + 1, comp_n))
+        n += 1
+        out.append(task_race_section(tasks, n, comp_n))
+    if mirror:
+        n += 1
+        out.append(mirror_section(mirror, n, comp_n))
 
     out.append("""## Reproduce
 
@@ -2242,6 +2512,7 @@ PYTHONPATH=server/src python3 benchmark/channels/bench.py 3
 tests/integration/rig.sh stop
 taskset -c 0,1 /opt/bench/venv/bin/python benchmark/competitors/bench.py --vbl <dir> --skillbridge <dir> --key <key>
 taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/race.py --vbl <dir> --skillbridge <dir> --key <key>
+taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/mirror.py --vbl <dir> --skillbridge <dir> --key <key>
 python3 benchmark/summarise.py
 ```
 """)
@@ -2297,6 +2568,14 @@ def web_page(report_text: str) -> str:
                       rest, count=1, flags=re.M | re.S)
     if "The task race" in rest and not n:
         raise SystemExit("the task race's table was not found for the site page")
+    # The mirror's two tables too: the figure carries the 20 ms numbers.
+    rest, n = re.subn(r"^(\| Tool \| Way \| Reads: .*?\n)(?=\n\*\*)",
+                      lambda m: ('<details style="margin: 0 0 1rem"><summary>Every way of '
+                                 "reading, loopback and 20 ms, and one read by how it was "
+                                 "answered</summary>\n\n" + m.group(1) + "\n</details>\n"),
+                      rest, count=1, flags=re.M | re.S)
+    if "The schematic mirror" in rest and not n:
+        raise SystemExit("the mirror's tables were not found for the site page")
     rest = re.sub(r"^\[(\d)\] (https://\S+?)(  )?$", r"[\1] [\2](\2)\3", rest, flags=re.M)
     rest = rest.replace("`ROADMAP.md`", f"[`ROADMAP.md`]({REPO}/blob/main/ROADMAP.md)")
     rest = rest.replace("## Reproduce\n", f"## Reproduce\n\nThe harness, the result files and "
@@ -2334,6 +2613,7 @@ def main() -> None:
     before = _load("channels_before_v2.json")
     comp = _load("competitors.json")
     tasks = _load("tasks.json")
+    mirror = _load("mirror.json")
     write_csv(RESULTS / "optimisers.csv", optimiser_rows(opt))
     write_csv(RESULTS / "highsigma.csv", highsigma_table(hs)[1])
     optimiser_figure(opt, FIGURES / "optimisers.svg")
@@ -2355,7 +2635,10 @@ def main() -> None:
     if tasks:
         write_csv(RESULTS / "tasks.csv", task_rows(tasks))
         task_race_figure(tasks, FIGURES / "tasks_network.svg")
-    text = report(opt, hs, sky, before, ch, comp, tasks)
+    if mirror:
+        write_csv(RESULTS / "mirror.csv", mirror_rows(mirror))
+        mirror_figure(mirror, FIGURES / "mirror.svg")
+    text = report(opt, hs, sky, before, ch, comp, tasks, mirror)
     (HERE / "REPORT.md").write_text(text)
     print("wrote REPORT.md, results/*.csv, figures/*.svg")
     if len(sys.argv) == 3 and sys.argv[1] == "--web":

@@ -1,0 +1,11 @@
+rtt_ms,tool,way,how,reads,from_copy,checked_unchanged,read_whole,calls,answer_bytes,n,median_ms,min_ms,max_ms,errors
+0,Bifrost,mirror,"Mirror.read, the mirror on (trust window 10 s), over the SKILL relay over SSH (paramiko)",90,60,28,2,30,40786,15,87.51,63.39,127.64,0
+0,Bifrost,"mirror, every read checked","Mirror.read with mirror.trust_s = 0: every read checks the copy, over the SKILL relay over SSH (paramiko)",90,0,88,2,90,41626,15,244.74,157.15,372.17,0
+0,Bifrost,no mirror,"Mirror.read with mirror.enabled = false: ag_getSch every read, over the SKILL relay over SSH (paramiko)",90,0,0,90,90,1816200,15,406.13,335.67,694.84,0
+0,virtuoso-bridge-lite,each read,VirtuosoClient.execute_skill through its tunnel and daemon,90,0,0,90,90,1816380,15,5031.2,4878.66,5229.83,0
+0,skillbridge,each read,Workspace through ssh -N -L to its Unix socket (its default),90,0,0,90,90,1816200,15,261.32,136.65,369.56,0
+20,Bifrost,mirror,"Mirror.read, the mirror on (trust window 10 s), over the SKILL relay over SSH (paramiko)",90,60,28,2,30,40788,15,725.55,714.06,779.15,0
+20,Bifrost,"mirror, every read checked","Mirror.read with mirror.trust_s = 0: every read checks the copy, over the SKILL relay over SSH (paramiko)",90,0,88,2,90,41628,15,2198.69,2112.81,2327.54,0
+20,Bifrost,no mirror,"Mirror.read with mirror.enabled = false: ag_getSch every read, over the SKILL relay over SSH (paramiko)",90,0,0,90,90,1816290,15,2336.5,2310.73,2510.5,0
+20,virtuoso-bridge-lite,each read,VirtuosoClient.execute_skill through its tunnel and daemon,90,0,0,90,90,1816380,15,8802.44,8678.48,8882.82,0
+20,skillbridge,each read,Workspace through ssh -N -L to its Unix socket (its default),90,0,0,90,90,1816200,15,2190.4,2098.04,2300.58,0
