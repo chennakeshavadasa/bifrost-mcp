@@ -21,17 +21,29 @@ Replies, the same for every tool:
 * anything else           -> ``t`` (``True`` for skillbridge, whose SKILL
   side hands Python its values in Python's syntax)
 
-For Bifrost only, three more, for timing the schematic mirror
-(benchmark/tasks/mirror.py):
+For Bifrost only, more, for timing the schematic mirror
+(benchmark/tasks/mirror.py), as agent.il 1.4.0 answers them:
 
 * ``ag_getSch(lib cell view)`` -> the lines agent.il's ``ag_getSch`` prints for
   a made-up cell ``bench_N`` of N transistors (``bench_cell``), as many lines
   as agent.il would emit, not one wrapped value
-* ``ag_schSync(key lib cell view ver)`` -> agent.il's ``ag_schSync``: ``MIRROR
-  same VER`` when the cell still reads as the copy kept for that key at that
-  version, else ``MIRROR changed N`` and every line, kept as version N
-* ``benchEdit(lib cell)`` -> the designer changes the cell (each edit widens
-  M1 by a micron); the answer is how many edits the cell has had
+* ``ag_getInst(lib cell inst view)`` -> the lines ``ag_getInst`` prints for one
+  of its instances, with a made-up CDF of ``INST_PARAMS`` parameters
+  (``bench_instance``)
+* ``ag_schSync(key lib cell view ver [mode])`` and ``ag_instSync(key lib cell
+  inst view ver mode)`` -> agent.il's checks (``ag_mirrorCheck``): ``MIRROR
+  same VER stamp`` without reading the cell when the copy kept for that key
+  is at that version and its change stamp is the cell's now, unless the mode
+  is ``"read"``; otherwise the cell is read: ``MIRROR same VER read``, or
+  ``MIRROR changed N read`` and every line, kept as version N. The stand-in's
+  change stamp is the cell's edit count: it plays a cell that is never open
+  with unsaved changes and whose files have settled by the next check, the
+  case where agent.il's stamp can answer
+* ``benchEdit(lib cell)`` -> the designer changes the cell and saves it (each
+  edit widens M1 by a micron); the answer is how many edits the cell has had
+* ``benchReads()`` -> how many times the stand-in has read a cell (as
+  ``ag_schLines`` or ``ag_instLines`` would), for counting outside the timed
+  part how many reads Virtuoso itself did
 
 For Bifrost, the stand-in also does what agent.il does around the value:
 it evaluates only an ``ag_rq`` line, checks the expression's Adler-32
@@ -68,9 +80,16 @@ BYTES = re.compile(rb"benchBytes\(\s*(\d+)\s*\)")
 MANY = re.compile(rb"benchMany\(\s*([\d\s]*?)\s*\)")
 PLUS = re.compile(rb"plus\(\s*1\s+1\s*\)")
 GETSCH = re.compile(rb'^ag_getSch\("([^"]*)" "([^"]*)"(?: "([^"]*)")?\)$')
-SCHSYNC = re.compile(rb'^ag_schSync\("([^"]*)" "([^"]*)" "([^"]*)" "([^"]*)" (\d+)\)$')
+GETINST = re.compile(rb'^ag_getInst\("([^"]*)" "([^"]*)" "([^"]*)"(?: "([^"]*)")?\)$')
+SCHSYNC = re.compile(rb'^ag_schSync\("([^"]*)" "([^"]*)" "([^"]*)" "([^"]*)" (\d+)'
+                     rb'(?: "(stamp|read)")?\)$')
+INSTSYNC = re.compile(rb'^ag_instSync\("([^"]*)" "([^"]*)" "([^"]*)" "([^"]*)" "([^"]*)" '
+                      rb'(\d+)(?: "(stamp|read)")?\)$')
 EDIT = re.compile(rb'^benchEdit\("([^"]*)" "([^"]*)"\)$')
+READS = re.compile(rb"^benchReads\(\)$")
 BENCH_CELL = re.compile(rb"^bench_(\d+)$")
+#: Parameters in the made-up CDF of a bench_N instance (bench_instance).
+INST_PARAMS = 60
 
 
 def payload(n: int) -> bytes:
@@ -158,38 +177,89 @@ def bench_cell(lib: bytes, cell: bytes, view: bytes, edits: int) -> list[bytes] 
     return lines
 
 
+def bench_instance(lib: bytes, cell: bytes, inst: bytes, view: bytes,
+                   edits: int) -> tuple[list[bytes] | None, bytes]:
+    """The lines agent.il's ag_instLines prints for instance *inst* of the
+    made-up cell, after *edits* changes: INST, MASTER, one ``P name = value``
+    line for each of ``INST_PARAMS`` made-up CDF parameters (w, l, nf and m
+    first, as bench_cell has them), CONN. (None, why) when there is no such
+    cell or instance."""
+    lines = bench_cell(lib, cell, view, edits)
+    if lines is None:
+        return None, b"cannot open %s/%s/%s" % (lib, cell, view)
+    found = re.match(rb"^M(\d+)$", inst)
+    n = len(lines) - 4                       # SCH, the instances, PINS, NETS, COUNT
+    if not found or not 1 <= int(found.group(1)) <= n:
+        return None, b"no instance named %s in %s/%s" % (inst, lib, cell)
+    i = int(found.group(1))
+    kind, rail = (b"nmos", b"VSS") if i % 2 else (b"pmos", b"VDD")
+    width = 4 + edits if i == 1 else 4
+    params = [b"P w = %du" % width, b"P l = 1u", b"P nf = 2", b"P m = 1"]
+    params += [b"P par%02d = %d" % (k, k * 7 % 100) for k in range(5, INST_PARAMS + 1)]
+    return ([b"INST %s in %s/%s/%s" % (inst, lib, cell, view),
+             b"MASTER pdk_lib/%s" % kind, *params,
+             b"CONN D=n%d G=n%d S=%s B=%s " % (i, i + 1, rail, rail)], b"")
+
+
 def bifrost_schematic(expr: bytes, state: dict) -> tuple[bytes, list[bytes]] | None:
-    """agent.il's ag_getSch, ag_schSync and the designer's edit, on the
-    made-up cells; None for any other expression. *state*: each cell's edit
-    count, and the copies ag_schSync keeps per key (agent.il's ag_mirror)."""
+    """agent.il's ag_getSch, ag_getInst, ag_schSync, ag_instSync and the
+    designer's edit, on the made-up cells; None for any other expression.
+    *state*: each cell's edit count (its change stamp here), the copies the
+    checks keep per key (agent.il's ag_mirror), and how many times a cell
+    was read."""
     edits = state.setdefault("edits", {})
     kept = state.setdefault("mirror", {})
-    sch = GETSCH.match(expr)
-    sync = SCHSYNC.match(expr)
+    state.setdefault("reads", 0)
+    sch, inst = GETSCH.match(expr), GETINST.match(expr)
+    sync, isync = SCHSYNC.match(expr), INSTSYNC.match(expr)
     edit = EDIT.match(expr)
-    if sch:
-        lib, cell, view = sch.group(1), sch.group(2), sch.group(3) or b"schematic"
-    elif sync:
-        lib, cell, view = sync.group(2), sync.group(3), sync.group(4)
-    elif edit:
+    if READS.match(expr):
+        return b"OK", [b"%d" % state["reads"]]
+    if edit:
         cell = edit.group(1) + b"/" + edit.group(2)
         edits[cell] = edits.get(cell, 0) + 1
         return b"OK", [b"%d" % edits[cell]]
+    if sch:
+        key, lib, cell, view, name = None, sch.group(1), sch.group(2), \
+            sch.group(3) or b"schematic", None
+    elif inst:
+        key, lib, cell, name, view = None, inst.group(1), inst.group(2), inst.group(3), \
+            inst.group(4) or b"schematic"
+    elif sync:
+        key, lib, cell, view, name = sync.group(1), sync.group(2), sync.group(3), \
+            sync.group(4), None
+        ver, mode = int(sync.group(5)), sync.group(6) or b"stamp"
+    elif isync:
+        key, lib, cell, name, view = (isync.group(1), isync.group(2), isync.group(3),
+                                      isync.group(4), isync.group(5))
+        ver, mode = int(isync.group(6)), isync.group(7) or b"stamp"
     else:
         return None
-    lines = bench_cell(lib, cell, view, edits.get(lib + b"/" + cell, 0))
-    if lines is None:
-        return b"ERR", [b"cannot open %s/%s/%s for reading" % (lib, cell, view)]
-    if sch:
-        return b"OK", lines
-    slot = (sync.group(1), lib, cell, view)
-    ver = int(sync.group(5))
+    stamp = edits.get(lib + b"/" + cell, 0)
+
+    def read() -> tuple[list[bytes] | None, bytes]:
+        state["reads"] += 1
+        if name is None:
+            got = bench_cell(lib, cell, view, stamp)
+            return got, b"cannot open %s/%s/%s for reading" % (lib, cell, view)
+        return bench_instance(lib, cell, name, view, stamp)
+
+    if key is None:                                   # ag_getSch, ag_getInst
+        lines, why = read()
+        return (b"OK", lines) if lines is not None else (b"ERR", [why])
+    slot = (key, lib, cell, view, name)
     held = kept.get(slot)
+    if mode != b"read" and held and held[0] == ver and held[2] == stamp:
+        return b"OK", [b"MIRROR same %d stamp" % ver]
+    lines, why = read()
+    if lines is None:
+        return b"ERR", [why]
     if held and held[0] == ver and held[1] == lines:
-        return b"OK", [b"MIRROR same %d" % ver]
+        kept[slot] = (ver, lines, stamp)
+        return b"OK", [b"MIRROR same %d read" % ver]
     version = held[0] + 1 if held else 1
-    kept[slot] = (version, lines)
-    return b"OK", [b"MIRROR changed %d" % version] + lines
+    kept[slot] = (version, lines, stamp)
+    return b"OK", [b"MIRROR changed %d read" % version] + lines
 
 
 def bifrost_replier():
