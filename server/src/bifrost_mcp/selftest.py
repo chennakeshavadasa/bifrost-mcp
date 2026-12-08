@@ -89,6 +89,11 @@ PROBES: tuple[tuple[str, tuple[str, ...], str], ...] = (
                "ag_stampSelfTest"),
      "the change stamp: off while a change is unsaved, answers once the files settle, "
      "and ends at a saved change"),
+    ("transaction", ("ag_txCommit", "ag_txPlan", "ag_txAssign", "ag_txRead", "ag_txRow",
+                     "ag_txUndo", "ag_sameValue", "ag_siNumber"),
+     "read values as the laptop does; commit two values in one call, in two parts; refuse "
+     "a plan made against another value; put every value back when one is not taken; "
+     "and put them back as they began"),
 )
 
 #: What to do instead when a procedure is refused.
@@ -103,6 +108,8 @@ WORKAROUNDS = {
     "ag_schSync": "nothing to do: reads go straight to ag_getSch, the mirror turned off",
     "ag_instSync": "nothing to do: get_instance reads ag_getInst directly",
     "ag_viewStamp": "nothing to do: every mirror check reads the cell instead",
+    "ag_txCommit": "nothing to do: tx_commit sets and re-reads one change at a time instead",
+    "ag_txPlan": "nothing to do: tx_commit sets and re-reads one change at a time instead",
 }
 DEFAULT_WORKAROUND = ("do this step by hand in Virtuoso; after a Virtuoso or Bifrost update, "
                       "run skill_selftest again")

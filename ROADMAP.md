@@ -55,8 +55,10 @@ exact, and `analyse_circuit` and `review_schematic` run on the laptop.
 is checked against the mirror (matching, connectivity, names), then
 committed as one SKILL program that writes, reads back and rolls back on any
 mismatch. Target: 50 edits in one round trip instead of 50, about 20× to
-50×. Today `tx_begin`, `tx_stage`, `tx_diff` and `tx_commit` stage, diff and
-roll back.
+50×. Built 2026-12-08 (agent.il 1.5.0, `docs/transactions.md`): `tx_commit`
+sends the plan as one call, refused unless nothing changed since `tx_begin`,
+with every value read back and one save, or every value put back; a plan
+that would unmatch a matched pair is refused. Not yet measured.
 
 **3. Missions (removes model turns).** The agent gives the spec, the knobs
 and a budget once. Bifrost runs size, simulate, measure, step and verify by
@@ -170,7 +172,19 @@ and no NDA material: everything runs against the stand-in Virtuoso
    the stand-in, Virtuoso read the cell 16 times in that review with the
    stamp, against 30 without it and 90 with the mirror off. Left: a run on
    a real Virtuoso (checklist 7u).
-4. **Missions** (later, with the analog side). `mission_start(spec, knobs,
+4. **One-trip transactions** (`server/src/bifrost_mcp/transaction.py`,
+   `docs/transactions.md`). Built 2026-12-08 on the owner's word ("start
+   working on the new features that needs to be completed"): `tx_commit`
+   sends its whole plan as one SKILL call (`ag_txCommit`, agent.il 1.5.0),
+   which refuses it, writing nothing, if a value changed since `tx_begin` or
+   the cell has unsaved edits, and otherwise sets every value, reads every
+   one back once all callbacks have run and saves once, or puts every value
+   back. Before, a commit took two calls per change and a save. Virtuoso and
+   the laptop judge a value read back by one rule (`ag_sameValue`,
+   `verify.compare`). `skill_selftest` checks it per release; where it
+   fails, commits go a change at a time. Left: the measurement (50 edits on
+   the stand-in) and a run on a real Virtuoso (checklist 7v).
+5. **Missions** (later, with the analog side). `mission_start(spec, knobs,
    budget)` drives `bo_*`, `high_sigma_*` and `farm_*` in the background;
    `mission_status` reports; a human approves at checkpoints.
 
@@ -193,6 +207,11 @@ and no NDA material: everything runs against the stand-in Virtuoso
   it on each release before it is used; whether a true counter exists, and
   whether the flag behaves as assumed on every release, is still to be
   seen on a real Virtuoso (checklist 7u).
+- One-trip transactions (2026-12-08) compare a staged value's "before"
+  with the text Virtuoso's CDF gives for it, and assume that is the text
+  `ag_getSch` prints; and they rely on `modifiedButNotSaved` to refuse a
+  cell with unsaved edits. Both are checked by `skill_selftest` on each
+  release, and are still to be seen on a real Virtuoso (checklist 7v).
 - Over VNC a call costs about a second (typing). Batching there means one
   typed call carrying many expressions, which needs agent.il support.
 - Model turn times and token counts depend on the model; the race fixes the

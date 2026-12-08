@@ -270,6 +270,39 @@ def test_the_mirror_setting_is_saved_and_loaded(tmp_path) -> None:
     assert loaded.mirror.stamp_s == 30.0
 
 
+def test_a_write_inside_one_tool_ends_the_trust(tmp_path) -> None:
+    """skill_selftest writes a cell and reads it again inside one tool. A call
+    that may write ends the trust as it is sent (Ciw.on_call), not only when
+    a tool ends, so the read after it checks and shows the change."""
+    mirror, virtuoso, _, _ = rig(tmp_path)
+    mirror.api.ciw.on_call = mirror.saw_call
+    mirror.read("agent_scratch", "ota_5t")
+    mirror.api.list_libs()                                   # a read: still trusted
+    assert mirror.read("agent_scratch", "ota_5t").mirror["answer"] == "copy"
+    mirror.api.set_param("agent_scratch", "ota_5t", "M1", "w", "2.4u", confirm=True)
+    after = mirror.read("agent_scratch", "ota_5t")
+    assert after.mirror["answer"] == "read" and "w=2.4u" in after.text
+
+
+@pytest.mark.parametrize("expr, trusted", [
+    ('ag_getSch("demo_lib" "ota" "schematic")', True),
+    ('ag_schSync("k" "demo_lib" "ota" "schematic" 1 "stamp")', True),
+    ('ag_txPlan("ab12" "M1 w 2.4u 1.2u")', True),
+    ('list(ag_sameValue("1.2u" "1.2e-06"))', True),
+    ('ag_txCommit("ab12" "demo_lib" "ota" "schematic" 1 "M1 w 2.4u 1.2u")', False),
+    ('ag_setParam("demo_lib" "ota" "M1" "w" "2u" "schematic")', False),
+    ('ag_check("demo_lib" "ota" "schematic")', False),
+    ('dbSave(cv)', False),
+    ('ag_getSch("demo_lib" "ota" "schematic") && dbSave(cv)', False),
+    ('inst~>w = "2u"', False),                    # no call at all: cannot tell
+])
+def test_only_a_call_that_only_reads_keeps_the_trust(tmp_path, expr, trusted) -> None:
+    mirror, _, _, _ = rig(tmp_path)
+    mirror.read("demo_lib", "ota")
+    mirror.saw_call(expr)
+    assert (mirror.read("demo_lib", "ota").mirror["answer"] == "copy") is trusted
+
+
 # -- through the tools -------------------------------------------------------
 @pytest.fixture
 def tools(tmp_path, monkeypatch):

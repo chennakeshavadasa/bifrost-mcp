@@ -58,7 +58,7 @@ server/src/bifrost_mcp/
   options.py       topology candidates for a spec (H3)
   sizing.py        proposals, sweeps and Pareto ranking
   gmid.py          characterise a device, size from the table
-  transaction.py   all-or-nothing edits with verified rollback
+  transaction.py   all-or-nothing edits, in one call (ag_txCommit)
   testbench.py     benches planned, built by SKILL and read back (H2)
   ocean.py         generated OCEAN and the exact results table
   corners.py       PVT grids and Monte Carlo, with yield bounds

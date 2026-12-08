@@ -39,7 +39,10 @@ All three must hold:
   analysis on the laptop, status and screenshots. Every other tool, a write,
   `skill_run`, `skill_batch` and `shell_run` included, ends the trust in
   every copy before it runs and again after, so the agent sees its own
-  changes, and anything such a tool may have changed, at its next read;
+  changes, and anything such a tool may have changed, at its next read.
+  Inside a tool, any SKILL call but a known read (`mirror.READS`) ends the
+  trust as it is sent, so a tool that writes a cell and reads it again
+  (`skill_selftest` does) reads the change;
 - the read did not ask for `fresh=true`.
 
 Otherwise the read checks first. Every answer carries a `mirror` field:

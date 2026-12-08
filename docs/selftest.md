@@ -8,7 +8,7 @@ talking to, keeps the answer, and acts on it.
 
 ```mermaid
 flowchart LR
-  A[agent.il<br/>70 procedures] -->|read once| D[dependency map<br/>81 functions, 787 call sites]
+  A[agent.il<br/>78 procedures] -->|read once| D[dependency map<br/>82 functions, 984 call sites]
   D --> L1[1. defined?<br/>fboundp, one call]
   D --> L2[2. documented arguments<br/>the release's SKILL Finder]
   D --> L3[3. behaviour, opt-in<br/>two cells in scratch]
@@ -27,13 +27,13 @@ flowchart LR
 in a message is never mistaken for a call) and finds:
 
 - every procedure, nested ones included, and every function each calls;
-- the 81 functions the release has to supply, from `car` to `schViewToView`,
+- the 82 functions the release has to supply, from `car` to `schViewToView`,
   including the two that are named only in strings
   (`schViewToView(... "schSchemToPinList" "schPinListToSymbol")`);
 - for each function, every procedure that needs it, directly or through
   another procedure (`schCreatePin` is needed by `ag_buildCell` and so by
   `ag_makeCell`), and the code that runs while `agent.il` loads;
-- at each of the 787 call sites, how many arguments are passed. Three sites
+- at each of the 984 call sites, how many arguments are passed. Three sites
   pass infix arithmetic (`width + 1`) and are not counted.
 
 A call made only after checking `fboundp('name)` in the same procedure is
@@ -44,8 +44,8 @@ optional: the procedure copes without it, so its absence breaks nothing.
 | | What it asks | Cost | What a bad answer means |
 |---|---|---|---|
 | 1. Defined | One SKILL call: for each function, `fboundp`, or an `autoload` property. | One CIW round trip | Not defined and not in this release's Finder: **missing**. Not defined but documented: it loads on demand. |
-| 2. Documented arguments | One read-only `grep` of the SKILL Finder for the 81 entries; each syntax line is read for the argument counts it allows (`[ ]` optional, `{ a \| b }` one argument, `...` and `@rest` any number, `?key`). | One shell command | A call site outside the documented range is a **warning**: the syntax lines are written for people and read here by a heuristic. |
-| 3. Behaviour (`behaviour=true`, `confirm=true`) | Builds `bf_selftest_<time>` in the scratch library from analogLib's `res` and `cap` with three pins and a symbol, reads it back, reads an instance, sets `r` and reads it back, copies the cell and compares the copy, checks, saves, reads the symbol, views, properties and hierarchy, reads `agent.il` back from disk, checks the cell and one instance against copies kept for a test session (`ag_schSync`, `ag_instSync`, each answer compared with a plain read), and tests the change stamp (below). 17 checks. | About three dozen CIW calls and up to about 20 s waiting for saved files to settle; two cells left in scratch | A check that **fails** marks the procedures it exercised as broken. One that ends in a link failure (a timeout, a dropped connection) has **no verdict** and marks nothing. |
+| 2. Documented arguments | One read-only `grep` of the SKILL Finder for the 82 entries; each syntax line is read for the argument counts it allows (`[ ]` optional, `{ a \| b }` one argument, `...` and `@rest` any number, `?key`). | One shell command | A call site outside the documented range is a **warning**: the syntax lines are written for people and read here by a heuristic. |
+| 3. Behaviour (`behaviour=true`, `confirm=true`) | Builds `bf_selftest_<time>` in the scratch library from analogLib's `res` and `cap` with three pins and a symbol, reads it back, reads an instance, sets `r` and reads it back, copies the cell and compares the copy, checks, saves, reads the symbol, views, properties and hierarchy, reads `agent.il` back from disk, checks the cell and one instance against copies kept for a test session (`ag_schSync`, `ag_instSync`, each answer compared with a plain read), tests the change stamp, and commits in one call (below). 18 checks. | About three dozen CIW calls and up to about 20 s waiting for saved files to settle; two cells left in scratch | A check that **fails** marks the procedures it exercised as broken. One that ends in a link failure (a timeout, a dropped connection) has **no verdict** and marks nothing. |
 
 The behaviour checks run first, so contexts they load are seen as defined by
 the first check.
@@ -78,6 +78,28 @@ that on the release itself:
 
 Passing does not prove the stamp safe against everything another program can
 do to the files; `docs/mirror.md` lists what it cannot see.
+
+### The transaction check
+
+`tx_commit` sends its whole plan as one call (`ag_txCommit`,
+`docs/transactions.md`). The **transaction** check works it on the test cell:
+
+- `ag_sameValue` is asked about ten pairs of values (`1.2u` and `1.2e-06`,
+  `1.2u` and `1.3u`, `5` and `5V`, and so on) and must answer as the laptop's
+  `verify.compare` does, pair by pair;
+- after `check_and_save`, `R0`'s `r` and `C0`'s `c` are committed together in
+  two parts (`ag_txPlan` carries the first): the answer must be `TX
+  COMMITTED` and `saved`, and the values `ag_getSch` then prints must be the
+  ones the commit read back (the `STALE` check rests on that);
+- a plan made against a value the cell does not hold must be refused (`STALE`)
+  and write nothing;
+- a commit whose last value is counted as not taken (`failLast`, for this
+  check only) must put both values back and save;
+- and one more commit must put the values back as the cell began.
+
+A failure marks `ag_txCommit`, `ag_txPlan` and the procedures under them
+broken, and `tx_commit` then sets and re-reads one change at a time on that
+release. An `UNSAVED` refusal, after `check_and_save`, has no verdict.
 
 ## The record
 

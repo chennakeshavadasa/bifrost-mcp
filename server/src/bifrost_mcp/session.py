@@ -83,6 +83,8 @@ class Session:
         from .mirror import Mirror
         #: Each schematic read whole, kept and checked against Virtuoso.
         self.mirror = Mirror(self.skill, self.cfg)
+        # A call that may write, made inside a tool, ends the mirror's trust too.
+        self.ciw.on_call = self.mirror.saw_call
         from .relay import SkillRelay
         self.relay = SkillRelay()
         self.ciw.relay = self.relay

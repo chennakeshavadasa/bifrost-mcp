@@ -21,6 +21,7 @@ import re
 import secrets
 import time
 import zlib
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from . import ocr as ocr_mod
@@ -168,6 +169,9 @@ class Ciw:
         self.release: str | None = None
         self.gate: selftest.Gate | None = None
         self._looked = False
+        #: Told of each expression once it is vetted, before it is sent (the
+        #: session's schematic mirror: a call that may write ends its trust).
+        self.on_call: Callable[[str], None] | None = None
 
     # -- plumbing ---------------------------------------------------------
     def _input_point(self) -> tuple[int, int]:
@@ -270,6 +274,8 @@ class Ciw:
         self.guard.vet_text(expr)
         if gated:
             self._vet_compat(expr)
+        if self.on_call is not None:
+            self.on_call(expr)
         token = self.token()
         call = self.build_call(expr, token)
         started = time.monotonic()
@@ -380,6 +386,9 @@ class Ciw:
                 exc.args = (f"expression {n} of {len(exprs)} (nothing in the batch was "
                             f"sent): {exc}",)
                 raise
+        if self.on_call is not None:
+            for expr in exprs:
+                self.on_call(expr)
 
         out: list[SkillResult | VVError] = []
         relay = self.relay

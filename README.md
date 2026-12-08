@@ -269,8 +269,13 @@ tx_diff("size")                               → before/after table to show a h
 tx_commit("size", confirm=true)
 ```
 
-If M2's write fails its readback, M1 is put back before the call returns. Half
-a differential pair resized is worse than none of it.
+With agent.il 1.5.0 the commit is one call: Virtuoso refuses the plan,
+writing nothing, if a value changed since `tx_begin` or the cell has unsaved
+edits; otherwise it sets every value, reads every one back, and saves once.
+If M2's value does not take, M1 is put back in the same call. Half a
+differential pair resized is worse than none of it, so a plan that would
+leave a matched pair mismatched is refused unless that is meant.
+[Transactions](docs/transactions.md).
 
 And the loop closes on measurement rather than on `schCheck`:
 

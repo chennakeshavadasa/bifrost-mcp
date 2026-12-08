@@ -19,6 +19,15 @@ from bifrost_mcp import shell, skillcheck
 from bifrost_mcp.ciw import MAX_EXPR_CHARS, SkillResult
 from bifrost_mcp.config import Config
 from bifrost_mcp.guard import Guard
+from fake_ciw import (
+    TX_COMMITTED_FMT,
+    TX_MIXED,
+    TX_REFUSED_FMT,
+    TX_ROLLEDBACK_FMT,
+    TX_ROW_FMT,
+    TX_STALE_FMT,
+    skill_same_value,
+)
 from test_ciw import build
 
 AGENT_IL = (Path(__file__).resolve().parent.parent / "skill" / "agent.il").read_text()
@@ -356,8 +365,12 @@ def test_records_survive_a_restart(tmp_path) -> None:
 class FakeLab:
     """The session's calls, answering as a Virtuoso of RELEASE would."""
 
-    def __init__(self, deps, *, copy_works=True, defined=None, stamp="works"):
+    def __init__(self, deps, *, copy_works=True, defined=None, stamp="works", tx="works"):
         self.deps, self.copy_works = deps, copy_works
+        #: One-call transactions on this Virtuoso: "works"; "blind" (reads every
+        #: value as unlike every other); "stuck" (a value will not go back).
+        self.tx = tx
+        self.txplans: dict[str, list[str]] = {}
         self.defined = {f: "Y" for f in deps.external}
         self.defined.update(defined or {})
         self.cells: dict[str, list[str]] = {}
@@ -384,6 +397,18 @@ class FakeLab:
                      else self.cells[f"{lib}/{cell}"])
             return SkillResult("t", "OK", lines=self._sync(f"{key} {lib}/{cell} {inst}",
                                                            int(ver), mode, lines))
+        if expr.startswith("list(ag_sameValue("):
+            pairs = re.findall(r'ag_sameValue\("([^"]*)" "([^"]*)"\)', expr)
+            return SkillResult("t", "OK", lines=["(" + " ".join(
+                "t" if skill_same_value(a, b) and self.tx != "blind" else "nil"
+                for a, b in pairs) + ")"])
+        if m := re.match(r'ag_txPlan\("(\w+)" "([^"]*)"\)$', expr):
+            held = self.txplans.setdefault(m.group(1), [])
+            held += m.group(2).split(";")
+            return SkillResult("t", "OK", lines=[f"TXPLAN {m.group(1)} {len(held)}"])
+        if m := re.match(r'ag_txCommit\("(\w+)" "(\w+)" "(\w+)" "schematic" (\d+) '
+                         r'"([^"]*)"( t)?\)$', expr):
+            return self._tx_commit(*m.groups())
         if m := re.match(r'ag_stampInfo\("(\w+)" "(\w+)"\)$', expr):
             return SkillResult("t", "OK", lines=[
                 f"STAMP {m.group(1)}/{m.group(2)}/schematic", "proof t", "open t",
@@ -396,6 +421,46 @@ class FakeLab:
                 "STAMPTEST", "set t", f"unsaved_modified {'nil' if blind else 't'}",
                 f"unsaved_stamp {'t' if blind else 'nil'}", "saved t", "saved_modified nil"])
         raise AssertionError(f"unexpected SKILL: {expr}")
+
+    def _value(self, lib, cell, inst, param):
+        line = next(x for x in self.cells[f"{lib}/{cell}"] if x.startswith(f"I {inst} "))
+        return re.search(rf"\b{param}=(\S+)", line).group(1)
+
+    def _tx_commit(self, pid, lib, cell, count, part, fail_last):
+        """agent.il's ag_txCommit, over this lab's cells."""
+        plan = [c.split(" ") for c in self.txplans.pop(pid, []) + part.split(";")]
+        assert len(plan) == int(count)
+        stale = [TX_STALE_FMT % (i, p, b, self._value(lib, cell, i, p))
+                 for i, p, _, b in plan if self._value(lib, cell, i, p) != b]
+        if stale:
+            return SkillResult("t", "ERR", lines=[TX_REFUSED_FMT % (lib, cell, "schematic"),
+                                                  *stale])
+        skill = FakeSkill(self)
+        for inst, param, value, _ in plan:
+            skill.set_param(lib, cell, inst, param, value)
+        rows = [(i, p, v, b, self._value(lib, cell, i, p)) for i, p, v, b in plan]
+        ok = [skill_same_value(v, g) for _, _, v, _, g in rows]
+        if fail_last:
+            ok[-1] = False
+        n = len(plan)
+        if all(ok):
+            return SkillResult("t", "OK", lines=[
+                TX_COMMITTED_FMT % (lib, cell, "schematic", n),
+                *(TX_ROW_FMT % ("C", i, p, b, v, "ok", g) for i, p, v, b, g in rows),
+                "schCheck (0 0)", "saved"])
+        for inst, param, _, before in reversed(plan):
+            if self.tx != "stuck":
+                skill.set_param(lib, cell, inst, param, before)
+        lines = [TX_ROLLEDBACK_FMT % (lib, cell, "schematic", n),
+                 "why a value read back is not the one asked for",
+                 *(TX_ROW_FMT % ("C", i, p, b, v, "ok" if k else "differs", g)
+                   for (i, p, v, b, g), k in zip(rows, ok))]
+        back = [(i, p, b, self._value(lib, cell, i, p)) for i, p, _, b in plan]
+        lines += [TX_ROW_FMT % ("R", i, p, b, b, "ok" if b == g else "differs", g)
+                  for i, p, b, g in back]
+        if any(b != g for _, _, b, g in back):
+            return SkillResult("t", "ERR", lines=[*lines, TX_MIXED])
+        return SkillResult("t", "OK", lines=[*lines, "schCheck (0 0)", "saved"])
 
     def _sync(self, slot, ver, mode, lines):
         """agent.il's ag_mirrorCheck, with this Virtuoso's stamp."""
@@ -579,6 +644,9 @@ def test_the_behaviour_checks_pass_on_a_virtuoso_that_works(lab) -> None:
     assert built.startswith("agent_scratch/bf_selftest_")
     # The change stamp is used from now on, on this release with this agent.il.
     assert "ag_viewStamp" in srv.SESSION.ciw.gate.works
+    assert "ag_txCommit" in srv.SESSION.ciw.gate.works
+    # The transaction check left the cell's values as it found them.
+    assert srv.fake._value(*built.split("/"), "C0", "c") == "1p"
     assert srv.SESSION.mirror.stamp_off_reason is None
     # A later quick re-check keeps this evidence.
     again = json.loads(srv.skill_selftest())
@@ -614,6 +682,25 @@ def test_a_stamp_not_in_use_is_no_verdict(lab, monkeypatch) -> None:
     assert not out["broken"]
     # Nothing refuses it, and nothing confirmed it: checks keep reading the cell.
     assert "skill_selftest" in srv.SESSION.mirror.stamp_off_reason
+
+
+def test_a_value_rule_unlike_the_laptops_refuses_the_one_call_commit(lab) -> None:
+    """tx_commit then sets and re-reads one change at a time."""
+    srv = lab(tx="blind")
+    out = json.loads(srv.skill_selftest(behaviour=True, confirm=True))
+    (tx,) = [p for p in out["behaviour"] if p["name"] == "transaction"]
+    assert tx["ok"] is False and "ag_sameValue answered" in tx["detail"]
+    assert {"ag_txCommit", "ag_txPlan"} <= set(out["broken"])
+    assert "one change at a time" in out["broken"]["ag_txCommit"]["instead"]
+    assert "ag_txCommit" in srv.SESSION.ciw.gate.broken
+
+
+def test_a_value_that_will_not_go_back_fails_the_transaction_check(lab) -> None:
+    srv = lab(tx="stuck")
+    out = json.loads(srv.skill_selftest(behaviour=True, confirm=True))
+    (tx,) = [p for p in out["behaviour"] if p["name"] == "transaction"]
+    assert tx["ok"] is False and "was not put back" in tx["detail"]
+    assert "ag_txUndo" in out["broken"]
 
 
 def test_a_copy_that_fails_is_found_and_copy_cell_rebuilds_instead(lab) -> None:

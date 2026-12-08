@@ -128,10 +128,14 @@ THE WAY TO WORK
     tx_stage(...)                 queues a change, writes nothing
     tx_diff("name")               the before/after table -- SHOW THIS to the
                                   designer before committing
-    tx_commit("name", confirm)    all of them land, or none do
+    tx_commit("name", confirm)    all of them land, or none do (one call
+                                  with agent.il 1.5.0)
 
   If a commit comes back with clean=false, stop. The cell is in a mixed state
-  and needs a person; say so plainly and do not keep working on it.
+  and needs a person; say so plainly and do not keep working on it. A commit
+  refused as stale wrote nothing: someone changed the cell since tx_begin, so
+  begin again. A plan that would leave a matched pair mismatched is refused;
+  pass allow_unmatched=true only when the designer says the mismatch is meant.
 
   Not everything is a SKILL call. There is a real shell on that machine:
 

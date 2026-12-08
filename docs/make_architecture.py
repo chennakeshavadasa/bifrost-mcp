@@ -152,7 +152,7 @@ listbox(*place("adds", ax, PY_ + 242, aw, 148), "What it adds", [
     "topology options, ranked",
     "schematic review, with reasons",
     "gm/ID sizing from your models",
-    "transactions, with rollback",
+    "transactions, in one call",
     "verification ledger and audit",
 ])
 card(*place("boundary", ax, PY_ + 432, aw, 54), GREEN, GREEN_FILL,

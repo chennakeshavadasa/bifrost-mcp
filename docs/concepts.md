@@ -107,11 +107,19 @@ worse than not having it.
 A differential pair with one side resized is worse than one that was never
 touched: it looks finished and it is broken.
 
-So edits are staged and applied together. `tx_begin` snapshots every device,
-`tx_stage` queues changes, `tx_diff` is what you show the designer, and
-`tx_commit` applies each with a verified readback — putting back everything
-already applied if any single write fails. If a commit returns `clean: false`
+So edits are staged and applied together. `tx_begin` snapshots every device
+(read through the schematic mirror, checked against Virtuoso), `tx_stage`
+queues changes, `tx_diff` is what you show the designer, and `tx_commit`
+applies them. With agent.il 1.5.0 the commit is one SKILL call
+(`ag_txCommit`): Virtuoso refuses the plan, writing nothing, if a value
+changed since `tx_begin` or the cell has unsaved edits; otherwise it sets
+every value, reads every one back once all callbacks have run, and saves once,
+or puts every value back. With an older agent.il each change is written and
+read back in turn, and everything already applied is put back if any single
+write fails. A plan that would leave a matched differential pair mismatched
+is refused unless `allow_unmatched=true`. If a commit returns `clean: false`
 the cell is in a mixed state and needs a person.
+[docs/transactions.md](transactions.md) has the details.
 
 ## Verification in tiers
 

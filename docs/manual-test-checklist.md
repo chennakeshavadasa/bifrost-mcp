@@ -349,7 +349,7 @@ Two machines that share the simulation directory are enough.
 - [ ] `skill_selftest()`: the release string is the one Help, About shows;
       `summary.functions` is mostly `defined`; `documentation` is `read` when
       the SKILL Finder is installed. Record anything under `not_defined`.
-- [ ] `skill_selftest(behaviour=true, confirm=true)`: all 17 behaviour checks
+- [ ] `skill_selftest(behaviour=true, confirm=true)`: all 18 behaviour checks
       pass. Open `agent_scratch/bf_selftest_<time>` and its `_cp` copy: a
       resistor and a capacitor, pins in, out, vss, R0's r is 2k, and the
       symbol has the three pins.
@@ -450,6 +450,34 @@ not confirmed by the documentation we could read (`docs/mirror.md`).
       `get_schematic`: the check reads (the files changed) and shows the
       new value; past the window, the check after that is answered by the
       stamp (Bifrost's save told Virtuoso what is open is on disk).
+
+### 7v. Transactions in one call (never run against a real Virtuoso)
+
+- [ ] `skill_selftest(behaviour=true, confirm=true)`: the `transaction` check
+      passes. If it fails, keep its `detail`: `tx_commit` goes a change at a
+      time on this release (`how: per_change`).
+- [ ] On a scratch copy of a cell with a differential pair, `tx_begin`, stage
+      the same new width on both halves, `tx_commit`: `how: one_trip`, one
+      `ag_txCommit` in the CIW (no `ag_setParam`), both values in the
+      schematic, the cell saved once (one new file time).
+- [ ] The text the CDF holds is the text `get_schematic` prints: select a
+      device and, in the CIW, `cdfGetInstCDF(car(geGetSelSet()))~>w~>value`
+      (and a few other parameters) against its `get_schematic` line. A
+      difference makes every commit refuse as `STALE`.
+- [ ] Change one of the staged values by hand after `tx_begin` and save:
+      `tx_commit` is refused (`STALE` with the new value), nothing changes.
+- [ ] Change something by hand and do not save: `tx_commit` is refused
+      (`UNSAVED`); save, commit again: it lands.
+- [ ] A value the callback overrides (a width under the model's minimum, say):
+      `TX ROLLEDBACK`, every value back, `clean: true`.
+- [ ] Stage only one half of a matched pair: refused before anything is sent;
+      again with `allow_unmatched=true`: it lands.
+- [ ] A plan of 50 changes on a scratch cell with 50 instances: two calls
+      (`ag_txPlan`, `ag_txCommit`); every value read back; `tx_revert` puts
+      them all back in one call.
+- [ ] Unplug the link after `tx_commit` is sent (or stop the relay helper):
+      the error says committing again is safe; commit again once the link is
+      back: "the earlier commit landed", `written: false`.
 
 ### 8. Simulation
 

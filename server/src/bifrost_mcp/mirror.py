@@ -62,6 +62,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
+from . import selftest
 from .ciw import SkillApi, SkillResult, safe_name, skill_string
 from .errors import VVError
 
@@ -76,6 +77,20 @@ CHANGED = re.compile(r"^MIRROR changed (\d+)(?: (stamp|read))?$")
 #: The most pages of one answer that are read, as read_all_pages reads them.
 #: A cell longer than that is answered as before, and not kept.
 KEEP_PAGES = 20
+
+
+#: agent.il procedures that only read, and the plain SKILL functions
+#: Bifrost's own reads call (skill_selftest's check of which functions exist).
+#: A call made of these alone leaves the copies trusted. Any other call may
+#: change a design, inside a tool as much as between tools, so every copy
+#: checks with Virtuoso before it is used again (Mirror.saw_call).
+READS = frozenset({
+    "ag_ping", "ag_version_info", "ag_listLibs", "ag_listCells", "ag_listViews",
+    "ag_getSch", "ag_getInst", "ag_schSync", "ag_instSync", "ag_page", "ag_cat",
+    "ag_getHier", "ag_getLayout", "ag_getSymbol", "ag_getProps", "ag_stampInfo",
+    "ag_sameValue", "ag_siNumber", "ag_txPlan",
+    "list", "buildString", "mapcar", "isCallable", "parseString",
+})
 
 
 @dataclass
@@ -153,6 +168,15 @@ class Mirror:
         """Make the next read of every copy check with Virtuoso first."""
         for copy in self.copies.values():
             copy.checked = float("-inf")
+
+    def saw_call(self, expr: str) -> None:
+        """A SKILL call is about to go to Virtuoso (Ciw.on_call): unless it
+        only reads (READS), the next read of every copy checks first. The
+        tools end the trust too (server.guarded); this covers a write and a
+        read inside one tool, as skill_selftest makes."""
+        names = selftest.called_names(expr)
+        if not names or not names <= READS:
+            self.distrust()
 
     def reset(self) -> None:
         """Forget every copy and try the mirror again (a fresh agent.il)."""

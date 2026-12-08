@@ -11,6 +11,27 @@ placed earlier that day).
 
 ### Added
 
+- **Transactions commit in one call (agent.il 1.5.0; ROADMAP layer 2).**
+  `tx_commit` sends the whole plan to Virtuoso as one SKILL call
+  (`ag_txCommit`; a plan over 1,200 characters goes in parts, `ag_txPlan`,
+  sent together). Virtuoso refuses it, writing nothing, if a part went
+  missing, an instance or parameter does not exist, a value is not what
+  `tx_begin` saw (`STALE`) or the cell has unsaved edits; otherwise it sets
+  every value, reads every one back once all callbacks have run, and saves
+  once, or puts every value back. What counts as the value asked for is
+  `verify.compare`'s rule, written again in SKILL (`ag_sameValue`,
+  `ag_siNumber`) and held to it by a test (486 values; every pair of 191 of
+  them, 36,481 pairs); each value is checked again on the laptop. `tx_begin` reads
+  through the schematic mirror; a plan that would leave a matched
+  differential pair mismatched is refused unless `allow_unmatched=true`
+  (`tx_diff` warns); staging a parameter again replaces it; a retry after a
+  lost answer is safe and is reported committed when the first one landed;
+  `tx_revert` goes in one call too. An older agent.il, a value a plan cannot
+  carry, `revert_on_failure=false` or `transactions.one_trip=false` (a new
+  setting, 87 in all) take the path of a call per change. The self-test
+  gains a `transaction` check (18 in all), and `status()` a `transactions`
+  block. `docs/transactions.md`; not yet run on a real Virtuoso (checklist
+  7v).
 - **`get_instance` mirrored, and a change stamp that spares reading the
   cell (agent.il 1.4.0).** `get_instance` is kept and checked like a whole
   cell (`ag_instSync`); `fresh=true` reads it. A check can now be answered
@@ -172,6 +193,11 @@ placed earlier that day).
 
 ### Fixed
 
+- The schematic mirror could answer a read from its copy just after a write
+  made inside the same tool: `skill_selftest` reads the cell right after
+  `set_param` to compare a copy, and over a fast link would have read the
+  old value and marked `ag_copyCell` broken. Any SKILL call but a known read
+  (`mirror.READS`) now ends the trust as it is sent (`Ciw.on_call`).
 - A multi-page answer read to its end (`get_schematic` and every other
   `all_pages` read over VNC) no longer says "page 1 of N; use
   skill_page(n)": it reports the last page read, and one cut at the page

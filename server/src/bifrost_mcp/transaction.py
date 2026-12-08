@@ -55,6 +55,44 @@ ROW = re.compile(r"^(?P<kind>[CR]) (?P<inst>\S+) (?P<param>\S+) (?P<before>\S+) 
                  r"(?P<asked>\S+) (?P<verdict>ok|differs|dryrun) (?P<got>.*)$")
 
 
+def plan_calls(lib: str, cell: str, view: str, changes: list[tuple[str, str, str, str]], *,
+               fail_last: bool = False, part_chars: int = PLAN_CHARS) -> list[str]:
+    """The calls that commit CHANGES (instance, parameter, value, before) to
+    LIB/CELL/VIEW in one go: ag_txPlan for every part of the plan but the
+    last, then ag_txCommit with the last part and how many changes there are.
+    Every value must match PLAN_VALUE. FAIL_LAST is for skill_selftest: the
+    last value counts as not taken, so every value is put back."""
+    for inst, param, value, before in changes:
+        safe_name(inst, "instance")
+        safe_name(param, "parameter")
+        for text in (value, before):
+            if not PLAN_VALUE.match(text):
+                raise VVError(f"{inst}.{param}: {text!r} cannot travel in a plan")
+    items = [" ".join(change) for change in changes]
+    parts: list[str] = []
+    current = ""
+    for item in items:
+        if current and len(current) + 1 + len(item) > part_chars:
+            parts.append(current)
+            current = item
+        else:
+            current = f"{current};{item}" if current else item
+    parts.append(current)
+    pid = secrets.token_hex(4)
+    calls = [f"ag_txPlan({skill_string(pid)} {skill_string(part)})" for part in parts[:-1]]
+    calls.append(
+        f"ag_txCommit({skill_string(pid)} {skill_string(lib)} {skill_string(cell)} "
+        f"{skill_string(view)} {len(items)} {skill_string(parts[-1])}"
+        + (" t" if fail_last else "") + ")")
+    return calls
+
+
+def plan_rows(result: SkillResult) -> list[dict]:
+    """The value lines of ag_txCommit's answer: kind (C, the values set; R,
+    the values put back), inst, param, before, asked, verdict, got."""
+    return [match.groupdict() for match in map(ROW.match, result.lines) if match]
+
+
 @dataclass
 class Change:
     instance: str
@@ -220,28 +258,7 @@ class DesignTransaction:
 
     def _plan_calls(self, changes: list[tuple[str, str, str, str]],
                     fail_last: bool = False) -> list[str]:
-        """The calls that commit CHANGES (instance, parameter, value, before)
-        in one go: ag_txPlan for every part but the last, then ag_txCommit."""
-        for inst, param, _, _ in changes:
-            safe_name(inst, "instance")
-            safe_name(param, "parameter")
-        items = [" ".join(change) for change in changes]
-        parts: list[str] = []
-        current = ""
-        for item in items:
-            if current and len(current) + 1 + len(item) > PLAN_CHARS:
-                parts.append(current)
-                current = item
-            else:
-                current = f"{current};{item}" if current else item
-        parts.append(current)
-        pid = secrets.token_hex(4)
-        calls = [f"ag_txPlan({skill_string(pid)} {skill_string(part)})" for part in parts[:-1]]
-        calls.append(
-            f"ag_txCommit({skill_string(pid)} {skill_string(self.lib)} "
-            f"{skill_string(self.cell)} {skill_string(self.view)} {len(items)} "
-            f"{skill_string(parts[-1])}" + (" t" if fail_last else "") + ")")
-        return calls
+        return plan_calls(self.lib, self.cell, self.view, changes, fail_last=fail_last)
 
     def _send(self, calls: list[str]) -> SkillResult | None:
         """Send a plan's calls; the commit's answer, read whole. None when this
@@ -266,10 +283,10 @@ class DesignTransaction:
             if exc.code == "skill_unsupported":
                 self.api.one_trip_missing = f"the compatibility gate refuses it: {exc}"
                 return None
-            raise VVError(
-                f"{exc}\n\nThe transaction is still open. Committing it again is safe: if "
-                "this commit did land, Virtuoso refuses the second as STALE and shows the "
-                "values it holds now, and writes nothing.") from exc
+            exc.args = (f"{exc}\n\nThe transaction is still open. Committing it again is "
+                        "safe: if this commit did land, Virtuoso refuses the second as STALE "
+                        "and shows the values it holds now, and writes nothing.",)
+            raise
         head = result.lines[0] if result.lines else ""
         if result.status == "ERRPOLICY":
             raise PolicyViolation(f"Virtuoso refused the commit: {result.text}")
@@ -331,12 +348,7 @@ class DesignTransaction:
 
     @staticmethod
     def _rows(result: SkillResult) -> list[dict]:
-        out = []
-        for line in result.lines:
-            match = ROW.match(line)
-            if match:
-                out.append(match.groupdict())
-        return out
+        return plan_rows(result)
 
     def _landed(self, reasons: list[str]) -> dict[tuple[str, str], str] | None:
         """The values a refusal shows, when they say this very plan is in place

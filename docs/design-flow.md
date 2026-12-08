@@ -78,7 +78,9 @@ the netlist. Placement and annotation stay with the designer.
 
 **Schematic.** Edited as a transaction: `tx_begin` snapshots, `tx_stage`
 queues, `tx_diff` is what you show the designer, `tx_commit` applies every
-change with a verified readback and rolls the whole set back if any one fails.
+change with a verified readback and rolls the whole set back if any one fails,
+in one call where agent.il has `ag_txCommit` (1.5.0;
+[transactions.md](transactions.md)).
 
 ## The verification side
 

@@ -29,6 +29,7 @@ from .errors import (CalibrationInvalid, CalibrationMissing, ConnectionLost, Not
                      TypingVerificationFailed, VVError)
 from . import manifest as manifest_mod
 from . import selftest, skilldocs
+from . import transaction as transaction_mod
 from . import verify as verify_mod
 from .instructions import INSTRUCTIONS
 from .psf import check_spec, compare_runs, parse_psf_ascii
@@ -761,7 +762,8 @@ def _selftest_probes(lib: str) -> tuple[list[dict], list[str]]:
     _probe(out, "file", own_file)
     if not _probe(out, "libraries", libraries):
         _skip(out, ["build", "read", "instance", "set_param", "copy", "check", "save",
-                    "symbol", "views", "cells", "properties", "hierarchy", "mirror", "stamp"],
+                    "symbol", "views", "cells", "properties", "hierarchy", "mirror", "stamp",
+                    "transaction"],
               f"no verdict: needs {lib} and analogLib in the cds.lib")
         return out, []
 
@@ -773,7 +775,8 @@ def _selftest_probes(lib: str) -> tuple[list[dict], list[str]]:
 
     if not _probe(out, "build", build):
         _skip(out, ["read", "instance", "set_param", "copy", "check", "save", "symbol",
-                    "views", "cells", "properties", "hierarchy", "mirror", "stamp"],
+                    "views", "cells", "properties", "hierarchy", "mirror", "stamp",
+                    "transaction"],
               "the cell was not built")
         return out, [f"{lib}/{cell}"]
 
@@ -899,11 +902,79 @@ def _selftest_probes(lib: str) -> tuple[list[dict], list[str]]:
             return False, f"the stamp hid a saved change: {after.text[:200]}"
         return True, ""
 
+    def values() -> dict[str, str | None]:
+        devices = SESSION.read_circuit(lib, cell)[0].devices
+        return {"r": devices["R0"].params.get("r"), "c": devices["C0"].params.get("c")}
+
+    def commit(changes, **kw) -> SkillResult:
+        """One plan, as tx_commit sends it; the commit's answer."""
+        calls = transaction_mod.plan_calls(lib, cell, "schematic", changes, **kw)
+        last = SESSION.ciw.run_many(calls, timeout_s=300.0)[-1]
+        if isinstance(last, VVError):
+            raise last
+        return SESSION.ciw.read_all_pages(last)
+
+    def transaction():
+        # Virtuoso reads a value read back as the laptop reads it (verify.compare).
+        pairs = (("1.2u", "1.2e-06"), ("1.2u", "1200n"), ("1.2u", "1.3u"),
+                 ("10.5k", "10500"), ("1meg", "1e6"), ("5", "5V"), ("2p", "2pF"),
+                 ("1m", "1"), ("0", "0.0"), ("1e", "1"))
+        rule = SESSION.ciw.run("list(" + " ".join(
+            f"ag_sameValue({skill_string(a)} {skill_string(b)})" for a, b in pairs) + ")",
+            timeout_s=60.0)
+        want = "(" + " ".join("t" if verify_mod.compare(a, b).ok else "nil"
+                              for a, b in pairs) + ")"
+        if " ".join(rule.lines).strip() != want:
+            return False, (f"ag_sameValue answered {rule.text[:200]} where the laptop's "
+                           f"rule gives {want}")
+        was = values()
+        if not all(v and transaction_mod.PLAN_VALUE.match(v) for v in was.values()):
+            return None, f"no verdict: R0's r and C0's c read {was}, which a plan cannot carry"
+        new = {"r": "7k" if verify_mod.compare("6k", was["r"]).ok else "6k",
+               "c": "3p" if verify_mod.compare("2p", was["c"]).ok else "2p"}
+        head = f"{lib}/{cell}/schematic"
+        # A check before this one may have left an edit unsaved: the commit
+        # would refuse that (UNSAVED), which says nothing about it.
+        skill.check_and_save(lib, cell, confirm=True)
+        # Two values in one commit, in two parts: ag_txPlan carries the first.
+        done = commit([("R0", "r", new["r"], was["r"]), ("C0", "c", new["c"], was["c"])],
+                      part_chars=1)
+        if any(line.startswith("UNSAVED") for line in done.lines):
+            return None, "no verdict: the cell kept unsaved changes that check_and_save left"
+        if done.lines[:1] != [f"TX COMMITTED {head} 2"] or "saved" not in done.lines:
+            return False, f"two values were not committed in one call: {done.text[:300]}"
+        got = {row["param"]: row["got"] for row in transaction_mod.plan_rows(done)}
+        now = values()
+        if not all(verify_mod.compare(new[k], now[k]).ok and now[k] == got.get(k)
+                   for k in ("r", "c")):
+            return False, f"read back after the commit: {now}; its answer said {got}"
+        # A plan made against another value writes nothing.
+        stale = commit([("R0", "r", "8k", "999k")])
+        if stale.lines[:1] != [f"TX REFUSED {head}"] or \
+                f"STALE R0 r 999k {now['r']}" not in stale.lines:
+            return False, f"a plan made against another value was not refused: {stale.text[:300]}"
+        # Counted as not taken (failLast): every value goes back, and is saved.
+        back = commit([("R0", "r", "8k", now["r"]), ("C0", "c", "4p", now["c"])],
+                      fail_last=True)
+        put_back = [row for row in transaction_mod.plan_rows(back) if row["kind"] == "R"]
+        if back.status != "OK" or back.lines[:1] != [f"TX ROLLEDBACK {head} 2"] or \
+                "saved" not in back.lines or len(put_back) != 2 or \
+                any(row["verdict"] != "ok" for row in put_back):
+            return False, f"a commit that could not stand was not put back: {back.text[:300]}"
+        if values() != now:
+            return False, f"after the values were put back the cell reads {values()}, not {now}"
+        # And back as the cell began, in one call, as tx_revert does it.
+        undo = commit([("R0", "r", was["r"], now["r"]), ("C0", "c", was["c"], now["c"])])
+        if undo.lines[:1] != [f"TX COMMITTED {head} 2"] or values() != was:
+            return False, f"the values were not put back as they began: {undo.text[:300]}"
+        return True, ""
+
     for name, check_fn in (("read", read), ("instance", instance), ("set_param", set_param),
                            ("copy", copy_it), ("check", check), ("save", save),
                            ("symbol", symbol), ("views", views), ("cells", cells),
                            ("properties", properties), ("hierarchy", hierarchy),
-                           ("mirror", mirror), ("stamp", stamp)):
+                           ("mirror", mirror), ("stamp", stamp),
+                           ("transaction", transaction)):
         _probe(out, name, check_fn)
     return out, [f"{lib}/{cell}", f"{lib}/{copy}"]
 

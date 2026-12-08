@@ -24,7 +24,7 @@
 <text x="68.0" y="319.0" font-size="12" fill="#222222" text-anchor="start" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">• topology options, ranked</text>
 <text x="68.0" y="339.0" font-size="12" fill="#222222" text-anchor="start" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">• schematic review, with reasons</text>
 <text x="68.0" y="359.0" font-size="12" fill="#222222" text-anchor="start" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">• gm/ID sizing from your models</text>
-<text x="68.0" y="379.0" font-size="12" fill="#222222" text-anchor="start" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">• transactions, with rollback</text>
+<text x="68.0" y="379.0" font-size="12" fill="#222222" text-anchor="start" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">• transactions, in one call</text>
 <text x="68.0" y="399.0" font-size="12" fill="#222222" text-anchor="start" font-weight="normal" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">• verification ledger and audit</text>
 <rect x="42.0" y="456.0" width="264.0" height="54.0" fill="#E1F2EA" stroke="#0F7B5F" stroke-width="2.0"/>
 <text x="174.0" y="479.0" font-size="17" fill="#111111" text-anchor="middle" font-weight="bold" font-family="DejaVu Sans, Verdana, Helvetica, Arial, sans-serif">PDK boundary</text>
