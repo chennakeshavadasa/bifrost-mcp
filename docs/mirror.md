@@ -236,12 +236,21 @@ Not yet run against a real Virtuoso: checklist section 7u.
 
 `benchmark/tasks/mirror.py` times a scripted review against the stand-in
 Virtuoso (`benchmark/REPORT.md`, section 7): 30 turns, three reads of a
-20 kB cell in each, the designer changing the cell before turn 16. Over a
-20 ms round trip the 90 reads took 726 ms with the mirror, 2,336 ms without
-it and 2,199 ms with every read checked (`mirror.trust_s = 0`): a read from
-the copy took 0.017 ms, a check 23.8 ms and a read of the whole cell
-25.8 ms. So the saving comes from the reads inside the trust window; when
-every read is a check, only the transfer is saved. The stand-in answers at
-once, so Virtuoso's own time to read the cell, which a check that reads pays
-as a read does and a stamp check does not, is not in these numbers. These
-were measured with agent.il 1.3.0, before the stamp.
+20 kB cell in each, the designer changing and saving the cell before
+turn 16. Over a 20 ms round trip the 90 reads took 659 ms with the mirror,
+2,095 ms without it and 1,947 ms with every read checked
+(`mirror.trust_s = 0`): a read from the copy took 0.010 ms, a check 21.7 ms
+and a read of the whole cell 23.1 ms. The stand-in also counted its own
+reads of the cell. With the change stamp confirmed, Virtuoso read it 16
+times in the review (the first read, the read after the change, and a full
+comparison at least once a minute), against 30 with the stamp not confirmed
+and 90 with the mirror off; with every read checked, 16 against 90. The same
+review of one instance with 60 parameters took 661 ms with the mirror and
+2,056 ms without it, and Virtuoso read the instance 16 times against 90.
+
+So the time saved comes from the reads inside the trust window, and the
+stamp saves Virtuoso's own reads. The stand-in answers at once, so the time
+those reads take in Virtuoso is not in these numbers, and how long it is on
+a real design was not measured. The stand-in's stamp is its edit count: the
+best case, a cell never open with unsaved changes whose files have settled
+by the next check.

@@ -1,7 +1,7 @@
 {
  "what": "The schematic mirror, timed: an agent reading one cell again and again over a review, through Bifrost with and without the mirror, virtuoso-bridge-lite and skillbridge, against the stand-in Virtuoso",
  "environment": {
-  "date": "2026-12-07 15:11 UTC",
+  "date": "2026-12-08 01:53 UTC",
   "machine": "x86_64, 4 cores; client on cores [0, 1]; SSH server on cores 2-3; delay proxy pinned to cores [2, 3]",
   "python": "3.13.18",
   "paramiko": "5.1.0",
@@ -13,7 +13,9 @@
  "tools": {
   "Bifrost": {
    "version": "3.1.0",
-   "commit": "8e6cdd8d67d790e0551eec0c687fb1bb364a05ee",
+   "commit": "f16d7b445648570d92f73985341aea353c1e7b38",
+   "tree": "4b653fd72be0a325957f1bcc483ca14fea4dde6a",
+   "commit_note": "run at 6b9923a, a local commit with this tree; signed before it was pushed, which gave it a new name and left the tree as it was",
    "uncommitted_changes": false
   },
   "virtuoso-bridge-lite": {
@@ -33,10 +35,24 @@
   "edit_before_turn": 16,
   "trust_s": {
    "mirror": 10.0,
+   "mirror, stamp not confirmed": 10.0,
    "mirror, every read checked": 0.0,
-   "no mirror": null
+   "mirror, every read checked, stamp not confirmed": 0.0,
+   "no mirror": null,
+   "instance, mirror": 10.0,
+   "instance, no mirror": null
   },
-  "what": "30 turns of 3 reads of one cell, 2 s apart in a turn, turns 30 s apart; the designer changes the cell in Virtuoso before turn 16. Assumed; the mirror's clock is stepped, not waited out"
+  "stamp": {
+   "mirror": true,
+   "mirror, stamp not confirmed": false,
+   "mirror, every read checked": true,
+   "mirror, every read checked, stamp not confirmed": false,
+   "no mirror": false,
+   "instance, mirror": true,
+   "instance, no mirror": false
+  },
+  "stamp_s": 60.0,
+  "what": "30 turns of 3 reads of one cell, 2 s apart in a turn, turns 30 s apart; the designer changes the cell in Virtuoso and saves it before turn 16. Assumed; the mirror's clock is stepped, not waited out"
  },
  "cell": {
   "name": "demo_lib/bench_280/schematic",
@@ -44,12 +60,26 @@
   "bytes": 20180,
   "what": "the stand-in's made-up cell: 280 transistors, printed as agent.il's ag_getSch prints a schematic"
  },
+ "instance": {
+  "name": "demo_lib/bench_280/schematic M1",
+  "lines": 63,
+  "bytes": 846,
+  "parameters": 60,
+  "what": "one instance of that cell with a made-up CDF of 60 parameters, printed as agent.il's ag_getInst prints one"
+ },
+ "stamp": "the stand-in's change stamp is the cell's edit count: a cell never open with unsaved changes, whose files have settled by the next check",
  "how": {
-  "Bifrost (mirror)": "Mirror.read, the mirror on (trust window 10 s), over the SKILL relay over SSH (paramiko)",
-  "Bifrost (mirror, every read checked)": "Mirror.read with mirror.trust_s = 0: every read checks the copy, over the SKILL relay over SSH (paramiko)",
+  "Bifrost (mirror)": "Mirror.read, the mirror on (trust window 10 s), the change stamp confirmed, over the SKILL relay over SSH (paramiko)",
+  "Bifrost (mirror, stamp not confirmed)": "Mirror.read, the mirror on (trust window 10 s), every check reading the cell, over the SKILL relay over SSH (paramiko)",
+  "Bifrost (mirror, every read checked)": "Mirror.read with mirror.trust_s = 0, the change stamp confirmed, over the SKILL relay over SSH (paramiko)",
+  "Bifrost (mirror, every read checked, stamp not confirmed)": "Mirror.read with mirror.trust_s = 0, every check reading the cell, over the SKILL relay over SSH (paramiko)",
   "Bifrost (no mirror)": "Mirror.read with mirror.enabled = false: ag_getSch every read, over the SKILL relay over SSH (paramiko)",
+  "Bifrost (instance, mirror)": "Mirror.read_instance, the mirror on (trust window 10 s), the change stamp confirmed, over the SKILL relay over SSH (paramiko)",
+  "Bifrost (instance, no mirror)": "Mirror.read_instance with mirror.enabled = false: ag_getInst every read, over the SKILL relay over SSH (paramiko)",
   "virtuoso-bridge-lite (each read)": "VirtuosoClient.execute_skill through its tunnel and daemon",
-  "skillbridge (each read)": "Workspace through ssh -N -L to its Unix socket (its default)"
+  "skillbridge (each read)": "Workspace through ssh -N -L to its Unix socket (its default)",
+  "virtuoso-bridge-lite (instance, each read)": "VirtuosoClient.execute_skill through its tunnel and daemon",
+  "skillbridge (instance, each read)": "Workspace through ssh -N -L to its Unix socket (its default)"
  },
  "conditions": [
   {
@@ -62,113 +92,243 @@
   }
  ],
  "repeats": 15,
- "edits_at_end": 90,
+ "edits_at_end": 105,
+ "rigs": "a fresh rig (every tool's stand-in and helper started afresh) for each round trip: virtuoso-bridge-lite's daemon refuses requests beyond its nonce cache (RB_NONCE_CACHE_MAX, 4,096 kept 15 minutes, its default), which two rounds of this compressed review would exceed",
  "rows": [
   {
    "rtt_ms": 0,
    "tool": "Bifrost",
    "way": "mirror",
-   "how": "Mirror.read, the mirror on (trust window 10 s), over the SKILL relay over SSH (paramiko)",
+   "how": "Mirror.read, the mirror on (trust window 10 s), the change stamp confirmed, over the SKILL relay over SSH (paramiko)",
    "n": 15,
    "reads": 90,
-   "median_ms": 87.51,
-   "min_ms": 63.39,
-   "max_ms": 127.64,
+   "median_ms": 25.56,
+   "min_ms": 21.68,
+   "max_ms": 44.23,
    "answers": {
     "read": 2,
     "copy": 60,
     "same": 28
    },
+   "checked_by": {
+    "stamp": 14,
+    "read": 14
+   },
+   "what": "cell",
+   "virtuoso_reads": 16,
    "per_read_ms": {
     "copy": {
      "n": 900,
-     "median": 0.017,
-     "min": 0.009,
-     "max": 0.89
+     "median": 0.008,
+     "min": 0.005,
+     "max": 0.085
     },
     "read": {
      "n": 30,
-     "median": 5.038,
-     "min": 3.068,
-     "max": 9.986
+     "median": 2.306,
+     "min": 1.802,
+     "max": 4.967
     },
     "same": {
      "n": 420,
-     "median": 2.338,
-     "min": 1.246,
-     "max": 11.584
+     "median": 0.753,
+     "min": 0.424,
+     "max": 3.821
     }
    },
    "calls": 30,
-   "answer_bytes": 40786,
+   "answer_bytes": 40950,
    "errors": 0,
    "error_text": [],
    "samples_ms": [
-    89.84,
-    101.14,
-    99.1,
-    98.79,
-    127.23,
-    73.83,
-    87.51,
-    63.39,
-    79.55,
-    83.6,
-    127.64,
-    85.53,
-    75.27,
-    87.55,
-    72.18
+    35.57,
+    44.23,
+    25.56,
+    23.88,
+    21.68,
+    25.1,
+    23.42,
+    24.94,
+    29.29,
+    28.67,
+    23.73,
+    23.81,
+    32.44,
+    31.34,
+    29.22
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "tool": "Bifrost",
+   "way": "mirror, stamp not confirmed",
+   "how": "Mirror.read, the mirror on (trust window 10 s), every check reading the cell, over the SKILL relay over SSH (paramiko)",
+   "n": 15,
+   "reads": 90,
+   "median_ms": 29.5,
+   "min_ms": 25.57,
+   "max_ms": 47.93,
+   "answers": {
+    "read": 2,
+    "copy": 60,
+    "same": 28
+   },
+   "checked_by": {
+    "read": 28
+   },
+   "what": "cell",
+   "virtuoso_reads": 30,
+   "per_read_ms": {
+    "copy": {
+     "n": 900,
+     "median": 0.008,
+     "min": 0.005,
+     "max": 0.176
+    },
+    "read": {
+     "n": 30,
+     "median": 2.173,
+     "min": 1.818,
+     "max": 3.475
+    },
+    "same": {
+     "n": 420,
+     "median": 0.786,
+     "min": 0.585,
+     "max": 6.292
+    }
+   },
+   "calls": 30,
+   "answer_bytes": 40936,
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    47.93,
+    37.46,
+    28.89,
+    25.57,
+    29.53,
+    27.95,
+    25.62,
+    31.23,
+    33.55,
+    29.5,
+    26.78,
+    28.1,
+    34.12,
+    27.79,
+    31.99
    ]
   },
   {
    "rtt_ms": 0,
    "tool": "Bifrost",
    "way": "mirror, every read checked",
-   "how": "Mirror.read with mirror.trust_s = 0: every read checks the copy, over the SKILL relay over SSH (paramiko)",
+   "how": "Mirror.read with mirror.trust_s = 0, the change stamp confirmed, over the SKILL relay over SSH (paramiko)",
    "n": 15,
    "reads": 90,
-   "median_ms": 244.74,
-   "min_ms": 157.15,
-   "max_ms": 372.17,
+   "median_ms": 66.52,
+   "min_ms": 50.36,
+   "max_ms": 104.02,
    "answers": {
     "read": 2,
     "same": 88
    },
+   "checked_by": {
+    "stamp": 74,
+    "read": 14
+   },
+   "what": "cell",
+   "virtuoso_reads": 16,
    "per_read_ms": {
     "read": {
      "n": 30,
-     "median": 4.668,
-     "min": 3.078,
-     "max": 19.054
+     "median": 2.251,
+     "min": 1.809,
+     "max": 3.275
     },
     "same": {
      "n": 1320,
-     "median": 2.196,
-     "min": 1.084,
-     "max": 31.3
+     "median": 0.642,
+     "min": 0.414,
+     "max": 7.905
     }
    },
    "calls": 90,
-   "answer_bytes": 41626,
+   "answer_bytes": 42150,
    "errors": 0,
    "error_text": [],
    "samples_ms": [
-    233.27,
-    326.84,
-    267.14,
-    244.74,
-    250.39,
-    157.15,
-    189.5,
-    254.28,
-    231.61,
-    243.37,
-    372.17,
-    315.91,
-    224.79,
-    208.85,
-    271.23
+    75.67,
+    80.81,
+    80.21,
+    57.82,
+    51.8,
+    51.82,
+    50.36,
+    56.34,
+    70.11,
+    75.73,
+    57.48,
+    55.05,
+    77.14,
+    104.02,
+    66.52
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "tool": "Bifrost",
+   "way": "mirror, every read checked, stamp not confirmed",
+   "how": "Mirror.read with mirror.trust_s = 0, every check reading the cell, over the SKILL relay over SSH (paramiko)",
+   "n": 15,
+   "reads": 90,
+   "median_ms": 77.74,
+   "min_ms": 61.78,
+   "max_ms": 125.67,
+   "answers": {
+    "read": 2,
+    "same": 88
+   },
+   "checked_by": {
+    "read": 88
+   },
+   "what": "cell",
+   "virtuoso_reads": 90,
+   "per_read_ms": {
+    "read": {
+     "n": 30,
+     "median": 2.245,
+     "min": 1.918,
+     "max": 4.453
+    },
+    "same": {
+     "n": 1320,
+     "median": 0.777,
+     "min": 0.522,
+     "max": 13.315
+    }
+   },
+   "calls": 90,
+   "answer_bytes": 42076,
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    79.09,
+    95.79,
+    123.82,
+    77.74,
+    79.93,
+    61.78,
+    65.23,
+    65.27,
+    102.32,
+    77.61,
+    62.71,
+    65.1,
+    99.18,
+    125.67,
+    75.26
    ]
   },
   {
@@ -178,18 +338,21 @@
    "how": "Mirror.read with mirror.enabled = false: ag_getSch every read, over the SKILL relay over SSH (paramiko)",
    "n": 15,
    "reads": 90,
-   "median_ms": 406.13,
-   "min_ms": 335.67,
-   "max_ms": 694.84,
+   "median_ms": 210.62,
+   "min_ms": 155.5,
+   "max_ms": 281.69,
    "answers": {
     "plain": 90
    },
+   "checked_by": {},
+   "what": "cell",
+   "virtuoso_reads": 90,
    "per_read_ms": {
     "plain": {
      "n": 1350,
-     "median": 4.143,
-     "min": 2.417,
-     "max": 57.088
+     "median": 2.069,
+     "min": 1.544,
+     "max": 15.328
     }
    },
    "calls": 90,
@@ -197,21 +360,21 @@
    "errors": 0,
    "error_text": [],
    "samples_ms": [
-    566.36,
-    481.67,
-    495.27,
-    406.13,
-    368.51,
-    351.28,
-    335.67,
-    347.11,
-    422.64,
-    377.39,
-    694.84,
-    596.78,
-    546.68,
-    387.32,
-    336.06
+    250.84,
+    237.29,
+    281.69,
+    210.62,
+    164.88,
+    182.16,
+    165.67,
+    171.19,
+    222.06,
+    201.26,
+    163.45,
+    155.5,
+    217.69,
+    222.28,
+    217.12
    ]
   },
   {
@@ -221,18 +384,21 @@
    "how": "VirtuosoClient.execute_skill through its tunnel and daemon",
    "n": 15,
    "reads": 90,
-   "median_ms": 5031.2,
-   "min_ms": 4878.66,
-   "max_ms": 5229.83,
+   "median_ms": 4436.19,
+   "min_ms": 4381.67,
+   "max_ms": 4579.39,
    "answers": {
     "plain": 90
    },
+   "checked_by": {},
+   "what": "cell",
+   "virtuoso_reads": 90,
    "per_read_ms": {
     "plain": {
      "n": 1350,
-     "median": 55.693,
-     "min": 48.255,
-     "max": 114.114
+     "median": 48.039,
+     "min": 46.391,
+     "max": 121.668
     }
    },
    "calls": 90,
@@ -240,21 +406,21 @@
    "errors": 0,
    "error_text": [],
    "samples_ms": [
-    4960.81,
-    5161.95,
-    5197.48,
-    5082.16,
-    4945.05,
-    4999.97,
-    4878.66,
-    4985.05,
-    5031.2,
-    5117.25,
-    5197.33,
-    5229.83,
-    5070.84,
-    4935.37,
-    4959.87
+    4482.11,
+    4521.28,
+    4497.89,
+    4469.24,
+    4387.27,
+    4392.36,
+    4413.61,
+    4436.19,
+    4460.79,
+    4381.67,
+    4428.93,
+    4385.88,
+    4416.46,
+    4447.26,
+    4579.39
    ]
   },
   {
@@ -264,18 +430,21 @@
    "how": "Workspace through ssh -N -L to its Unix socket (its default)",
    "n": 15,
    "reads": 90,
-   "median_ms": 261.32,
-   "min_ms": 136.65,
-   "max_ms": 369.56,
+   "median_ms": 120.03,
+   "min_ms": 35.19,
+   "max_ms": 346.77,
    "answers": {
     "plain": 90
    },
+   "checked_by": {},
+   "what": "cell",
+   "virtuoso_reads": 90,
    "per_read_ms": {
     "plain": {
      "n": 1350,
-     "median": 1.53,
-     "min": 0.571,
-     "max": 49.151
+     "median": 0.366,
+     "min": 0.27,
+     "max": 44.607
     }
    },
    "calls": 90,
@@ -283,128 +452,458 @@
    "errors": 0,
    "error_text": [],
    "samples_ms": [
-    224.51,
-    299.81,
-    340.78,
-    252.02,
-    282.46,
-    261.32,
-    234.81,
-    369.56,
-    172.32,
-    302.9,
-    285.69,
-    239.95,
-    136.65,
-    144.88,
-    279.38
+    219.33,
+    145.59,
+    39.52,
+    120.03,
+    35.19,
+    119.98,
+    117.68,
+    35.56,
+    214.46,
+    119.26,
+    246.11,
+    87.47,
+    346.77,
+    216.7,
+    129.83
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "tool": "Bifrost",
+   "way": "instance, mirror",
+   "how": "Mirror.read_instance, the mirror on (trust window 10 s), the change stamp confirmed, over the SKILL relay over SSH (paramiko)",
+   "n": 15,
+   "reads": 90,
+   "median_ms": 26.13,
+   "min_ms": 22.9,
+   "max_ms": 44.05,
+   "answers": {
+    "read": 2,
+    "copy": 60,
+    "same": 28
+   },
+   "checked_by": {
+    "stamp": 14,
+    "read": 14
+   },
+   "what": "instance",
+   "virtuoso_reads": 16,
+   "per_read_ms": {
+    "copy": {
+     "n": 900,
+     "median": 0.008,
+     "min": 0.005,
+     "max": 0.123
+    },
+    "read": {
+     "n": 30,
+     "median": 2.152,
+     "min": 1.71,
+     "max": 4.717
+    },
+    "same": {
+     "n": 420,
+     "median": 0.742,
+     "min": 0.497,
+     "max": 5.659
+    }
+   },
+   "calls": 30,
+   "answer_bytes": 2283,
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    34.32,
+    44.05,
+    26.84,
+    22.9,
+    23.04,
+    25.93,
+    26.13,
+    25.48,
+    34.71,
+    25.06,
+    24.6,
+    23.48,
+    27.89,
+    32.06,
+    30.75
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "tool": "Bifrost",
+   "way": "instance, no mirror",
+   "how": "Mirror.read_instance with mirror.enabled = false: ag_getInst every read, over the SKILL relay over SSH (paramiko)",
+   "n": 15,
+   "reads": 90,
+   "median_ms": 163.05,
+   "min_ms": 145.03,
+   "max_ms": 249.83,
+   "answers": {
+    "plain": 90
+   },
+   "checked_by": {},
+   "what": "instance",
+   "virtuoso_reads": 90,
+   "per_read_ms": {
+    "plain": {
+     "n": 1350,
+     "median": 1.783,
+     "min": 1.364,
+     "max": 11.387
+    }
+   },
+   "calls": 90,
+   "answer_bytes": 76230,
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    204.74,
+    249.83,
+    177.97,
+    145.03,
+    164.91,
+    162.05,
+    155.41,
+    162.16,
+    180.76,
+    149.74,
+    157.17,
+    163.05,
+    159.58,
+    169.68,
+    194.52
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "tool": "virtuoso-bridge-lite",
+   "way": "instance, each read",
+   "how": "VirtuosoClient.execute_skill through its tunnel and daemon",
+   "n": 15,
+   "reads": 90,
+   "median_ms": 4031.1,
+   "min_ms": 3997.21,
+   "max_ms": 4071.81,
+   "answers": {
+    "plain": 90
+   },
+   "checked_by": {},
+   "what": "instance",
+   "virtuoso_reads": 90,
+   "per_read_ms": {
+    "plain": {
+     "n": 1350,
+     "median": 44.023,
+     "min": 41.466,
+     "max": 55.815
+    }
+   },
+   "calls": 90,
+   "answer_bytes": 76320,
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    4032.36,
+    4055.85,
+    4045.43,
+    4002.85,
+    4040.82,
+    3997.21,
+    4029.63,
+    4004.45,
+    4025.57,
+    4047.93,
+    4008.4,
+    4022.79,
+    4031.1,
+    4071.81,
+    4041.43
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "tool": "skillbridge",
+   "way": "instance, each read",
+   "how": "Workspace through ssh -N -L to its Unix socket (its default)",
+   "n": 15,
+   "reads": 90,
+   "median_ms": 22.09,
+   "min_ms": 17.05,
+   "max_ms": 118.92,
+   "answers": {
+    "plain": 90
+   },
+   "checked_by": {},
+   "what": "instance",
+   "virtuoso_reads": 90,
+   "per_read_ms": {
+    "plain": {
+     "n": 1350,
+     "median": 0.197,
+     "min": 0.163,
+     "max": 44.819
+    }
+   },
+   "calls": 90,
+   "answer_bytes": 76140,
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    22.2,
+    22.09,
+    63.94,
+    17.05,
+    17.07,
+    17.97,
+    17.97,
+    18.03,
+    118.92,
+    64.81,
+    61.24,
+    25.75,
+    21.07,
+    63.63,
+    21.76
    ]
   },
   {
    "rtt_ms": 20,
    "tool": "Bifrost",
    "way": "mirror",
-   "how": "Mirror.read, the mirror on (trust window 10 s), over the SKILL relay over SSH (paramiko)",
+   "how": "Mirror.read, the mirror on (trust window 10 s), the change stamp confirmed, over the SKILL relay over SSH (paramiko)",
    "n": 15,
    "reads": 90,
-   "median_ms": 725.55,
-   "min_ms": 714.06,
-   "max_ms": 779.15,
+   "median_ms": 659.13,
+   "min_ms": 643.9,
+   "max_ms": 682.21,
    "answers": {
     "read": 2,
     "copy": 60,
     "same": 28
    },
+   "checked_by": {
+    "stamp": 14,
+    "read": 14
+   },
+   "what": "cell",
+   "virtuoso_reads": 16,
    "per_read_ms": {
     "copy": {
      "n": 900,
-     "median": 0.017,
-     "min": 0.009,
-     "max": 0.708
+     "median": 0.01,
+     "min": 0.005,
+     "max": 1.102
     },
     "read": {
      "n": 30,
-     "median": 26.065,
-     "min": 24.152,
-     "max": 30.348
+     "median": 23.409,
+     "min": 22.697,
+     "max": 25.279
     },
     "same": {
      "n": 420,
-     "median": 23.822,
-     "min": 22.493,
-     "max": 54.024
+     "median": 21.713,
+     "min": 21.035,
+     "max": 26.526
     }
    },
    "calls": 30,
-   "answer_bytes": 40788,
+   "answer_bytes": 40950,
    "errors": 0,
    "error_text": [],
    "samples_ms": [
-    779.15,
-    743.29,
-    714.06,
-    742.49,
-    731.07,
-    744.57,
-    725.55,
-    725.49,
-    724.61,
-    724.22,
-    729.2,
-    720.23,
-    718.92,
-    748.27,
-    721.21
+    680.6,
+    659.13,
+    682.21,
+    666.22,
+    670.64,
+    663.72,
+    672.2,
+    651.64,
+    651.69,
+    660.46,
+    652.91,
+    652.76,
+    649.51,
+    649.03,
+    643.9
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "tool": "Bifrost",
+   "way": "mirror, stamp not confirmed",
+   "how": "Mirror.read, the mirror on (trust window 10 s), every check reading the cell, over the SKILL relay over SSH (paramiko)",
+   "n": 15,
+   "reads": 90,
+   "median_ms": 659.47,
+   "min_ms": 645.53,
+   "max_ms": 679.17,
+   "answers": {
+    "read": 2,
+    "copy": 60,
+    "same": 28
+   },
+   "checked_by": {
+    "read": 28
+   },
+   "what": "cell",
+   "virtuoso_reads": 30,
+   "per_read_ms": {
+    "copy": {
+     "n": 900,
+     "median": 0.01,
+     "min": 0.005,
+     "max": 0.197
+    },
+    "read": {
+     "n": 30,
+     "median": 23.492,
+     "min": 22.535,
+     "max": 26.016
+    },
+    "same": {
+     "n": 420,
+     "median": 21.814,
+     "min": 21.146,
+     "max": 25.812
+    }
+   },
+   "calls": 30,
+   "answer_bytes": 40936,
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    671.48,
+    678.85,
+    678.24,
+    667.82,
+    667.0,
+    670.3,
+    679.17,
+    651.64,
+    655.86,
+    659.47,
+    649.79,
+    648.76,
+    649.62,
+    650.48,
+    645.53
    ]
   },
   {
    "rtt_ms": 20,
    "tool": "Bifrost",
    "way": "mirror, every read checked",
-   "how": "Mirror.read with mirror.trust_s = 0: every read checks the copy, over the SKILL relay over SSH (paramiko)",
+   "how": "Mirror.read with mirror.trust_s = 0, the change stamp confirmed, over the SKILL relay over SSH (paramiko)",
    "n": 15,
    "reads": 90,
-   "median_ms": 2198.69,
-   "min_ms": 2112.81,
-   "max_ms": 2327.54,
+   "median_ms": 1946.95,
+   "min_ms": 1923.67,
+   "max_ms": 2020.28,
    "answers": {
     "read": 2,
     "same": 88
    },
+   "checked_by": {
+    "stamp": 74,
+    "read": 14
+   },
+   "what": "cell",
+   "virtuoso_reads": 16,
    "per_read_ms": {
     "read": {
      "n": 30,
-     "median": 26.283,
-     "min": 24.568,
-     "max": 32.359
+     "median": 23.372,
+     "min": 22.721,
+     "max": 24.048
     },
     "same": {
      "n": 1320,
-     "median": 23.916,
-     "min": 22.266,
-     "max": 83.494
+     "median": 21.636,
+     "min": 20.931,
+     "max": 26.139
     }
    },
    "calls": 90,
-   "answer_bytes": 41628,
+   "answer_bytes": 42150,
    "errors": 0,
    "error_text": [],
    "samples_ms": [
-    2254.67,
-    2112.81,
-    2148.87,
-    2232.91,
-    2327.54,
-    2166.04,
-    2168.6,
-    2211.47,
-    2141.64,
-    2198.69,
-    2206.69,
-    2291.52,
-    2192.47,
-    2245.52,
-    2180.92
+    2008.06,
+    2020.28,
+    2003.29,
+    1999.13,
+    2000.24,
+    1987.96,
+    1987.11,
+    1925.33,
+    1946.95,
+    1943.33,
+    1926.68,
+    1929.23,
+    1925.17,
+    1929.61,
+    1923.67
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "tool": "Bifrost",
+   "way": "mirror, every read checked, stamp not confirmed",
+   "how": "Mirror.read with mirror.trust_s = 0, every check reading the cell, over the SKILL relay over SSH (paramiko)",
+   "n": 15,
+   "reads": 90,
+   "median_ms": 1965.28,
+   "min_ms": 1937.94,
+   "max_ms": 2027.23,
+   "answers": {
+    "read": 2,
+    "same": 88
+   },
+   "checked_by": {
+    "read": 88
+   },
+   "what": "cell",
+   "virtuoso_reads": 90,
+   "per_read_ms": {
+    "read": {
+     "n": 30,
+     "median": 23.528,
+     "min": 22.611,
+     "max": 26.299
+    },
+    "same": {
+     "n": 1320,
+     "median": 21.786,
+     "min": 21.135,
+     "max": 27.137
+    }
+   },
+   "calls": 90,
+   "answer_bytes": 42076,
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    2018.91,
+    2022.15,
+    2024.0,
+    2027.23,
+    1992.96,
+    1998.27,
+    1991.55,
+    1957.78,
+    1937.94,
+    1947.33,
+    1945.95,
+    1942.54,
+    1944.19,
+    1965.28,
+    1955.73
    ]
   },
   {
@@ -414,40 +913,43 @@
    "how": "Mirror.read with mirror.enabled = false: ag_getSch every read, over the SKILL relay over SSH (paramiko)",
    "n": 15,
    "reads": 90,
-   "median_ms": 2336.5,
-   "min_ms": 2310.73,
-   "max_ms": 2510.5,
+   "median_ms": 2094.85,
+   "min_ms": 2036.05,
+   "max_ms": 2157.87,
    "answers": {
     "plain": 90
    },
+   "checked_by": {},
+   "what": "cell",
+   "virtuoso_reads": 90,
    "per_read_ms": {
     "plain": {
      "n": 1350,
-     "median": 25.803,
-     "min": 23.851,
-     "max": 45.153
+     "median": 23.107,
+     "min": 22.286,
+     "max": 41.555
     }
    },
    "calls": 90,
-   "answer_bytes": 1816290,
+   "answer_bytes": 1816200,
    "errors": 0,
    "error_text": [],
    "samples_ms": [
-    2502.61,
-    2310.73,
-    2364.77,
-    2510.5,
-    2346.56,
-    2312.64,
-    2317.48,
-    2314.5,
-    2331.37,
-    2336.5,
-    2387.28,
-    2465.2,
-    2314.61,
-    2332.92,
-    2479.16
+    2129.35,
+    2155.67,
+    2107.97,
+    2157.87,
+    2115.72,
+    2142.17,
+    2125.4,
+    2094.85,
+    2051.06,
+    2073.1,
+    2082.18,
+    2036.05,
+    2053.25,
+    2065.7,
+    2057.87
    ]
   },
   {
@@ -457,18 +959,21 @@
    "how": "VirtuosoClient.execute_skill through its tunnel and daemon",
    "n": 15,
    "reads": 90,
-   "median_ms": 8802.44,
-   "min_ms": 8678.48,
-   "max_ms": 8882.82,
+   "median_ms": 8120.79,
+   "min_ms": 8031.52,
+   "max_ms": 8331.42,
    "answers": {
     "plain": 90
    },
+   "checked_by": {},
+   "what": "cell",
+   "virtuoso_reads": 90,
    "per_read_ms": {
     "plain": {
      "n": 1350,
-     "median": 96.187,
-     "min": 90.969,
-     "max": 194.86
+     "median": 91.685,
+     "min": 87.52,
+     "max": 121.444
     }
    },
    "calls": 90,
@@ -476,21 +981,21 @@
    "errors": 0,
    "error_text": [],
    "samples_ms": [
-    8690.9,
-    8816.58,
-    8729.83,
-    8804.53,
-    8851.99,
-    8741.45,
-    8824.99,
-    8678.48,
-    8714.42,
-    8773.74,
-    8817.82,
-    8778.68,
-    8802.44,
-    8863.59,
-    8882.82
+    8331.42,
+    8300.04,
+    8297.53,
+    8326.57,
+    8315.28,
+    8306.19,
+    8057.21,
+    8164.44,
+    8031.52,
+    8042.27,
+    8033.01,
+    8062.44,
+    8120.79,
+    8058.09,
+    8047.06
    ]
   },
   {
@@ -500,18 +1005,21 @@
    "how": "Workspace through ssh -N -L to its Unix socket (its default)",
    "n": 15,
    "reads": 90,
-   "median_ms": 2190.4,
-   "min_ms": 2098.04,
-   "max_ms": 2300.58,
+   "median_ms": 1956.03,
+   "min_ms": 1896.01,
+   "max_ms": 2043.02,
    "answers": {
     "plain": 90
    },
+   "checked_by": {},
+   "what": "cell",
+   "virtuoso_reads": 90,
    "per_read_ms": {
     "plain": {
      "n": 1350,
-     "median": 22.857,
-     "min": 21.797,
-     "max": 69.849
+     "median": 21.374,
+     "min": 20.786,
+     "max": 67.609
     }
    },
    "calls": 90,
@@ -519,21 +1027,222 @@
    "errors": 0,
    "error_text": [],
    "samples_ms": [
-    2133.69,
-    2300.58,
-    2116.21,
-    2221.21,
-    2190.4,
-    2232.35,
-    2098.04,
-    2193.76,
-    2100.13,
-    2180.26,
-    2132.41,
-    2146.58,
-    2224.73,
-    2200.52,
-    2197.33
+    2013.16,
+    1997.98,
+    1947.53,
+    2026.03,
+    2043.02,
+    2002.84,
+    1948.98,
+    1929.22,
+    1961.12,
+    1957.28,
+    1897.98,
+    1956.03,
+    1896.01,
+    1949.29,
+    1907.33
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "tool": "Bifrost",
+   "way": "instance, mirror",
+   "how": "Mirror.read_instance, the mirror on (trust window 10 s), the change stamp confirmed, over the SKILL relay over SSH (paramiko)",
+   "n": 15,
+   "reads": 90,
+   "median_ms": 661.05,
+   "min_ms": 646.61,
+   "max_ms": 685.5,
+   "answers": {
+    "read": 2,
+    "copy": 60,
+    "same": 28
+   },
+   "checked_by": {
+    "stamp": 14,
+    "read": 14
+   },
+   "what": "instance",
+   "virtuoso_reads": 16,
+   "per_read_ms": {
+    "copy": {
+     "n": 900,
+     "median": 0.01,
+     "min": 0.005,
+     "max": 0.218
+    },
+    "read": {
+     "n": 30,
+     "median": 23.282,
+     "min": 22.486,
+     "max": 28.013
+    },
+    "same": {
+     "n": 420,
+     "median": 21.78,
+     "min": 21.11,
+     "max": 32.228
+    }
+   },
+   "calls": 30,
+   "answer_bytes": 2283,
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    685.5,
+    677.58,
+    670.86,
+    664.42,
+    660.95,
+    679.03,
+    673.29,
+    657.34,
+    662.57,
+    649.66,
+    647.46,
+    647.98,
+    648.77,
+    646.61,
+    661.05
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "tool": "Bifrost",
+   "way": "instance, no mirror",
+   "how": "Mirror.read_instance with mirror.enabled = false: ag_getInst every read, over the SKILL relay over SSH (paramiko)",
+   "n": 15,
+   "reads": 90,
+   "median_ms": 2056.12,
+   "min_ms": 2018.79,
+   "max_ms": 2179.36,
+   "answers": {
+    "plain": 90
+   },
+   "checked_by": {},
+   "what": "instance",
+   "virtuoso_reads": 90,
+   "per_read_ms": {
+    "plain": {
+     "n": 1350,
+     "median": 22.941,
+     "min": 22.019,
+     "max": 54.601
+    }
+   },
+   "calls": 90,
+   "answer_bytes": 76230,
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    2156.97,
+    2134.16,
+    2131.27,
+    2121.01,
+    2126.36,
+    2179.36,
+    2105.97,
+    2052.76,
+    2055.99,
+    2035.69,
+    2024.05,
+    2038.32,
+    2018.79,
+    2056.12,
+    2039.34
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "tool": "virtuoso-bridge-lite",
+   "way": "instance, each read",
+   "how": "VirtuosoClient.execute_skill through its tunnel and daemon",
+   "n": 15,
+   "reads": 90,
+   "median_ms": 7675.5,
+   "min_ms": 7627.37,
+   "max_ms": 7772.06,
+   "answers": {
+    "plain": 90
+   },
+   "checked_by": {},
+   "what": "instance",
+   "virtuoso_reads": 90,
+   "per_read_ms": {
+    "plain": {
+     "n": 1350,
+     "median": 84.117,
+     "min": 82.762,
+     "max": 96.237
+    }
+   },
+   "calls": 90,
+   "answer_bytes": 76320,
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    7744.55,
+    7704.99,
+    7772.06,
+    7734.37,
+    7730.42,
+    7738.49,
+    7675.5,
+    7627.37,
+    7708.67,
+    7665.48,
+    7656.13,
+    7642.68,
+    7663.86,
+    7641.89,
+    7637.1
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "tool": "skillbridge",
+   "way": "instance, each read",
+   "how": "Workspace through ssh -N -L to its Unix socket (its default)",
+   "n": 15,
+   "reads": 90,
+   "median_ms": 1921.59,
+   "min_ms": 1874.69,
+   "max_ms": 2005.23,
+   "answers": {
+    "plain": 90
+   },
+   "checked_by": {},
+   "what": "instance",
+   "virtuoso_reads": 90,
+   "per_read_ms": {
+    "plain": {
+     "n": 1350,
+     "median": 21.156,
+     "min": 20.645,
+     "max": 69.299
+    }
+   },
+   "calls": 90,
+   "answer_bytes": 76140,
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    1931.96,
+    2005.23,
+    1939.89,
+    1927.06,
+    1930.79,
+    1933.72,
+    1940.19,
+    1895.13,
+    1906.84,
+    1906.04,
+    1890.84,
+    1874.69,
+    1921.59,
+    1883.42,
+    1877.77
    ]
   }
  ]

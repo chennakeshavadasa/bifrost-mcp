@@ -157,18 +157,19 @@ and no NDA material: everything runs against the stand-in Virtuoso
    included), one call checks, and a change made in Virtuoso shows there
    (tested against the unit tests' fake Virtuoso). The check compares the
    text, so Virtuoso still reads the cell (see 2026-12-08 below for the
-   change stamp). Measured the same day on the stand-in
-   (`benchmark/tasks/mirror.py`, REPORT section 7): a scripted 30-turn
-   review, 90 reads of a 20 kB cell, took 726 ms with the mirror against
-   2,336 ms without it over a 20 ms round trip (30 calls instead of 90),
-   and 2,199 ms with every read checked, so the saving depends on how
+   change stamp). Measured on the stand-in (`benchmark/tasks/mirror.py`,
+   REPORT section 7, last run 2026-12-08): a scripted 30-turn review, 90
+   reads of a 20 kB cell, took 659 ms with the mirror against 2,095 ms
+   without it over a 20 ms round trip (30 calls instead of 90), and
+   1,947 ms with every read checked, so the time saved depends on how
    many reads fall inside the trust window. 2026-12-08, on the owner's
    word: `get_instance` is mirrored too (`ag_instSync`), and a check can be
    answered by a change stamp without reading the cell (agent.il 1.4.0):
    the view's file sizes and times with the cellview's unsaved-changes flag,
-   used only on a release where `skill_selftest`'s stamp check passed.
-   Left: a run on a real Virtuoso (checklist 7u), and timing the stamp on
-   the stand-in.
+   used only on a release where `skill_selftest`'s stamp check passed. On
+   the stand-in, Virtuoso read the cell 16 times in that review with the
+   stamp, against 30 without it and 90 with the mirror off. Left: a run on
+   a real Virtuoso (checklist 7u).
 4. **Missions** (later, with the analog side). `mission_start(spec, knobs,
    budget)` drives `bo_*`, `high_sigma_*` and `farm_*` in the background;
    `mission_status` reports; a human approves at checkpoints.

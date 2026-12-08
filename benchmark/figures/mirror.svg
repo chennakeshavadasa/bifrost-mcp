@@ -1,7 +1,7 @@
-<svg xmlns='http://www.w3.org/2000/svg' width='700' height='534' viewBox='0 0 700 534' font-family="system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size='13' role='img' aria-labelledby='fig-mirror-t fig-mirror-d'>
+<svg xmlns='http://www.w3.org/2000/svg' width='700' height='756' viewBox='0 0 700 756' font-family="system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size='13' role='img' aria-labelledby='fig-mirror-t fig-mirror-d'>
 <title id='fig-mirror-t'>Reading one cell again and again, over a 20 ms round trip</title>
-<desc id='fig-mirror-d'>The whole review, Bifrost, mirror on: 726 ms, 30 calls, 41 kB. The whole review, Bifrost, every read checked: 2,199 ms, 90 calls, 42 kB. The whole review, Bifrost, mirror off: 2,336 ms, 90 calls, 1.8 MB. The whole review, virtuoso-bridge-lite, keeps nothing: 8,802 ms, 90 calls, 1.8 MB. The whole review, skillbridge, keeps nothing: 2,190 ms, 90 calls, 1.8 MB. One read, from the copy, no call: 0.017 ms. One read, checked, unchanged: one line back: 23.8 ms. One read, read whole: the first, or changed: 26.1 ms. One read, mirror off: read whole: 25.8 ms.</desc>
-<rect width='700' height='534' fill='white'/>
+<desc id='fig-mirror-d'>The whole review, Bifrost, mirror on: 659 ms, 30 calls, 41 kB. The whole review, Bifrost, every read checked: 1,947 ms, 90 calls, 42 kB. The whole review, Bifrost, mirror off: 2,095 ms, 90 calls, 1.8 MB. The whole review, virtuoso-bridge-lite, keeps nothing: 8,121 ms, 90 calls, 1.8 MB. The whole review, skillbridge, keeps nothing: 1,956 ms, 90 calls, 1.8 MB. Reads of the cell in Virtuoso, Bifrost, mirror on, stamp confirmed: 16 of 90. Reads of the cell in Virtuoso, Bifrost, mirror on, stamp not confirmed: 30 of 90. Reads of the cell in Virtuoso, Bifrost, every read checked, stamp confirmed: 16 of 90. Reads of the cell in Virtuoso, Bifrost, every read checked, not confirmed: 90 of 90. Reads of the cell in Virtuoso, Bifrost, mirror off: 90 of 90. One instance, Bifrost, mirror on: 661 ms, 30 calls, 2.3 kB. One instance, Bifrost, mirror off: 2,056 ms, 90 calls, 76 kB. One instance, virtuoso-bridge-lite, keeps nothing: 7,676 ms, 90 calls, 76 kB. One instance, skillbridge, keeps nothing: 1,922 ms, 90 calls, 76 kB.</desc>
+<rect width='700' height='756' fill='white'/>
 <text x='16' y='30' font-size='17' font-weight='bold' fill='#191919'>Reading one cell again and again, over a 20 ms round trip</text>
 <text x='16' y='52' fill='#666666'>A review of 30 turns, 3 reads of a 20 kB cell in each: 90 reads. Median of 15 runs. Shorter is faster.</text>
 <text x='16' y='70' fill='#191919'>Against a stand-in Virtuoso, not a real one.</text>
@@ -9,45 +9,68 @@
 <line x1='300' x2='300' y1='116' y2='236' stroke='#d9d9d9'/>
 <text x='16' y='132.5' fill='#191919'>Bifrost</text>
 <text x='168' y='132.5' fill='#666666'>mirror on</text>
-<path d='M300.0,121.0 H312.5 Q316.5,121.0 316.5,125.0 V131.0 Q316.5,135.0 312.5,135.0 H300.0 Z' fill='#257de0'><title>Bifrost, mirror on: 726 ms, 30 calls, 41 kB</title></path>
-<text x='324.5' y='132.5' fill='#191919'>726 ms<tspan fill='#666666'>, 30 calls, 41 kB</tspan></text>
+<path d='M300.0,121.0 H312.2 Q316.2,121.0 316.2,125.0 V131.0 Q316.2,135.0 312.2,135.0 H300.0 Z' fill='#257de0'><title>The whole review, Bifrost, mirror on: 659 ms, 30 calls, 41 kB</title></path>
+<text x='324.2' y='132.5' fill='#191919'>659 ms<tspan fill='#666666'>, 30 calls, 41 kB</tspan></text>
 <text x='168' y='156.5' fill='#666666'>every read checked</text>
-<path d='M300.0,145.0 H346.0 Q350.0,145.0 350.0,149.0 V155.0 Q350.0,159.0 346.0,159.0 H300.0 Z' fill='#257de0'><title>Bifrost, every read checked: 2,199 ms, 90 calls, 42 kB</title></path>
-<text x='358.0' y='156.5' fill='#191919'>2,199 ms<tspan fill='#666666'>, 90 calls, 42 kB</tspan></text>
+<path d='M300.0,145.0 H343.9 Q347.9,145.0 347.9,149.0 V155.0 Q347.9,159.0 343.9,159.0 H300.0 Z' fill='#257de0'><title>The whole review, Bifrost, every read checked: 1,947 ms, 90 calls, 42 kB</title></path>
+<text x='355.9' y='156.5' fill='#191919'>1,947 ms<tspan fill='#666666'>, 90 calls, 42 kB</tspan></text>
 <text x='168' y='180.5' fill='#666666'>mirror off</text>
-<path d='M300.0,169.0 H349.1 Q353.1,169.0 353.1,173.0 V179.0 Q353.1,183.0 349.1,183.0 H300.0 Z' fill='#257de0'><title>Bifrost, mirror off: 2,336 ms, 90 calls, 1.8 MB</title></path>
-<text x='361.1' y='180.5' fill='#191919'>2,336 ms<tspan fill='#666666'>, 90 calls, 1.8 MB</tspan></text>
+<path d='M300.0,169.0 H347.6 Q351.6,169.0 351.6,173.0 V179.0 Q351.6,183.0 347.6,183.0 H300.0 Z' fill='#257de0'><title>The whole review, Bifrost, mirror off: 2,095 ms, 90 calls, 1.8 MB</title></path>
+<text x='359.6' y='180.5' fill='#191919'>2,095 ms<tspan fill='#666666'>, 90 calls, 1.8 MB</tspan></text>
 <text x='16' y='204.5' fill='#191919'>virtuoso-bridge-lite</text>
 <text x='168' y='204.5' fill='#666666'>keeps nothing</text>
-<path d='M300.0,193.0 H496.0 Q500.0,193.0 500.0,197.0 V203.0 Q500.0,207.0 496.0,207.0 H300.0 Z' fill='#f47230'><title>virtuoso-bridge-lite, keeps nothing: 8,802 ms, 90 calls, 1.8 MB</title></path>
-<text x='508.0' y='204.5' fill='#191919'>8,802 ms<tspan fill='#666666'>, 90 calls, 1.8 MB</tspan></text>
+<path d='M300.0,193.0 H496.0 Q500.0,193.0 500.0,197.0 V203.0 Q500.0,207.0 496.0,207.0 H300.0 Z' fill='#f47230'><title>The whole review, virtuoso-bridge-lite, keeps nothing: 8,121 ms, 90 calls, 1.8 MB</title></path>
+<text x='508.0' y='204.5' fill='#191919'>8,121 ms<tspan fill='#666666'>, 90 calls, 1.8 MB</tspan></text>
 <text x='16' y='228.5' fill='#191919'>skillbridge</text>
 <text x='168' y='228.5' fill='#666666'>keeps nothing</text>
-<path d='M300.0,217.0 H345.8 Q349.8,217.0 349.8,221.0 V227.0 Q349.8,231.0 345.8,231.0 H300.0 Z' fill='#00b894'><title>skillbridge, keeps nothing: 2,190 ms, 90 calls, 1.8 MB</title></path>
-<text x='357.8' y='228.5' fill='#191919'>2,190 ms<tspan fill='#666666'>, 90 calls, 1.8 MB</tspan></text>
-<text x='16' y='270' font-weight='bold' fill='#191919'>One read, by how Bifrost answered it<tspan font-weight='normal' fill='#666666'>: median of every such read</tspan></text>
-<line x1='300' x2='300' y1='278' y2='374' stroke='#d9d9d9'/>
-<text x='16' y='294.5' fill='#191919'>from the copy, no call</text>
-<path d='M300.0,283.0 H301.5 Q303.0,283.0 303.0,284.5 V295.5 Q303.0,297.0 301.5,297.0 H300.0 Z' fill='#257de0'><title>One read, from the copy, no call: 0.017 ms</title></path>
-<text x='311.0' y='294.5' fill='#191919'>0.017 ms</text>
-<text x='16' y='318.5' fill='#191919'>checked, unchanged: one line back</text>
-<path d='M300.0,307.0 H478.8 Q482.8,307.0 482.8,311.0 V317.0 Q482.8,321.0 478.8,321.0 H300.0 Z' fill='#257de0'><title>One read, checked, unchanged: one line back: 23.8 ms</title></path>
-<text x='490.8' y='318.5' fill='#191919'>23.8 ms</text>
-<text x='16' y='342.5' fill='#191919'>read whole: the first, or changed</text>
-<path d='M300.0,331.0 H496.0 Q500.0,331.0 500.0,335.0 V341.0 Q500.0,345.0 496.0,345.0 H300.0 Z' fill='#257de0'><title>One read, read whole: the first, or changed: 26.1 ms</title></path>
-<text x='508.0' y='342.5' fill='#191919'>26.1 ms</text>
-<text x='16' y='366.5' fill='#191919'>mirror off: read whole</text>
-<path d='M300.0,355.0 H494.0 Q498.0,355.0 498.0,359.0 V365.0 Q498.0,369.0 494.0,369.0 H300.0 Z' fill='#257de0'><title>One read, mirror off: read whole: 25.8 ms</title></path>
-<text x='506.0' y='366.5' fill='#191919'>25.8 ms</text>
-<rect x='16' y='398' width='12' height='12' rx='3' fill='#257de0'/>
-<text x='34' y='408' fill='#191919'>Bifrost</text>
-<rect x='110.4' y='398' width='12' height='12' rx='3' fill='#f47230'/>
-<text x='128.4' y='408' fill='#191919'>virtuoso-bridge-lite</text>
-<rect x='298.4' y='398' width='12' height='12' rx='3' fill='#00b894'/>
-<text x='316.4' y='408' fill='#191919'>skillbridge</text>
-<text x='16' y='434' fill='#666666'>Calls: requests that reached Virtuoso. kB, MB: the answer text that came back.</text>
-<text x='16' y='458' fill='#666666'>The gaps between reads are assumed: 3 reads a turn, 2 s apart, turns 30 s apart;</text>
-<text x='25' y='476' fill='#666666'>the mirror trusts a check for 10 s. The designer changes the cell before turn 16.</text>
-<text x='16' y='500' fill='#666666'>The stand-in answers at once: Virtuoso's own time to read the cell, which a check</text>
-<text x='25' y='518' fill='#666666'>pays just as a read does, is not in these times.</text>
+<path d='M300.0,217.0 H344.2 Q348.2,217.0 348.2,221.0 V227.0 Q348.2,231.0 344.2,231.0 H300.0 Z' fill='#00b894'><title>The whole review, skillbridge, keeps nothing: 1,956 ms, 90 calls, 1.8 MB</title></path>
+<text x='356.2' y='228.5' fill='#191919'>1,956 ms<tspan fill='#666666'>, 90 calls, 1.8 MB</tspan></text>
+<text x='16' y='270' font-weight='bold' fill='#191919'>Reads of the cell in Virtuoso<tspan font-weight='normal' fill='#666666'>: in the review, as the stand-in counted them</tspan></text>
+<line x1='330' x2='330' y1='278' y2='398' stroke='#d9d9d9'/>
+<text x='16' y='294.5' fill='#666666'>mirror on, stamp confirmed</text>
+<path d='M330.0,283.0 H361.6 Q365.6,283.0 365.6,287.0 V293.0 Q365.6,297.0 361.6,297.0 H330.0 Z' fill='#257de0'><title>Reads of the cell in Virtuoso, Bifrost, mirror on, stamp confirmed: 16 of 90</title></path>
+<text x='373.6' y='294.5' fill='#191919'>16<tspan fill='#666666'> of 90</tspan></text>
+<text x='16' y='318.5' fill='#666666'>mirror on, stamp not confirmed</text>
+<path d='M330.0,307.0 H392.7 Q396.7,307.0 396.7,311.0 V317.0 Q396.7,321.0 392.7,321.0 H330.0 Z' fill='#257de0'><title>Reads of the cell in Virtuoso, Bifrost, mirror on, stamp not confirmed: 30 of 90</title></path>
+<text x='404.7' y='318.5' fill='#191919'>30<tspan fill='#666666'> of 90</tspan></text>
+<text x='16' y='342.5' fill='#666666'>every read checked, stamp confirmed</text>
+<path d='M330.0,331.0 H361.6 Q365.6,331.0 365.6,335.0 V341.0 Q365.6,345.0 361.6,345.0 H330.0 Z' fill='#257de0'><title>Reads of the cell in Virtuoso, Bifrost, every read checked, stamp confirmed: 16 of 90</title></path>
+<text x='373.6' y='342.5' fill='#191919'>16<tspan fill='#666666'> of 90</tspan></text>
+<text x='16' y='366.5' fill='#666666'>every read checked, not confirmed</text>
+<path d='M330.0,355.0 H526.0 Q530.0,355.0 530.0,359.0 V365.0 Q530.0,369.0 526.0,369.0 H330.0 Z' fill='#257de0'><title>Reads of the cell in Virtuoso, Bifrost, every read checked, not confirmed: 90 of 90</title></path>
+<text x='538.0' y='366.5' fill='#191919'>90<tspan fill='#666666'> of 90</tspan></text>
+<text x='16' y='390.5' fill='#666666'>mirror off</text>
+<path d='M330.0,379.0 H526.0 Q530.0,379.0 530.0,383.0 V389.0 Q530.0,393.0 526.0,393.0 H330.0 Z' fill='#257de0'><title>Reads of the cell in Virtuoso, Bifrost, mirror off: 90 of 90</title></path>
+<text x='538.0' y='390.5' fill='#191919'>90<tspan fill='#666666'> of 90</tspan></text>
+<text x='16' y='432' font-weight='bold' fill='#191919'>One instance, read the same way<tspan font-weight='normal' fill='#666666'>: get_instance, 60 parameters, 0.8 kB</tspan></text>
+<line x1='300' x2='300' y1='440' y2='536' stroke='#d9d9d9'/>
+<text x='16' y='456.5' fill='#191919'>Bifrost</text>
+<text x='168' y='456.5' fill='#666666'>mirror on</text>
+<path d='M300.0,445.0 H313.2 Q317.2,445.0 317.2,449.0 V455.0 Q317.2,459.0 313.2,459.0 H300.0 Z' fill='#257de0'><title>One instance, Bifrost, mirror on: 661 ms, 30 calls, 2.3 kB</title></path>
+<text x='325.2' y='456.5' fill='#191919'>661 ms<tspan fill='#666666'>, 30 calls, 2.3 kB</tspan></text>
+<text x='168' y='480.5' fill='#666666'>mirror off</text>
+<path d='M300.0,469.0 H349.6 Q353.6,469.0 353.6,473.0 V479.0 Q353.6,483.0 349.6,483.0 H300.0 Z' fill='#257de0'><title>One instance, Bifrost, mirror off: 2,056 ms, 90 calls, 76 kB</title></path>
+<text x='361.6' y='480.5' fill='#191919'>2,056 ms<tspan fill='#666666'>, 90 calls, 76 kB</tspan></text>
+<text x='16' y='504.5' fill='#191919'>virtuoso-bridge-lite</text>
+<text x='168' y='504.5' fill='#666666'>keeps nothing</text>
+<path d='M300.0,493.0 H496.0 Q500.0,493.0 500.0,497.0 V503.0 Q500.0,507.0 496.0,507.0 H300.0 Z' fill='#f47230'><title>One instance, virtuoso-bridge-lite, keeps nothing: 7,676 ms, 90 calls, 76 kB</title></path>
+<text x='508.0' y='504.5' fill='#191919'>7,676 ms<tspan fill='#666666'>, 90 calls, 76 kB</tspan></text>
+<text x='16' y='528.5' fill='#191919'>skillbridge</text>
+<text x='168' y='528.5' fill='#666666'>keeps nothing</text>
+<path d='M300.0,517.0 H346.1 Q350.1,517.0 350.1,521.0 V527.0 Q350.1,531.0 346.1,531.0 H300.0 Z' fill='#00b894'><title>One instance, skillbridge, keeps nothing: 1,922 ms, 90 calls, 76 kB</title></path>
+<text x='358.1' y='528.5' fill='#191919'>1,922 ms<tspan fill='#666666'>, 90 calls, 76 kB</tspan></text>
+<rect x='16' y='560' width='12' height='12' rx='3' fill='#257de0'/>
+<text x='34' y='570' fill='#191919'>Bifrost</text>
+<rect x='110.4' y='560' width='12' height='12' rx='3' fill='#f47230'/>
+<text x='128.4' y='570' fill='#191919'>virtuoso-bridge-lite</text>
+<rect x='298.4' y='560' width='12' height='12' rx='3' fill='#00b894'/>
+<text x='316.4' y='570' fill='#191919'>skillbridge</text>
+<text x='16' y='596' fill='#666666'>Calls: requests that reached Virtuoso. kB, MB: the answer text that came back.</text>
+<text x='16' y='620' fill='#666666'>The gaps between reads are assumed: 3 reads a turn, 2 s apart, turns 30 s apart. The mirror trusts</text>
+<text x='25' y='638' fill='#666666'>a check for 10 s; the change stamp may answer for 60 s after a full comparison. The</text>
+<text x='25' y='656' fill='#666666'>designer changes and saves the cell before turn 16.</text>
+<text x='16' y='680' fill='#666666'>Mirror on: with the change stamp confirmed, as on a release whose self-test passed.</text>
+<text x='25' y='698' fill='#666666'>The stand-in's stamp plays a cell never open with unsaved changes.</text>
+<text x='16' y='722' fill='#666666'>The stand-in answers at once: Virtuoso's own time to read the cell is not in these</text>
+<text x='25' y='740' fill='#666666'>times. The middle panel counts those reads instead; the other two tools read it every time.</text>
 </svg>

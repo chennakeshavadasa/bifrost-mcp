@@ -13,7 +13,7 @@ table says what each part is.
 | Channels: bytes/s, frames/s, error rate, before and after Channel v2 | measured, loopback | the server's own channel code on a live Xvnc desktop, the VNC server and client on one machine, so no network latency |
 | Against virtuoso-bridge-lite and skillbridge: commands, files and SKILL calls | measured, loopback and a 20 ms round trip | each tool's own code over one SSH server; SKILL calls against a stand-in Virtuoso, not a real one |
 | The task race, scripted: whole tasks through each tool | measured, loopback and a 20 ms round trip | the same SKILL calls through each tool, with no model, over SSH and (the review) with SSH closed; against a stand-in Virtuoso, not a real one |
-| The schematic mirror: one cell read again and again over a review | measured, loopback and a 20 ms round trip | a scripted review through Bifrost with the mirror on, every read checked and off, and through the other two tools; against a stand-in Virtuoso, not a real one |
+| The schematic mirror: one cell read again and again over a review | measured, loopback and a 20 ms round trip | a scripted review through Bifrost with the mirror on (the change stamp confirmed and not), every read checked and off, the same for one instance, and through the other two tools; Virtuoso's own reads counted; against a stand-in Virtuoso, not a real one |
 
 ## 1. Design tasks on SKY130: from a spec to a verified design
 
@@ -621,81 +621,114 @@ CIW, so that case is not timed.
 
 **Question.** Every Bifrost tool that reasons about a circuit reads the cell
 whole, and an agent reviewing a cell reads it many times. How much of that
-does the schematic mirror (`docs/mirror.md`) save, and does a change the
-designer makes in Virtuoso still show?
+does the schematic mirror (`docs/mirror.md`) save, how often must Virtuoso
+still read the cell itself, and does a change the designer makes in
+Virtuoso still show?
 
 **Setup.** A scripted review of one cell: 30 turns, 3
 reads of the cell in each, 2 s apart, and turns 30 s
 apart, longer than the mirror's 10 s trust window, so each
 turn's first read checks the copy against Virtuoso. Before turn
-16 the designer changes the cell in Virtuoso, not through
-Bifrost, so the mirror is not told. The gaps are assumptions: the mirror's
-clock is stepped by them, not waited out, and only the reads are timed. The
-cell is the stand-in's made-up `bench_280`: 280 transistors,
-284 lines and 20,180 bytes as `ag_getSch` prints them, the size
-the task race assumes for a cell's instances. Bifrost read it through
-`Mirror.read`, which every tool that reads a circuit calls, three ways:
-**mirror on** (its default trust window); **every read checked**
+16 the designer changes the cell in Virtuoso and saves it,
+not through Bifrost, so the mirror is not told. The gaps are assumptions: the
+mirror's clock is stepped by them, not waited out, and only the reads are
+timed. The cell is the stand-in's made-up `bench_280`: 280
+transistors, 284 lines and 20,180 bytes as `ag_getSch` prints them,
+the size the task race assumes for a cell's instances. Bifrost read it
+through `Mirror.read`, which every tool that reads a circuit calls: **mirror
+on** (its default trust window), with the change stamp confirmed, as on a
+release whose `skill_selftest` stamp check passed, and **not confirmed** (the
+default until then: every check reads the cell); **every read checked**
 (`mirror.trust_s = 0`), the case where no two of the agent's reads fall
-inside the window; and **mirror off**, `ag_getSch` every read, as before the
-mirror; all over its default path, the SKILL relay over SSH (paramiko).
+inside the window, both ways; and **mirror off**, `ag_getSch` every read, as
+before the mirror; all over its default path, the SKILL relay over SSH
+(paramiko). The stamp may answer a check for 60 s after the copy was
+last compared in full. The same review was run on one instance,
+`M1`, with a made-up CDF of 60 parameters (846 bytes as
+`ag_getInst` prints it), through `Mirror.read_instance` (`get_instance`).
 virtuoso-bridge-lite and skillbridge keep nothing, so each of their reads
-brought the whole cell (`benchBytes(20180)`, as the task race reads a
-cell). The rig of section 5: loopback, and 20 ms of round trip added by
-`delay.py`. 15 runs of each review, interleaved. Every answer was
+brought the whole cell or instance (`benchBytes`, as the task race reads a
+cell). The stand-in counted how many times it read the cell or instance,
+outside the timed part; its change stamp is the cell's edit count, so it
+plays a cell never open with unsaved changes whose files have settled by the
+next check. The rig of section 5: loopback, and 20 ms of round trip added by
+`delay.py`; each round trip on a fresh rig, every stand-in and helper started afresh, since virtuoso-bridge-lite's daemon refuses requests beyond 4,096 in 15 minutes (its nonce cache, `RB_NONCE_CACHE_MAX`, at its default), which two rounds of this compressed review would exceed; a real review sends it 90 in about 15 minutes. 15 runs of each review, interleaved. Every answer was
 checked outside the timed part: Bifrost's lines against the cell as the
 stand-in held it after the edits so far, and how the mirror answered each
-read against the script; the other tools' answers byte for byte. Bifrost
-commit 8e6cdd8; 2026-12-07 15:11 UTC.
+read, and how Virtuoso checked it, against the script; the other tools'
+answers byte for byte. Bifrost commit
+f16d7b4; 2026-12-08 01:53 UTC.
 
 ![Reading one cell again and again, through each tool](figures/mirror.svg)
 
-*Above: median time of the whole review over a 20 ms round trip, a bar per
+*Top: median time of the whole review over a 20 ms round trip, a bar per
 tool and way of reading (Bifrost blue, virtuoso-bridge-lite orange,
 skillbridge green), with the calls that reached Virtuoso and the answer text
-that came back. Below: one Bifrost read, by how it was answered. Against a
-stand-in Virtuoso, not a real one.*
+that came back. Middle: how many times Virtuoso itself read the cell in the
+review, by Bifrost's way of reading. Bottom: the same review of one instance.
+Against a stand-in Virtuoso, not a real one.*
 
 **Reading.** Over 20 ms, the review's 90 reads took Bifrost
-726 ms with the mirror on and 2,336 ms with it off,
+659 ms with the mirror on and 2,095 ms with it off,
 69 % less: 30 calls to Virtuoso instead of 90, and
 41 kB of answers instead of 1.8 MB. The
 60 reads inside the trust window came from the copy, with no
-call, in 0.017 ms each. The first read of each other turn checked the
-copy in one call whose answer was one line (23.8 ms, against
-25.8 ms for a read of the whole cell with the mirror off). The first
-read, and the first after the designer's change, brought the cell whole
-(26.1 ms): the change showed at the first read after it, as the script
-required. With every read checked, the review took 2,199 ms,
-6 % less than with the mirror off: what is saved then is only
-the transfer. On loopback the mirror on saved 78 %
-(87.5 against 406 ms). Keeping nothing,
-skillbridge took 2,190 ms and virtuoso-bridge-lite
-8,802 ms over 20 ms. 0 of 13,500 reads were wrong.
+call, in 0.010 ms each. The first read of each other turn checked the
+copy in one call whose answer was one line (21.7 ms, against
+23.1 ms for a read of the whole cell with the mirror off). Of those
+28 checks, the change stamp answered 14 without reading the
+cell in Virtuoso; the other 14 read it, since the copy is compared in
+full at least every 60 s. So Virtuoso read the cell
+16 times in the review, against 30 with the stamp not
+confirmed and 90 with the mirror off. With every read checked, the
+review took 1,947 ms, 7 % less than with the mirror
+off: what is saved in time is then only the transfer, but the stamp cut
+Virtuoso's reads from 90 to 16. The first read, and the
+first after the designer's change, brought the cell whole (23.4 ms):
+the change showed at the first read after it, as the script required. On
+loopback the mirror on saved 88 % (25.6 against
+211 ms). Keeping nothing, skillbridge took 1,956 ms and
+virtuoso-bridge-lite 8,121 ms over 20 ms. The instance's review
+took 661 ms with the mirror and 2,056 ms without it,
+68 % less (30 calls instead of 90; Virtuoso read it
+16 times instead of 90); skillbridge took
+1,922 ms and virtuoso-bridge-lite 7,676 ms. 0 of
+29,700 reads were wrong.
 
-| Tool | Way | Reads: from the copy / checked, unchanged / read whole | Calls to Virtuoso | Answer bytes | Loopback | 20 ms round trip | Reads with an error |
-|---|---|---|---|---|---|---|---|
-| Bifrost | mirror on | 60 / 28 / 2 | 30 | 40,786 | 87.5 ms (63.4 to 128) | 726 ms (714 to 779) | 0 of 2,700 |
-| Bifrost | every read checked | 0 / 88 / 2 | 90 | 41,626 | 245 ms (157 to 372) | 2,199 ms (2,113 to 2,328) | 0 of 2,700 |
-| Bifrost | mirror off | 0 / 0 / 90 | 90 | 1,816,200 | 406 ms (336 to 695) | 2,336 ms (2,311 to 2,510) | 0 of 2,700 |
-| virtuoso-bridge-lite | keeps nothing | 0 / 0 / 90 | 90 | 1,816,380 | 5,031 ms (4,879 to 5,230) | 8,802 ms (8,678 to 8,883) | 0 of 2,700 |
-| skillbridge | keeps nothing | 0 / 0 / 90 | 90 | 1,816,200 | 261 ms (137 to 370) | 2,190 ms (2,098 to 2,301) | 0 of 2,700 |
+| Tool | Way | Reads: from the copy / checked, unchanged / read whole | Checks: by the stamp / by reading | Reads in Virtuoso | Calls to Virtuoso | Answer bytes | Loopback | 20 ms round trip | Reads with an error |
+|---|---|---|---|---|---|---|---|---|---|
+| Bifrost | mirror on | 60 / 28 / 2 | 14 / 14 | 16 | 30 | 40,950 | 25.6 ms (21.7 to 44.2) | 659 ms (644 to 682) | 0 of 2,700 |
+| Bifrost | mirror on, stamp not confirmed | 60 / 28 / 2 | 0 / 28 | 30 | 30 | 40,936 | 29.5 ms (25.6 to 47.9) | 659 ms (646 to 679) | 0 of 2,700 |
+| Bifrost | every read checked | 0 / 88 / 2 | 74 / 14 | 16 | 90 | 42,150 | 66.5 ms (50.4 to 104) | 1,947 ms (1,924 to 2,020) | 0 of 2,700 |
+| Bifrost | every read checked, stamp not confirmed | 0 / 88 / 2 | 0 / 88 | 90 | 90 | 42,076 | 77.7 ms (61.8 to 126) | 1,965 ms (1,938 to 2,027) | 0 of 2,700 |
+| Bifrost | mirror off | 0 / 0 / 90 | - | 90 | 90 | 1,816,200 | 211 ms (156 to 282) | 2,095 ms (2,036 to 2,158) | 0 of 2,700 |
+| virtuoso-bridge-lite | keeps nothing | 0 / 0 / 90 | - | 90 | 90 | 1,816,380 | 4,436 ms (4,382 to 4,579) | 8,121 ms (8,032 to 8,331) | 0 of 2,700 |
+| skillbridge | keeps nothing | 0 / 0 / 90 | - | 90 | 90 | 1,816,200 | 120 ms (35.2 to 347) | 1,956 ms (1,896 to 2,043) | 0 of 2,700 |
+| Bifrost | instance: mirror on | 60 / 28 / 2 | 14 / 14 | 16 | 30 | 2,283 | 26.1 ms (22.9 to 44.0) | 661 ms (647 to 686) | 0 of 2,700 |
+| Bifrost | instance: mirror off | 0 / 0 / 90 | - | 90 | 90 | 76,230 | 163 ms (145 to 250) | 2,056 ms (2,019 to 2,179) | 0 of 2,700 |
+| virtuoso-bridge-lite | instance: keeps nothing | 0 / 0 / 90 | - | 90 | 90 | 76,320 | 4,031 ms (3,997 to 4,072) | 7,676 ms (7,627 to 7,772) | 0 of 2,700 |
+| skillbridge | instance: keeps nothing | 0 / 0 / 90 | - | 90 | 90 | 76,140 | 22.1 ms (17.1 to 119) | 1,922 ms (1,875 to 2,005) | 0 of 2,700 |
 
-| One read (Bifrost), answered | Loopback | 20 ms round trip |
+| One read of the cell (Bifrost), answered | Loopback | 20 ms round trip |
 |---|---|---|
-| from the copy, no call | 0.017 ms (900 reads) | 0.017 ms (900 reads) |
-| checked, unchanged: one line back | 2.34 ms (420 reads) | 23.8 ms (420 reads) |
-| read whole: the first, or changed | 5.04 ms (30 reads) | 26.1 ms (30 reads) |
-| mirror off: read whole | 4.14 ms (1,350 reads) | 25.8 ms (1,350 reads) |
+| from the copy, no call | 0.008 ms (900 reads) | 0.010 ms (900 reads) |
+| checked, unchanged: one line back | 0.75 ms (420 reads) | 21.7 ms (420 reads) |
+| read whole: the first, or changed | 2.31 ms (30 reads) | 23.4 ms (30 reads) |
+| mirror off: read whole | 2.07 ms (1,350 reads) | 23.1 ms (1,350 reads) |
 
 **What this does not show.** The stand-in answers at once. In Virtuoso a
-check reads the cell just as a read does, so Virtuoso's own time to read it
-adds to every read but those answered from the copy, which then save more
-than here. The gaps between reads are assumed: how many reads fall inside
-the trust window decides the saving, between the rows "mirror on" and
-"every read checked". A change the designer makes shows at the next check,
-up to the trust window late; the script makes its change between turns, so
-that delay is not in it. Over VNC a read is a typed call and a page read for
+check that reads the cell takes as long as a read, so Virtuoso's own time to
+read it adds to every read the middle panel counts; that time is not in
+these numbers, and how long it is on a real design was not measured. The
+stand-in's stamp is the best case: a cell never open with unsaved changes. A
+cell the designer has open in Virtuoso and saved themselves is read at every
+check, as with the stamp not confirmed (`docs/mirror.md`), and the stamp is
+used only once `skill_selftest` has passed its stamp check on the release.
+The gaps between reads are assumed: how many reads fall inside the trust
+window decides the saving in time, between the rows "mirror on" and "every
+read checked". A change the designer makes shows at the next check, up to
+the trust window late; the script makes its change between turns, so that
+delay is not in it. Over VNC a read is a typed call and a page read for
 every 40 lines (this cell: 8 pages) and a check is one page; the rig has no
 CIW, so that case is not timed. The mirror has not run against a real
 Virtuoso (`docs/manual-test-checklist.md`, section 7u).

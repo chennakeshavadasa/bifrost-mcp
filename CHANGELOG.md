@@ -28,6 +28,10 @@ placed earlier that day).
   `tests/test_stamp_rules.py` checks the rules against 5,000 random
   histories: no stale answer, each rule needed, and one known limit (another
   program writing in the same second as Bifrost's save, at the same size).
+  Measured on the stand-in (REPORT section 7): in the 90-read review
+  Virtuoso read the cell 16 times with the stamp, 30 without it and 90 with
+  the mirror off; the same review of one instance took 661 ms with the
+  mirror and 2,056 ms without it over a 20 ms round trip.
   `docs/mirror.md`, checklist 7u.
 - **The schematic mirror: reads answered on the laptop.** Each cell read
   whole is kept with the version Virtuoso gave it, and agent.il keeps the
@@ -41,8 +45,8 @@ placed earlier that day).
   how old its check is. An older agent.il turns it off and reads go to
   `ag_getSch` as before. `docs/mirror.md`. Measured on the stand-in
   (`benchmark/tasks/mirror.py`, REPORT section 7): a 90-read review of a
-  20 kB cell took 726 ms with it and 2,336 ms without over a 20 ms round
-  trip.
+  20 kB cell took 659 ms with it and 2,095 ms without over a 20 ms round
+  trip (726 ms and 2,336 ms in the first run, with agent.il 1.3.0).
 - **`skill_batch`: several SKILL calls in one round trip.** Calls that do
   not depend on each other's answers go together: over the SKILL relay they
   share one round trip instead of one each (`Ciw.run_many` over
