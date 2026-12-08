@@ -1,0 +1,2203 @@
+{
+ "what": "One-trip transactions, timed: an agent changing N parameters in one cell through Bifrost's transactions, committed in one call and a change at a time, and the same edits through virtuoso-bridge-lite and skillbridge, against the stand-in Virtuoso",
+ "environment": {
+  "date": "2026-12-08 12:19 UTC",
+  "machine": "x86_64, 4 cores; client on cores [0, 1]; SSH server on cores 2-3; delay proxy pinned to cores [2, 3]",
+  "python": "3.13.18",
+  "paramiko": "5.1.0",
+  "openssh": "OpenSSH_9.6p1 Ubuntu-3ubuntu13.20, OpenSSL 3.0.13 30 Jan 2024",
+  "ssh_server": "OpenSSH sshd on 127.0.0.1:2222, one account, an ed25519 key, the stock host keys",
+  "stand_in": "standin.py answers each SKILL request at once (no Virtuoso); for Bifrost it also checks each call's checksum and wraps the answer into 108-column lines, as agent.il does",
+  "tcp_relay": "ag_tcp.py on 127.0.0.1, TLS 1.2+ with its own certificate (pinned by fingerprint) and token; the same delay.py in front of it in the 20 ms condition"
+ },
+ "tools": {
+  "Bifrost": {
+   "version": "3.1.0",
+   "commit": "5c8dd5fec956a7b5d4fb097b243d83c3a0029f49",
+   "uncommitted_changes": false
+  },
+  "virtuoso-bridge-lite": {
+   "source": "github.com/Arcadia-1/virtuoso-bridge-lite",
+   "commit": "78a616fb5d98053fa80d3da438485b38f8eb8ab4"
+  },
+  "skillbridge": {
+   "source": "github.com/unihd-cag/skillbridge",
+   "commit": "48f625c0a1d92ec76976c5f1fd26594e0579bf51"
+  }
+ },
+ "cell": {
+  "name": "agent_scratch/bench_280/schematic",
+  "lines": 284,
+  "bytes": 20185,
+  "what": "the stand-in's made-up cell: 280 transistors, printed as agent.il's ag_getSch prints a schematic"
+ },
+ "changes": {
+  "sizes": [
+   4,
+   50,
+   200
+  ],
+  "what": "change k sets w (4u to 4.8u) or nf (2 to 4), in turn, on instance M(k // 2 + 1); the revert puts them back"
+ },
+ "readback_bytes": 40,
+ "repeats": {
+  "4": 10,
+  "50": 10,
+  "200": 5
+ },
+ "how": {
+  "Bifrost (one call)": "DesignTransaction with transactions.one_trip on: the plan as ag_txCommit (ag_txPlan before it for a plan in parts), sent together, over the SKILL relay over SSH (paramiko)",
+  "Bifrost (a change at a time)": "DesignTransaction with transactions.one_trip off: ag_setParam and ag_getInst per change, then ag_checkAndSave, over the SKILL relay over SSH (paramiko)",
+  "virtuoso-bridge-lite (each edit)": "VirtuosoClient.execute_skill through its tunnel and daemon: a write and a read-back per change, then a save",
+  "virtuoso-bridge-lite (merged by hand)": "VirtuosoClient.execute_skill through its tunnel and daemon: one call",
+  "skillbridge (each edit)": "Workspace through ssh -N -L to its Unix socket (its default): a write and a read-back per change, then a save",
+  "skillbridge (merged by hand)": "Workspace through ssh -N -L to its Unix socket (its default): one call"
+ },
+ "conditions": [
+  {
+   "rtt_ms": 0,
+   "how": "loopback",
+   "changes": 4
+  },
+  {
+   "rtt_ms": 0,
+   "how": "loopback",
+   "changes": 50
+  },
+  {
+   "rtt_ms": 0,
+   "how": "loopback",
+   "changes": 200
+  },
+  {
+   "rtt_ms": 20,
+   "how": "delay.py in front of the SSH server and each port reached without it, 10 ms each way",
+   "changes": 4
+  },
+  {
+   "rtt_ms": 20,
+   "how": "delay.py in front of the SSH server and each port reached without it, 10 ms each way",
+   "changes": 50
+  },
+  {
+   "rtt_ms": 20,
+   "how": "delay.py in front of the SSH server and each port reached without it, 10 ms each way",
+   "changes": 200
+  }
+ ],
+ "rigs": "a fresh rig (every tool's stand-in and helper started afresh) for each plan size and round trip: virtuoso-bridge-lite's daemon refuses requests beyond its nonce cache (RB_NONCE_CACHE_MAX, 4,096 kept 15 minutes, its default), and a size gets no more repeats than that allows",
+ "rows": [
+  {
+   "rtt_ms": 0,
+   "changes": 4,
+   "tool": "Bifrost",
+   "way": "one call",
+   "how": "DesignTransaction with transactions.one_trip on: the plan as ag_txCommit (ag_txPlan before it for a plan in parts), sent together, over the SKILL relay over SSH (paramiko)",
+   "n": 10,
+   "median_ms": 12.12,
+   "min_ms": 10.96,
+   "max_ms": 17.13,
+   "begin_ms": {
+    "median": 7.633,
+    "min": 6.893,
+    "max": 12.487
+   },
+   "stage_ms": {
+    "median": 0.017,
+    "min": 0.015,
+    "max": 0.032
+   },
+   "commit_ms": {
+    "median": 4.363,
+    "min": 3.757,
+    "max": 4.959
+   },
+   "revert_ms": {
+    "median": 4.067,
+    "min": 3.506,
+    "max": 6.608
+   },
+   "begin": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 79,
+    "answer_bytes": 19
+   },
+   "commit": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 113,
+    "answer_bytes": 150,
+    "saves": 1
+   },
+   "revert": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 113,
+    "answer_bytes": 146,
+    "saves": 1
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    17.13,
+    11.39,
+    13.66,
+    13.48,
+    12.11,
+    12.74,
+    11.27,
+    12.13,
+    11.56,
+    10.96
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "changes": 4,
+   "tool": "Bifrost",
+   "way": "a change at a time",
+   "how": "DesignTransaction with transactions.one_trip off: ag_setParam and ag_getInst per change, then ag_checkAndSave, over the SKILL relay over SSH (paramiko)",
+   "n": 10,
+   "median_ms": 24.73,
+   "min_ms": 21.15,
+   "max_ms": 26.76,
+   "begin_ms": {
+    "median": 6.811,
+    "min": 6.62,
+    "max": 7.926
+   },
+   "stage_ms": {
+    "median": 0.015,
+    "min": 0.014,
+    "max": 0.019
+   },
+   "commit_ms": {
+    "median": 17.885,
+    "min": 14.464,
+    "max": 19.809
+   },
+   "revert_ms": {
+    "median": 12.664,
+    "min": 10.719,
+    "max": 14.513
+   },
+   "begin": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 79,
+    "answer_bytes": 19
+   },
+   "commit": {
+    "calls": 9,
+    "trips": 9,
+    "request_bytes": 548,
+    "answer_bytes": 3791,
+    "saves": 5
+   },
+   "revert": {
+    "calls": 8,
+    "trips": 8,
+    "request_bytes": 488,
+    "answer_bytes": 3722,
+    "saves": 4
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    26.45,
+    23.49,
+    21.93,
+    21.15,
+    26.76,
+    25.38,
+    25.02,
+    23.69,
+    25.86,
+    24.45
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "changes": 4,
+   "tool": "virtuoso-bridge-lite",
+   "way": "each edit",
+   "how": "VirtuosoClient.execute_skill through its tunnel and daemon: a write and a read-back per change, then a save",
+   "n": 10,
+   "median_ms": 406.03,
+   "min_ms": 398.77,
+   "max_ms": 417.17,
+   "begin_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "stage_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "commit_ms": {
+    "median": 406.027,
+    "min": 398.765,
+    "max": 417.171
+   },
+   "revert_ms": {
+    "median": 400.254,
+    "min": 395.958,
+    "max": 415.814
+   },
+   "begin": null,
+   "commit": {
+    "calls": 9,
+    "trips": 9,
+    "request_bytes": 121,
+    "answer_bytes": 183
+   },
+   "revert": {
+    "calls": 9,
+    "trips": 9,
+    "request_bytes": 121,
+    "answer_bytes": 183
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    408.15,
+    409.44,
+    398.77,
+    406.08,
+    405.97,
+    403.81,
+    405.23,
+    408.1,
+    417.17,
+    403.12
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "changes": 4,
+   "tool": "virtuoso-bridge-lite",
+   "way": "merged by hand",
+   "how": "VirtuosoClient.execute_skill through its tunnel and daemon: one call",
+   "n": 10,
+   "median_ms": 44.02,
+   "min_ms": 43.86,
+   "max_ms": 51.42,
+   "begin_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "stage_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "commit_ms": {
+    "median": 44.017,
+    "min": 43.859,
+    "max": 51.423
+   },
+   "revert_ms": {
+    "median": 44.388,
+    "min": 43.447,
+    "max": 48.09
+   },
+   "begin": null,
+   "commit": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 15,
+    "answer_bytes": 162
+   },
+   "revert": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 15,
+    "answer_bytes": 162
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    47.91,
+    43.99,
+    50.35,
+    43.89,
+    44.04,
+    43.92,
+    43.86,
+    43.88,
+    45.35,
+    51.42
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "changes": 4,
+   "tool": "skillbridge",
+   "way": "each edit",
+   "how": "Workspace through ssh -N -L to its Unix socket (its default): a write and a read-back per change, then a save",
+   "n": 10,
+   "median_ms": 2.8,
+   "min_ms": 2.38,
+   "max_ms": 4.76,
+   "begin_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "stage_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "commit_ms": {
+    "median": 2.799,
+    "min": 2.379,
+    "max": 4.756
+   },
+   "revert_ms": {
+    "median": 2.079,
+    "min": 1.766,
+    "max": 5.415
+   },
+   "begin": null,
+   "commit": {
+    "calls": 9,
+    "trips": 9,
+    "request_bytes": 121,
+    "answer_bytes": 165
+   },
+   "revert": {
+    "calls": 9,
+    "trips": 9,
+    "request_bytes": 121,
+    "answer_bytes": 165
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    4.76,
+    2.82,
+    3.85,
+    2.5,
+    2.47,
+    2.67,
+    4.64,
+    4.33,
+    2.78,
+    2.38
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "changes": 4,
+   "tool": "skillbridge",
+   "way": "merged by hand",
+   "how": "Workspace through ssh -N -L to its Unix socket (its default): one call",
+   "n": 10,
+   "median_ms": 0.19,
+   "min_ms": 0.19,
+   "max_ms": 0.9,
+   "begin_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "stage_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "commit_ms": {
+    "median": 0.192,
+    "min": 0.188,
+    "max": 0.899
+   },
+   "revert_ms": {
+    "median": 0.183,
+    "min": 0.18,
+    "max": 0.31
+   },
+   "begin": null,
+   "commit": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 15,
+    "answer_bytes": 160
+   },
+   "revert": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 15,
+    "answer_bytes": 160
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    0.19,
+    0.2,
+    0.19,
+    0.19,
+    0.19,
+    0.9,
+    0.2,
+    0.3,
+    0.19,
+    0.19
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "changes": 50,
+   "tool": "Bifrost",
+   "way": "one call",
+   "how": "DesignTransaction with transactions.one_trip on: the plan as ag_txCommit (ag_txPlan before it for a plan in parts), sent together, over the SKILL relay over SSH (paramiko)",
+   "n": 10,
+   "median_ms": 14.0,
+   "min_ms": 12.74,
+   "max_ms": 19.0,
+   "begin_ms": {
+    "median": 7.04,
+    "min": 6.36,
+    "max": 7.694
+   },
+   "stage_ms": {
+    "median": 0.108,
+    "min": 0.102,
+    "max": 0.155
+   },
+   "commit_ms": {
+    "median": 6.756,
+    "min": 6.076,
+    "max": 12.016
+   },
+   "revert_ms": {
+    "median": 6.056,
+    "min": 5.432,
+    "max": 8.178
+   },
+   "begin": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 79,
+    "answer_bytes": 19
+   },
+   "commit": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 675,
+    "answer_bytes": 1103,
+    "saves": 1
+   },
+   "revert": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 675,
+    "answer_bytes": 1053,
+    "saves": 1
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    12.86,
+    17.56,
+    17.18,
+    19.0,
+    14.03,
+    13.22,
+    12.74,
+    14.45,
+    13.87,
+    13.96
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "changes": 50,
+   "tool": "Bifrost",
+   "way": "a change at a time",
+   "how": "DesignTransaction with transactions.one_trip off: ag_setParam and ag_getInst per change, then ag_checkAndSave, over the SKILL relay over SSH (paramiko)",
+   "n": 10,
+   "median_ms": 159.77,
+   "min_ms": 130.01,
+   "max_ms": 200.13,
+   "begin_ms": {
+    "median": 6.749,
+    "min": 6.346,
+    "max": 7.656
+   },
+   "stage_ms": {
+    "median": 0.114,
+    "min": 0.101,
+    "max": 0.173
+   },
+   "commit_ms": {
+    "median": 152.767,
+    "min": 122.204,
+    "max": 192.871
+   },
+   "revert_ms": {
+    "median": 152.615,
+    "min": 123.481,
+    "max": 182.717
+   },
+   "begin": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 79,
+    "answer_bytes": 19
+   },
+   "commit": {
+    "calls": 101,
+    "trips": 101,
+    "request_bytes": 6270,
+    "answer_bytes": 46770,
+    "saves": 51
+   },
+   "revert": {
+    "calls": 100,
+    "trips": 100,
+    "request_bytes": 6164,
+    "answer_bytes": 46655,
+    "saves": 50
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    160.67,
+    162.19,
+    162.38,
+    200.13,
+    168.28,
+    130.01,
+    145.25,
+    158.87,
+    151.83,
+    132.7
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "changes": 50,
+   "tool": "virtuoso-bridge-lite",
+   "way": "each edit",
+   "how": "VirtuosoClient.execute_skill through its tunnel and daemon: a write and a read-back per change, then a save",
+   "n": 10,
+   "median_ms": 4514.58,
+   "min_ms": 4486.82,
+   "max_ms": 4560.45,
+   "begin_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "stage_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "commit_ms": {
+    "median": 4514.582,
+    "min": 4486.819,
+    "max": 4560.447
+   },
+   "revert_ms": {
+    "median": 4534.146,
+    "min": 4487.796,
+    "max": 4568.004
+   },
+   "begin": null,
+   "commit": {
+    "calls": 101,
+    "trips": 101,
+    "request_bytes": 1363,
+    "answer_bytes": 2253
+   },
+   "revert": {
+    "calls": 101,
+    "trips": 101,
+    "request_bytes": 1363,
+    "answer_bytes": 2253
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    4519.13,
+    4511.21,
+    4499.57,
+    4517.95,
+    4560.45,
+    4505.79,
+    4544.52,
+    4486.82,
+    4524.66,
+    4498.33
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "changes": 50,
+   "tool": "virtuoso-bridge-lite",
+   "way": "merged by hand",
+   "how": "VirtuosoClient.execute_skill through its tunnel and daemon: one call",
+   "n": 10,
+   "median_ms": 44.01,
+   "min_ms": 42.67,
+   "max_ms": 50.95,
+   "begin_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "stage_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "commit_ms": {
+    "median": 44.011,
+    "min": 42.67,
+    "max": 50.95
+   },
+   "revert_ms": {
+    "median": 44.247,
+    "min": 43.856,
+    "max": 48.029
+   },
+   "begin": null,
+   "commit": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 16,
+    "answer_bytes": 2002
+   },
+   "revert": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 16,
+    "answer_bytes": 2002
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    44.03,
+    47.91,
+    43.92,
+    42.67,
+    43.99,
+    43.94,
+    50.95,
+    44.1,
+    47.69,
+    43.87
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "changes": 50,
+   "tool": "skillbridge",
+   "way": "each edit",
+   "how": "Workspace through ssh -N -L to its Unix socket (its default): a write and a read-back per change, then a save",
+   "n": 10,
+   "median_ms": 44.48,
+   "min_ms": 18.0,
+   "max_ms": 109.77,
+   "begin_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "stage_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "commit_ms": {
+    "median": 44.484,
+    "min": 17.997,
+    "max": 109.771
+   },
+   "revert_ms": {
+    "median": 22.043,
+    "min": 18.393,
+    "max": 84.478
+   },
+   "begin": null,
+   "commit": {
+    "calls": 101,
+    "trips": 101,
+    "request_bytes": 1363,
+    "answer_bytes": 2051
+   },
+   "revert": {
+    "calls": 101,
+    "trips": 101,
+    "request_bytes": 1363,
+    "answer_bytes": 2051
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    24.16,
+    71.29,
+    109.77,
+    25.75,
+    72.13,
+    22.56,
+    18.0,
+    64.92,
+    63.22,
+    20.84
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "changes": 50,
+   "tool": "skillbridge",
+   "way": "merged by hand",
+   "how": "Workspace through ssh -N -L to its Unix socket (its default): one call",
+   "n": 10,
+   "median_ms": 0.24,
+   "min_ms": 0.21,
+   "max_ms": 0.78,
+   "begin_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "stage_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "commit_ms": {
+    "median": 0.236,
+    "min": 0.211,
+    "max": 0.782
+   },
+   "revert_ms": {
+    "median": 0.206,
+    "min": 0.178,
+    "max": 0.403
+   },
+   "begin": null,
+   "commit": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 16,
+    "answer_bytes": 2000
+   },
+   "revert": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 16,
+    "answer_bytes": 2000
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    0.24,
+    0.22,
+    0.23,
+    0.24,
+    0.22,
+    0.78,
+    0.24,
+    0.22,
+    0.21,
+    0.24
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "changes": 200,
+   "tool": "Bifrost",
+   "way": "one call",
+   "how": "DesignTransaction with transactions.one_trip on: the plan as ag_txCommit (ag_txPlan before it for a plan in parts), sent together, over the SKILL relay over SSH (paramiko)",
+   "n": 5,
+   "median_ms": 20.45,
+   "min_ms": 18.23,
+   "max_ms": 21.08,
+   "begin_ms": {
+    "median": 6.961,
+    "min": 6.68,
+    "max": 8.625
+   },
+   "stage_ms": {
+    "median": 1.311,
+    "min": 1.106,
+    "max": 2.948
+   },
+   "commit_ms": {
+    "median": 10.996,
+    "min": 10.442,
+    "max": 11.425
+   },
+   "revert_ms": {
+    "median": 16.677,
+    "min": 10.882,
+    "max": 17.521
+   },
+   "begin": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 79,
+    "answer_bytes": 19
+   },
+   "commit": {
+    "calls": 3,
+    "trips": 1,
+    "request_bytes": 2599,
+    "answer_bytes": 4295,
+    "saves": 1
+   },
+   "revert": {
+    "calls": 3,
+    "trips": 1,
+    "request_bytes": 2599,
+    "answer_bytes": 4095,
+    "saves": 1
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    20.6,
+    18.23,
+    20.45,
+    19.62,
+    21.08
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "changes": 200,
+   "tool": "Bifrost",
+   "way": "a change at a time",
+   "how": "DesignTransaction with transactions.one_trip off: ag_setParam and ag_getInst per change, then ag_checkAndSave, over the SKILL relay over SSH (paramiko)",
+   "n": 5,
+   "median_ms": 621.88,
+   "min_ms": 541.97,
+   "max_ms": 813.26,
+   "begin_ms": {
+    "median": 6.898,
+    "min": 6.403,
+    "max": 8.026
+   },
+   "stage_ms": {
+    "median": 1.201,
+    "min": 1.1,
+    "max": 1.481
+   },
+   "commit_ms": {
+    "median": 613.52,
+    "min": 534.362,
+    "max": 804.015
+   },
+   "revert_ms": {
+    "median": 602.149,
+    "min": 516.156,
+    "max": 637.094
+   },
+   "begin": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 79,
+    "answer_bytes": 19
+   },
+   "commit": {
+    "calls": 401,
+    "trips": 401,
+    "request_bytes": 25024,
+    "answer_bytes": 187105,
+    "saves": 201
+   },
+   "revert": {
+    "calls": 400,
+    "trips": 400,
+    "request_bytes": 24768,
+    "answer_bytes": 186840,
+    "saves": 200
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    654.29,
+    813.26,
+    575.99,
+    541.97,
+    621.88
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "changes": 200,
+   "tool": "virtuoso-bridge-lite",
+   "way": "each edit",
+   "how": "VirtuosoClient.execute_skill through its tunnel and daemon: a write and a read-back per change, then a save",
+   "n": 5,
+   "median_ms": 17987.31,
+   "min_ms": 17890.46,
+   "max_ms": 18060.55,
+   "begin_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "stage_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "commit_ms": {
+    "median": 17987.309,
+    "min": 17890.458,
+    "max": 18060.547
+   },
+   "revert_ms": {
+    "median": 17955.82,
+    "min": 17879.775,
+    "max": 17979.449
+   },
+   "begin": null,
+   "commit": {
+    "calls": 401,
+    "trips": 401,
+    "request_bytes": 5413,
+    "answer_bytes": 9003
+   },
+   "revert": {
+    "calls": 401,
+    "trips": 401,
+    "request_bytes": 5413,
+    "answer_bytes": 9003
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    17904.43,
+    17987.31,
+    17890.46,
+    18022.77,
+    18060.55
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "changes": 200,
+   "tool": "virtuoso-bridge-lite",
+   "way": "merged by hand",
+   "how": "VirtuosoClient.execute_skill through its tunnel and daemon: one call",
+   "n": 5,
+   "median_ms": 47.79,
+   "min_ms": 43.76,
+   "max_ms": 58.1,
+   "begin_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "stage_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "commit_ms": {
+    "median": 47.795,
+    "min": 43.76,
+    "max": 58.098
+   },
+   "revert_ms": {
+    "median": 44.055,
+    "min": 43.999,
+    "max": 49.855
+   },
+   "begin": null,
+   "commit": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 16,
+    "answer_bytes": 8002
+   },
+   "revert": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 16,
+    "answer_bytes": 8002
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    58.1,
+    43.76,
+    47.85,
+    43.94,
+    47.79
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "changes": 200,
+   "tool": "skillbridge",
+   "way": "each edit",
+   "how": "Workspace through ssh -N -L to its Unix socket (its default): a write and a read-back per change, then a save",
+   "n": 5,
+   "median_ms": 120.74,
+   "min_ms": 68.85,
+   "max_ms": 214.54,
+   "begin_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "stage_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "commit_ms": {
+    "median": 120.744,
+    "min": 68.854,
+    "max": 214.54
+   },
+   "revert_ms": {
+    "median": 120.699,
+    "min": 75.729,
+    "max": 173.012
+   },
+   "begin": null,
+   "commit": {
+    "calls": 401,
+    "trips": 401,
+    "request_bytes": 5413,
+    "answer_bytes": 8201
+   },
+   "revert": {
+    "calls": 401,
+    "trips": 401,
+    "request_bytes": 5413,
+    "answer_bytes": 8201
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    214.54,
+    68.85,
+    120.74,
+    116.9,
+    180.6
+   ]
+  },
+  {
+   "rtt_ms": 0,
+   "changes": 200,
+   "tool": "skillbridge",
+   "way": "merged by hand",
+   "how": "Workspace through ssh -N -L to its Unix socket (its default): one call",
+   "n": 5,
+   "median_ms": 0.46,
+   "min_ms": 0.32,
+   "max_ms": 42.31,
+   "begin_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "stage_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "commit_ms": {
+    "median": 0.464,
+    "min": 0.321,
+    "max": 42.31
+   },
+   "revert_ms": {
+    "median": 0.355,
+    "min": 0.304,
+    "max": 0.754
+   },
+   "begin": null,
+   "commit": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 16,
+    "answer_bytes": 8000
+   },
+   "revert": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 16,
+    "answer_bytes": 8000
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    41.62,
+    42.31,
+    0.34,
+    0.32,
+    0.46
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "changes": 4,
+   "tool": "Bifrost",
+   "way": "one call",
+   "how": "DesignTransaction with transactions.one_trip on: the plan as ag_txCommit (ag_txPlan before it for a plan in parts), sent together, over the SKILL relay over SSH (paramiko)",
+   "n": 10,
+   "median_ms": 55.19,
+   "min_ms": 53.18,
+   "max_ms": 61.45,
+   "begin_ms": {
+    "median": 28.708,
+    "min": 27.246,
+    "max": 34.981
+   },
+   "stage_ms": {
+    "median": 0.016,
+    "min": 0.015,
+    "max": 0.034
+   },
+   "commit_ms": {
+    "median": 26.346,
+    "min": 25.144,
+    "max": 29.797
+   },
+   "revert_ms": {
+    "median": 26.142,
+    "min": 24.708,
+    "max": 27.827
+   },
+   "begin": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 79,
+    "answer_bytes": 19
+   },
+   "commit": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 113,
+    "answer_bytes": 150,
+    "saves": 1
+   },
+   "revert": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 113,
+    "answer_bytes": 146,
+    "saves": 1
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    56.3,
+    55.04,
+    59.48,
+    54.4,
+    54.68,
+    61.45,
+    53.18,
+    55.33,
+    57.04,
+    54.07
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "changes": 4,
+   "tool": "Bifrost",
+   "way": "a change at a time",
+   "how": "DesignTransaction with transactions.one_trip off: ag_setParam and ag_getInst per change, then ag_checkAndSave, over the SKILL relay over SSH (paramiko)",
+   "n": 10,
+   "median_ms": 242.04,
+   "min_ms": 238.61,
+   "max_ms": 267.41,
+   "begin_ms": {
+    "median": 29.021,
+    "min": 28.239,
+    "max": 32.828
+   },
+   "stage_ms": {
+    "median": 0.016,
+    "min": 0.016,
+    "max": 0.073
+   },
+   "commit_ms": {
+    "median": 212.991,
+    "min": 209.212,
+    "max": 235.47
+   },
+   "revert_ms": {
+    "median": 187.31,
+    "min": 182.712,
+    "max": 193.323
+   },
+   "begin": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 79,
+    "answer_bytes": 19
+   },
+   "commit": {
+    "calls": 9,
+    "trips": 9,
+    "request_bytes": 548,
+    "answer_bytes": 3791,
+    "saves": 5
+   },
+   "revert": {
+    "calls": 8,
+    "trips": 8,
+    "request_bytes": 488,
+    "answer_bytes": 3722,
+    "saves": 4
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    241.79,
+    246.58,
+    267.41,
+    241.96,
+    245.58,
+    243.13,
+    238.61,
+    239.45,
+    242.12,
+    241.88
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "changes": 4,
+   "tool": "virtuoso-bridge-lite",
+   "way": "each edit",
+   "how": "VirtuosoClient.execute_skill through its tunnel and daemon: a write and a read-back per change, then a save",
+   "n": 10,
+   "median_ms": 784.97,
+   "min_ms": 774.56,
+   "max_ms": 803.59,
+   "begin_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "stage_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "commit_ms": {
+    "median": 784.972,
+    "min": 774.564,
+    "max": 803.587
+   },
+   "revert_ms": {
+    "median": 781.255,
+    "min": 767.924,
+    "max": 792.117
+   },
+   "begin": null,
+   "commit": {
+    "calls": 9,
+    "trips": 9,
+    "request_bytes": 121,
+    "answer_bytes": 183
+   },
+   "revert": {
+    "calls": 9,
+    "trips": 9,
+    "request_bytes": 121,
+    "answer_bytes": 183
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    785.42,
+    789.87,
+    781.4,
+    774.56,
+    783.52,
+    788.64,
+    780.72,
+    803.59,
+    791.9,
+    784.52
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "changes": 4,
+   "tool": "virtuoso-bridge-lite",
+   "way": "merged by hand",
+   "how": "VirtuosoClient.execute_skill through its tunnel and daemon: one call",
+   "n": 10,
+   "median_ms": 87.84,
+   "min_ms": 83.65,
+   "max_ms": 91.84,
+   "begin_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "stage_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "commit_ms": {
+    "median": 87.844,
+    "min": 83.652,
+    "max": 91.843
+   },
+   "revert_ms": {
+    "median": 87.836,
+    "min": 84.132,
+    "max": 91.708
+   },
+   "begin": null,
+   "commit": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 15,
+    "answer_bytes": 162
+   },
+   "revert": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 15,
+    "answer_bytes": 162
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    88.06,
+    87.69,
+    88.19,
+    85.28,
+    91.84,
+    87.59,
+    87.99,
+    88.02,
+    83.65,
+    87.67
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "changes": 4,
+   "tool": "skillbridge",
+   "way": "each edit",
+   "how": "Workspace through ssh -N -L to its Unix socket (its default): a write and a read-back per change, then a save",
+   "n": 10,
+   "median_ms": 195.45,
+   "min_ms": 194.54,
+   "max_ms": 240.19,
+   "begin_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "stage_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "commit_ms": {
+    "median": 195.454,
+    "min": 194.54,
+    "max": 240.19
+   },
+   "revert_ms": {
+    "median": 196.35,
+    "min": 190.13,
+    "max": 244.396
+   },
+   "begin": null,
+   "commit": {
+    "calls": 9,
+    "trips": 9,
+    "request_bytes": 121,
+    "answer_bytes": 165
+   },
+   "revert": {
+    "calls": 9,
+    "trips": 9,
+    "request_bytes": 121,
+    "answer_bytes": 165
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    195.2,
+    195.41,
+    195.12,
+    197.47,
+    195.5,
+    194.54,
+    240.19,
+    194.94,
+    238.3,
+    198.14
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "changes": 4,
+   "tool": "skillbridge",
+   "way": "merged by hand",
+   "how": "Workspace through ssh -N -L to its Unix socket (its default): one call",
+   "n": 10,
+   "median_ms": 21.61,
+   "min_ms": 21.28,
+   "max_ms": 22.44,
+   "begin_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "stage_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "commit_ms": {
+    "median": 21.613,
+    "min": 21.282,
+    "max": 22.44
+   },
+   "revert_ms": {
+    "median": 21.684,
+    "min": 21.119,
+    "max": 22.926
+   },
+   "begin": null,
+   "commit": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 15,
+    "answer_bytes": 160
+   },
+   "revert": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 15,
+    "answer_bytes": 160
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    21.84,
+    21.62,
+    21.77,
+    21.61,
+    21.28,
+    21.52,
+    22.44,
+    21.45,
+    22.44,
+    21.52
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "changes": 50,
+   "tool": "Bifrost",
+   "way": "one call",
+   "how": "DesignTransaction with transactions.one_trip on: the plan as ag_txCommit (ag_txPlan before it for a plan in parts), sent together, over the SKILL relay over SSH (paramiko)",
+   "n": 10,
+   "median_ms": 55.95,
+   "min_ms": 54.12,
+   "max_ms": 64.89,
+   "begin_ms": {
+    "median": 28.428,
+    "min": 27.178,
+    "max": 30.007
+   },
+   "stage_ms": {
+    "median": 0.125,
+    "min": 0.106,
+    "max": 0.319
+   },
+   "commit_ms": {
+    "median": 27.664,
+    "min": 26.747,
+    "max": 34.641
+   },
+   "revert_ms": {
+    "median": 27.799,
+    "min": 26.312,
+    "max": 34.799
+   },
+   "begin": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 79,
+    "answer_bytes": 19
+   },
+   "commit": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 675,
+    "answer_bytes": 1103,
+    "saves": 1
+   },
+   "revert": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 675,
+    "answer_bytes": 1053,
+    "saves": 1
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    64.89,
+    54.12,
+    55.55,
+    56.32,
+    58.08,
+    58.38,
+    55.59,
+    57.51,
+    54.92,
+    54.2
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "changes": 50,
+   "tool": "Bifrost",
+   "way": "a change at a time",
+   "how": "DesignTransaction with transactions.one_trip off: ag_setParam and ag_getInst per change, then ag_checkAndSave, over the SKILL relay over SSH (paramiko)",
+   "n": 10,
+   "median_ms": 2353.34,
+   "min_ms": 2279.16,
+   "max_ms": 2389.47,
+   "begin_ms": {
+    "median": 28.32,
+    "min": 27.105,
+    "max": 34.136
+   },
+   "stage_ms": {
+    "median": 0.114,
+    "min": 0.106,
+    "max": 0.135
+   },
+   "commit_ms": {
+    "median": 2325.139,
+    "min": 2250.957,
+    "max": 2358.127
+   },
+   "revert_ms": {
+    "median": 2273.457,
+    "min": 2213.337,
+    "max": 2336.464
+   },
+   "begin": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 79,
+    "answer_bytes": 19
+   },
+   "commit": {
+    "calls": 101,
+    "trips": 101,
+    "request_bytes": 6270,
+    "answer_bytes": 46770,
+    "saves": 51
+   },
+   "revert": {
+    "calls": 100,
+    "trips": 100,
+    "request_bytes": 6164,
+    "answer_bytes": 46655,
+    "saves": 50
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    2372.94,
+    2367.31,
+    2287.56,
+    2319.15,
+    2386.33,
+    2389.47,
+    2366.57,
+    2340.1,
+    2321.32,
+    2279.16
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "changes": 50,
+   "tool": "virtuoso-bridge-lite",
+   "way": "each edit",
+   "how": "VirtuosoClient.execute_skill through its tunnel and daemon: a write and a read-back per change, then a save",
+   "n": 10,
+   "median_ms": 8674.45,
+   "min_ms": 8584.78,
+   "max_ms": 8727.97,
+   "begin_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "stage_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "commit_ms": {
+    "median": 8674.451,
+    "min": 8584.782,
+    "max": 8727.973
+   },
+   "revert_ms": {
+    "median": 8646.153,
+    "min": 8584.099,
+    "max": 8788.027
+   },
+   "begin": null,
+   "commit": {
+    "calls": 101,
+    "trips": 101,
+    "request_bytes": 1363,
+    "answer_bytes": 2253
+   },
+   "revert": {
+    "calls": 101,
+    "trips": 101,
+    "request_bytes": 1363,
+    "answer_bytes": 2253
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    8645.26,
+    8709.09,
+    8606.44,
+    8676.31,
+    8672.59,
+    8727.97,
+    8678.57,
+    8646.57,
+    8707.97,
+    8584.78
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "changes": 50,
+   "tool": "virtuoso-bridge-lite",
+   "way": "merged by hand",
+   "how": "VirtuosoClient.execute_skill through its tunnel and daemon: one call",
+   "n": 10,
+   "median_ms": 86.83,
+   "min_ms": 83.85,
+   "max_ms": 88.28,
+   "begin_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "stage_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "commit_ms": {
+    "median": 86.833,
+    "min": 83.85,
+    "max": 88.276
+   },
+   "revert_ms": {
+    "median": 87.828,
+    "min": 83.893,
+    "max": 92.058
+   },
+   "begin": null,
+   "commit": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 16,
+    "answer_bytes": 2002
+   },
+   "revert": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 16,
+    "answer_bytes": 2002
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    88.07,
+    83.93,
+    83.87,
+    86.16,
+    88.28,
+    88.09,
+    87.51,
+    83.85,
+    83.9,
+    87.65
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "changes": 50,
+   "tool": "skillbridge",
+   "way": "each edit",
+   "how": "Workspace through ssh -N -L to its Unix socket (its default): a write and a read-back per change, then a save",
+   "n": 10,
+   "median_ms": 2182.79,
+   "min_ms": 2135.47,
+   "max_ms": 2305.19,
+   "begin_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "stage_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "commit_ms": {
+    "median": 2182.79,
+    "min": 2135.469,
+    "max": 2305.189
+   },
+   "revert_ms": {
+    "median": 2178.533,
+    "min": 2119.245,
+    "max": 2245.842
+   },
+   "begin": null,
+   "commit": {
+    "calls": 101,
+    "trips": 101,
+    "request_bytes": 1363,
+    "answer_bytes": 2051
+   },
+   "revert": {
+    "calls": 101,
+    "trips": 101,
+    "request_bytes": 1363,
+    "answer_bytes": 2051
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    2206.98,
+    2135.47,
+    2137.62,
+    2221.07,
+    2193.5,
+    2157.56,
+    2203.16,
+    2305.19,
+    2172.09,
+    2150.75
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "changes": 50,
+   "tool": "skillbridge",
+   "way": "merged by hand",
+   "how": "Workspace through ssh -N -L to its Unix socket (its default): one call",
+   "n": 10,
+   "median_ms": 21.39,
+   "min_ms": 20.88,
+   "max_ms": 22.71,
+   "begin_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "stage_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "commit_ms": {
+    "median": 21.395,
+    "min": 20.882,
+    "max": 22.71
+   },
+   "revert_ms": {
+    "median": 21.447,
+    "min": 20.979,
+    "max": 63.638
+   },
+   "begin": null,
+   "commit": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 16,
+    "answer_bytes": 2000
+   },
+   "revert": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 16,
+    "answer_bytes": 2000
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    22.47,
+    20.88,
+    21.02,
+    21.61,
+    21.42,
+    22.71,
+    21.42,
+    21.37,
+    21.0,
+    21.0
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "changes": 200,
+   "tool": "Bifrost",
+   "way": "one call",
+   "how": "DesignTransaction with transactions.one_trip on: the plan as ag_txCommit (ag_txPlan before it for a plan in parts), sent together, over the SKILL relay over SSH (paramiko)",
+   "n": 5,
+   "median_ms": 61.69,
+   "min_ms": 59.74,
+   "max_ms": 65.48,
+   "begin_ms": {
+    "median": 28.144,
+    "min": 26.707,
+    "max": 28.354
+   },
+   "stage_ms": {
+    "median": 1.129,
+    "min": 1.1,
+    "max": 1.967
+   },
+   "commit_ms": {
+    "median": 32.305,
+    "min": 31.894,
+    "max": 36.202
+   },
+   "revert_ms": {
+    "median": 32.471,
+    "min": 31.983,
+    "max": 36.382
+   },
+   "begin": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 79,
+    "answer_bytes": 19
+   },
+   "commit": {
+    "calls": 3,
+    "trips": 1,
+    "request_bytes": 2599,
+    "answer_bytes": 4295,
+    "saves": 1
+   },
+   "revert": {
+    "calls": 3,
+    "trips": 1,
+    "request_bytes": 2599,
+    "answer_bytes": 4095,
+    "saves": 1
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    59.74,
+    61.69,
+    65.48,
+    64.73,
+    61.15
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "changes": 200,
+   "tool": "Bifrost",
+   "way": "a change at a time",
+   "how": "DesignTransaction with transactions.one_trip off: ag_setParam and ag_getInst per change, then ag_checkAndSave, over the SKILL relay over SSH (paramiko)",
+   "n": 5,
+   "median_ms": 9249.04,
+   "min_ms": 9042.71,
+   "max_ms": 9341.79,
+   "begin_ms": {
+    "median": 28.214,
+    "min": 27.96,
+    "max": 29.668
+   },
+   "stage_ms": {
+    "median": 1.21,
+    "min": 1.124,
+    "max": 1.661
+   },
+   "commit_ms": {
+    "median": 9218.162,
+    "min": 9013.091,
+    "max": 9311.925
+   },
+   "revert_ms": {
+    "median": 9219.183,
+    "min": 8995.261,
+    "max": 9386.06
+   },
+   "begin": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 79,
+    "answer_bytes": 19
+   },
+   "commit": {
+    "calls": 401,
+    "trips": 401,
+    "request_bytes": 25024,
+    "answer_bytes": 187105,
+    "saves": 201
+   },
+   "revert": {
+    "calls": 400,
+    "trips": 400,
+    "request_bytes": 24768,
+    "answer_bytes": 186840,
+    "saves": 200
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    9063.57,
+    9042.71,
+    9341.79,
+    9253.58,
+    9249.04
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "changes": 200,
+   "tool": "virtuoso-bridge-lite",
+   "way": "each edit",
+   "how": "VirtuosoClient.execute_skill through its tunnel and daemon: a write and a read-back per change, then a save",
+   "n": 5,
+   "median_ms": 34527.7,
+   "min_ms": 34279.48,
+   "max_ms": 34756.28,
+   "begin_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "stage_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "commit_ms": {
+    "median": 34527.704,
+    "min": 34279.477,
+    "max": 34756.282
+   },
+   "revert_ms": {
+    "median": 34457.178,
+    "min": 34119.652,
+    "max": 34803.911
+   },
+   "begin": null,
+   "commit": {
+    "calls": 401,
+    "trips": 401,
+    "request_bytes": 5413,
+    "answer_bytes": 9003
+   },
+   "revert": {
+    "calls": 401,
+    "trips": 401,
+    "request_bytes": 5413,
+    "answer_bytes": 9003
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    34376.09,
+    34279.48,
+    34570.46,
+    34527.7,
+    34756.28
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "changes": 200,
+   "tool": "virtuoso-bridge-lite",
+   "way": "merged by hand",
+   "how": "VirtuosoClient.execute_skill through its tunnel and daemon: one call",
+   "n": 5,
+   "median_ms": 88.16,
+   "min_ms": 88.0,
+   "max_ms": 91.75,
+   "begin_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "stage_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "commit_ms": {
+    "median": 88.159,
+    "min": 88.001,
+    "max": 91.751
+   },
+   "revert_ms": {
+    "median": 87.682,
+    "min": 87.238,
+    "max": 88.47
+   },
+   "begin": null,
+   "commit": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 16,
+    "answer_bytes": 8002
+   },
+   "revert": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 16,
+    "answer_bytes": 8002
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    88.29,
+    88.0,
+    91.75,
+    88.06,
+    88.16
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "changes": 200,
+   "tool": "skillbridge",
+   "way": "each edit",
+   "how": "Workspace through ssh -N -L to its Unix socket (its default): a write and a read-back per change, then a save",
+   "n": 5,
+   "median_ms": 8725.05,
+   "min_ms": 8540.71,
+   "max_ms": 8894.03,
+   "begin_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "stage_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "commit_ms": {
+    "median": 8725.05,
+    "min": 8540.709,
+    "max": 8894.028
+   },
+   "revert_ms": {
+    "median": 8747.641,
+    "min": 8577.689,
+    "max": 8834.798
+   },
+   "begin": null,
+   "commit": {
+    "calls": 401,
+    "trips": 401,
+    "request_bytes": 5413,
+    "answer_bytes": 8201
+   },
+   "revert": {
+    "calls": 401,
+    "trips": 401,
+    "request_bytes": 5413,
+    "answer_bytes": 8201
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    8725.05,
+    8540.71,
+    8669.66,
+    8849.35,
+    8894.03
+   ]
+  },
+  {
+   "rtt_ms": 20,
+   "changes": 200,
+   "tool": "skillbridge",
+   "way": "merged by hand",
+   "how": "Workspace through ssh -N -L to its Unix socket (its default): one call",
+   "n": 5,
+   "median_ms": 21.39,
+   "min_ms": 21.19,
+   "max_ms": 21.85,
+   "begin_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "stage_ms": {
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "commit_ms": {
+    "median": 21.387,
+    "min": 21.191,
+    "max": 21.85
+   },
+   "revert_ms": {
+    "median": 21.391,
+    "min": 21.167,
+    "max": 21.747
+   },
+   "begin": null,
+   "commit": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 16,
+    "answer_bytes": 8000
+   },
+   "revert": {
+    "calls": 1,
+    "trips": 1,
+    "request_bytes": 16,
+    "answer_bytes": 8000
+   },
+   "errors": 0,
+   "error_text": [],
+   "samples_ms": [
+    21.19,
+    21.26,
+    21.39,
+    21.46,
+    21.85
+   ]
+  }
+ ]
+}

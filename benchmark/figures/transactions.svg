@@ -1,0 +1,66 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='700' height='624' viewBox='0 0 700 624' font-family="system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size='13' role='img' aria-labelledby='fig-transactions-t fig-transactions-d'>
+<title id='fig-transactions-t'>Committing 50 changes, over a 20 ms round trip</title>
+<desc id='fig-transactions-d'>50 changes, Bifrost, one call: 27.7 ms, 1 round trip, 1 save. 50 changes, Bifrost, a change at a time: 2,325 ms, 101 round trips, 51 saves. 50 changes, virtuoso-bridge-lite, a call per edit: 8,674 ms, 101 round trips. 50 changes, virtuoso-bridge-lite, merged by hand: 86.8 ms, 1 round trip. 50 changes, skillbridge, a call per edit: 2,183 ms, 101 round trips. 50 changes, skillbridge, merged by hand: 21.4 ms, 1 round trip. Bifrost's commit, 4 changes, one call: 26.3 ms, 1 round trip. Bifrost's commit, 4 changes, a change at a time: 213 ms, 9 round trips. Bifrost's commit, 50 changes, one call: 27.7 ms, 1 round trip. Bifrost's commit, 50 changes, a change at a time: 2,325 ms, 101 round trips. Bifrost's commit, 200 changes, one call: 32.3 ms, 1 round trip (3 calls). Bifrost's commit, 200 changes, a change at a time: 9,218 ms, 401 round trips.</desc>
+<rect width='700' height='624' fill='white'/>
+<text x='16' y='30' font-size='17' font-weight='bold' fill='#191919'>Committing 50 changes, over a 20 ms round trip</text>
+<text x='16' y='52' fill='#666666'>One transaction on a 20 kB cell of 280 transistors. Median of 10 runs, 5 for 200 changes.</text>
+<text x='16' y='70' fill='#191919'>Shorter is faster. Against a stand-in Virtuoso, not a real one.</text>
+<text x='16' y='108' font-weight='bold' fill='#191919'>50 changes<tspan font-weight='normal' fill='#666666'>: the commit, from the call to its answer</tspan></text>
+<line x1='300' x2='300' y1='116' y2='260' stroke='#d9d9d9'/>
+<text x='16' y='132.5' fill='#191919'>Bifrost</text>
+<text x='168' y='132.5' fill='#666666'>one call</text>
+<path d='M300.0,121.0 H301.5 Q303.0,121.0 303.0,122.5 V133.5 Q303.0,135.0 301.5,135.0 H300.0 Z' fill='#257de0'><title>50 changes, Bifrost, one call: 27.7 ms, 1 round trip, 1 save</title></path>
+<text x='311.0' y='132.5' fill='#191919'>27.7 ms<tspan fill='#666666'>, 1 round trip, 1 save</tspan></text>
+<text x='168' y='156.5' fill='#666666'>a change at a time</text>
+<path d='M300.0,145.0 H349.6 Q353.6,145.0 353.6,149.0 V155.0 Q353.6,159.0 349.6,159.0 H300.0 Z' fill='#257de0'><title>50 changes, Bifrost, a change at a time: 2,325 ms, 101 round trips, 51 saves</title></path>
+<text x='361.6' y='156.5' fill='#191919'>2,325 ms<tspan fill='#666666'>, 101 round trips, 51 saves</tspan></text>
+<text x='16' y='180.5' fill='#191919'>virtuoso-bridge-lite</text>
+<text x='168' y='180.5' fill='#666666'>a call per edit</text>
+<path d='M300.0,169.0 H496.0 Q500.0,169.0 500.0,173.0 V179.0 Q500.0,183.0 496.0,183.0 H300.0 Z' fill='#f47230'><title>50 changes, virtuoso-bridge-lite, a call per edit: 8,674 ms, 101 round trips</title></path>
+<text x='508.0' y='180.5' fill='#191919'>8,674 ms<tspan fill='#666666'>, 101 round trips</tspan></text>
+<text x='168' y='204.5' fill='#666666'>merged by hand</text>
+<path d='M300.0,193.0 H301.5 Q303.0,193.0 303.0,194.5 V205.5 Q303.0,207.0 301.5,207.0 H300.0 Z' fill='#f47230'><title>50 changes, virtuoso-bridge-lite, merged by hand: 86.8 ms, 1 round trip</title></path>
+<text x='311.0' y='204.5' fill='#191919'>86.8 ms<tspan fill='#666666'>, 1 round trip</tspan></text>
+<text x='16' y='228.5' fill='#191919'>skillbridge</text>
+<text x='168' y='228.5' fill='#666666'>a call per edit</text>
+<path d='M300.0,217.0 H346.3 Q350.3,217.0 350.3,221.0 V227.0 Q350.3,231.0 346.3,231.0 H300.0 Z' fill='#00b894'><title>50 changes, skillbridge, a call per edit: 2,183 ms, 101 round trips</title></path>
+<text x='358.3' y='228.5' fill='#191919'>2,183 ms<tspan fill='#666666'>, 101 round trips</tspan></text>
+<text x='168' y='252.5' fill='#666666'>merged by hand</text>
+<path d='M300.0,241.0 H301.5 Q303.0,241.0 303.0,242.5 V253.5 Q303.0,255.0 301.5,255.0 H300.0 Z' fill='#00b894'><title>50 changes, skillbridge, merged by hand: 21.4 ms, 1 round trip</title></path>
+<text x='311.0' y='252.5' fill='#191919'>21.4 ms<tspan fill='#666666'>, 1 round trip</tspan></text>
+<text x='16' y='294' font-weight='bold' fill='#191919'>Bifrost's commit, by plan size<tspan font-weight='normal' fill='#666666'>: one call against a change at a time</tspan></text>
+<line x1='300' x2='300' y1='302' y2='446' stroke='#d9d9d9'/>
+<text x='16' y='318.5' fill='#191919'>4 changes</text>
+<text x='168' y='318.5' fill='#666666'>one call</text>
+<path d='M300.0,307.0 H301.5 Q303.0,307.0 303.0,308.5 V319.5 Q303.0,321.0 301.5,321.0 H300.0 Z' fill='#257de0'><title>Bifrost's commit, 4 changes, one call: 26.3 ms, 1 round trip</title></path>
+<text x='311.0' y='318.5' fill='#191919'>26.3 ms<tspan fill='#666666'>, 1 round trip</tspan></text>
+<text x='168' y='342.5' fill='#666666'>a change at a time</text>
+<path d='M300.0,331.0 H302.3 Q304.6,331.0 304.6,333.3 V342.7 Q304.6,345.0 302.3,345.0 H300.0 Z' fill='#257de0'><title>Bifrost's commit, 4 changes, a change at a time: 213 ms, 9 round trips</title></path>
+<text x='312.6' y='342.5' fill='#191919'>213 ms<tspan fill='#666666'>, 9 round trips</tspan></text>
+<text x='16' y='366.5' fill='#191919'>50 changes</text>
+<text x='168' y='366.5' fill='#666666'>one call</text>
+<path d='M300.0,355.0 H301.5 Q303.0,355.0 303.0,356.5 V367.5 Q303.0,369.0 301.5,369.0 H300.0 Z' fill='#257de0'><title>Bifrost's commit, 50 changes, one call: 27.7 ms, 1 round trip</title></path>
+<text x='311.0' y='366.5' fill='#191919'>27.7 ms<tspan fill='#666666'>, 1 round trip</tspan></text>
+<text x='168' y='390.5' fill='#666666'>a change at a time</text>
+<path d='M300.0,379.0 H346.4 Q350.4,379.0 350.4,383.0 V389.0 Q350.4,393.0 346.4,393.0 H300.0 Z' fill='#257de0'><title>Bifrost's commit, 50 changes, a change at a time: 2,325 ms, 101 round trips</title></path>
+<text x='358.4' y='390.5' fill='#191919'>2,325 ms<tspan fill='#666666'>, 101 round trips</tspan></text>
+<text x='16' y='414.5' fill='#191919'>200 changes</text>
+<text x='168' y='414.5' fill='#666666'>one call</text>
+<path d='M300.0,403.0 H301.5 Q303.0,403.0 303.0,404.5 V415.5 Q303.0,417.0 301.5,417.0 H300.0 Z' fill='#257de0'><title>Bifrost's commit, 200 changes, one call: 32.3 ms, 1 round trip (3 calls)</title></path>
+<text x='311.0' y='414.5' fill='#191919'>32.3 ms<tspan fill='#666666'>, 1 round trip (3 calls)</tspan></text>
+<text x='168' y='438.5' fill='#666666'>a change at a time</text>
+<path d='M300.0,427.0 H496.0 Q500.0,427.0 500.0,431.0 V437.0 Q500.0,441.0 496.0,441.0 H300.0 Z' fill='#257de0'><title>Bifrost's commit, 200 changes, a change at a time: 9,218 ms, 401 round trips</title></path>
+<text x='508.0' y='438.5' fill='#191919'>9,218 ms<tspan fill='#666666'>, 401 round trips</tspan></text>
+<rect x='16' y='470' width='12' height='12' rx='3' fill='#257de0'/>
+<text x='34' y='480' fill='#191919'>Bifrost</text>
+<rect x='110.4' y='470' width='12' height='12' rx='3' fill='#f47230'/>
+<text x='128.4' y='480' fill='#191919'>virtuoso-bridge-lite</text>
+<rect x='298.4' y='470' width='12' height='12' rx='3' fill='#00b894'/>
+<text x='316.4' y='480' fill='#191919'>skillbridge</text>
+<text x='16' y='506' fill='#666666'>Round trips: the times the laptop waited for Virtuoso. A plan over 1,200 characters goes in parts,</text>
+<text x='25' y='524' fill='#666666'>all sent together: one round trip. Saves: the stand-in counted them.</text>
+<text x='16' y='548' fill='#666666'>Merged by hand: one SKILL program the agent writes itself. Nothing in it refuses a value</text>
+<text x='25' y='566' fill='#666666'>someone changed, puts values back or runs the CDF callbacks, unless the agent wrote that too.</text>
+<text x='16' y='590' fill='#666666'>The stand-in answers at once and has no CDF callbacks: Virtuoso's own time to set each</text>
+<text x='25' y='608' fill='#666666'>value, run its callback and save the cell is not in these times.</text>
+</svg>

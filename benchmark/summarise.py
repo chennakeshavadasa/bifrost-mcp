@@ -2172,6 +2172,284 @@ CIW, so that case is not timed. The mirror has not run against a real
 Virtuoso (`docs/manual-test-checklist.md`, section 7u)."""
 
 
+# ----------------------------------------------------------- transactions
+TX_LANES = (("Bifrost", "one call"), ("Bifrost", "a change at a time"),
+            ("virtuoso-bridge-lite", "each edit"), ("virtuoso-bridge-lite", "merged by hand"),
+            ("skillbridge", "each edit"), ("skillbridge", "merged by hand"))
+TX_WAYS = {"one call": "one call", "a change at a time": "a change at a time",
+           "each edit": "a call per edit", "merged by hand": "merged by hand"}
+#: The plan size the ROADMAP's target names, shown in the figure's first panel.
+TX_TARGET = 50
+
+
+def _tx_far(t: dict) -> int:
+    return max(c["rtt_ms"] for c in t["conditions"])
+
+
+def _tx_row(t: dict, rtt: int, n: int, tool: str, way: str) -> dict | None:
+    return next((r for r in t["rows"]
+                 if (r["rtt_ms"], r["changes"], r["tool"], r["way"]) == (rtt, n, tool, way)),
+                None)
+
+
+def _trips(c: dict) -> str:
+    """Round trips, with the calls when they differ."""
+    trips = f"{c['trips']} round trip{'s' * (c['trips'] != 1)}"
+    return trips if c["calls"] == c["trips"] else f"{trips} ({c['calls']} calls)"
+
+
+def _saves(c: dict) -> str:
+    got = c.get("saves")
+    return "" if got is None else f", {got} save{'s' * (got != 1)}"
+
+
+def transactions_rows(t: dict) -> list[dict]:
+    rows = []
+    for r in t["rows"]:
+        c, v = r["commit"], r["revert"]
+        rows.append({"rtt_ms": r["rtt_ms"], "changes": r["changes"], "tool": r["tool"],
+                     "way": r["way"], "how": r["how"], "n": r["n"],
+                     "begin_ms": r["begin_ms"]["median"], "stage_ms": r["stage_ms"]["median"],
+                     "commit_ms": r["commit_ms"]["median"], "commit_min_ms": r["commit_ms"]["min"],
+                     "commit_max_ms": r["commit_ms"]["max"],
+                     "revert_ms": r["revert_ms"]["median"],
+                     "begin_to_commit_ms": r["median_ms"],
+                     "commit_calls": c["calls"], "commit_round_trips": c["trips"],
+                     "commit_saves": c.get("saves", ""),
+                     "commit_request_bytes": c["request_bytes"],
+                     "commit_answer_bytes": c["answer_bytes"],
+                     "revert_calls": v["calls"], "revert_round_trips": v["trips"],
+                     "revert_saves": v.get("saves", ""), "errors": r["errors"]})
+    return rows
+
+
+def _tx_bars(body: list[str], desc: list[str], bars: list[tuple], y: float,
+             prefix: str) -> float:
+    """A panel of bars: (first label, second label, colour, ms, extra) each,
+    the first label shown once for a run of equal ones; returns the y below."""
+    left, way_x, base, bar_max = 16, 168, 300, 200
+    top_v = max(b[3] for b in bars)
+    body.append(f"<line x1='{base}' x2='{base}' y1='{y + 8}' y2='{y + 8 + 24 * len(bars)}' "
+                f"stroke='{HAIR}'/>")
+    shown = None
+    for j, (first, second, colour, v, extra) in enumerate(bars):
+        cy = y + 20 + j * 24
+        if first != shown:
+            body.append(f"<text x='{left}' y='{cy + 4.5:.1f}' fill='{INK}'>{_esc(first)}</text>")
+            shown = first
+        body.append(f"<text x='{way_x}' y='{cy + 4.5:.1f}' fill='{INK_2}'>{_esc(second)}</text>")
+        length = max(3.0, bar_max * v / top_v)
+        tip = f"{prefix}, {first}, {second}: {_ms(v)} ms{extra}"
+        body.append(f"<path d='{_rounded_bar(base, cy - 7, length)}' "
+                    f"fill='{colour}'><title>{_esc(tip)}</title></path>")
+        body.append(f"<text x='{base + length + 8:.1f}' y='{cy + 4.5:.1f}' fill='{INK}'>"
+                    f"{_ms(v)} ms<tspan fill='{INK_2}'>{_esc(extra)}</tspan></text>")
+        desc.append(tip)
+    return y + 8 + 24 * len(bars) + 34
+
+
+def transactions_figure(t: dict, path: Path) -> None:
+    """The commit of the target plan over the delayed link, a bar per tool
+    and way; Bifrost's commit by plan size, one call against a change at a
+    time."""
+    far, cell, left = _tx_far(t), t["cell"], 16
+    sizes = t["changes"]["sizes"]
+    title = f"Committing {TX_TARGET} changes, over a {far} ms round trip"
+    repeats = {int(k): v for k, v in t["repeats"].items()}
+    runs = f"Median of {repeats[TX_TARGET]} runs" + "".join(
+        f", {v} for {k} changes" for k, v in sorted(repeats.items()) if v != repeats[TX_TARGET])
+    body = [f"<text x='{left}' y='30' font-size='17' font-weight='bold' fill='{INK}'>"
+            f"{_esc(title)}</text>",
+            f"<text x='{left}' y='52' fill='{INK_2}'>One transaction on a "
+            f"{cell['bytes'] / 1e3:.0f} kB cell of 280 transistors. {runs}.</text>",
+            f"<text x='{left}' y='70' fill='{INK}'>Shorter is faster. Against a stand-in "
+            "Virtuoso, not a real one.</text>"]
+    desc: list[str] = []
+    y = 108
+    body.append(f"<text x='{left}' y='{y}' font-weight='bold' fill='{INK}'>{TX_TARGET} changes"
+                f"<tspan font-weight='normal' fill='{INK_2}'>: the commit, from the call to "
+                "its answer</tspan></text>")
+    bars = []
+    for tool, way in TX_LANES:
+        r = _tx_row(t, far, TX_TARGET, tool, way)
+        if r:
+            bars.append((tool, TX_WAYS[way], TOOL_COLOURS[tool], r["commit_ms"]["median"],
+                         f", {_trips(r['commit'])}{_saves(r['commit'])}"))
+    y = _tx_bars(body, desc, bars, y, f"{TX_TARGET} changes")
+    body.append(f"<text x='{left}' y='{y}' font-weight='bold' fill='{INK}'>Bifrost's commit, "
+                f"by plan size<tspan font-weight='normal' fill='{INK_2}'>: one call against a "
+                "change at a time</tspan></text>")
+    bars = []
+    for n in sizes:
+        for way in ("one call", "a change at a time"):
+            r = _tx_row(t, far, n, "Bifrost", way)
+            if r:
+                bars.append((f"{n} changes", TX_WAYS[way], TOOL_COLOURS["Bifrost"],
+                             r["commit_ms"]["median"], f", {_trips(r['commit'])}"))
+    y = _tx_bars(body, desc, bars, y, "Bifrost's commit")
+    _legend(body, left, y)
+    notes = [(INK_2, "Round trips: the times the laptop waited for Virtuoso. A plan over 1,200 "
+                     "characters goes in parts,\nall sent together: one round trip. Saves: "
+                     "the stand-in counted them."),
+             (INK_2, "Merged by hand: one SKILL program the agent writes itself. Nothing in "
+                     "it refuses a value\nsomeone changed, puts values back or runs the CDF "
+                     "callbacks, unless the agent wrote that too."),
+             (INK_2, "The stand-in answers at once and has no CDF callbacks: Virtuoso's own "
+                     "time to set each\nvalue, run its callback and save the cell is not in "
+                     "these times.")]
+    y = _notes(body, left, y + 26, notes)
+    out = _svg(FIG_W, y - 8, "fig-transactions", title, ". ".join(desc) + ".")
+    path.write_text("\n".join(out + body + ["</svg>"]) + "\n")
+
+
+def transactions_table(t: dict) -> str:
+    rtts = list(dict.fromkeys(c["rtt_ms"] for c in t["conditions"]))
+    head = " | ".join(f"Commit, {'loopback' if r == 0 else f'{r} ms'}" for r in rtts)
+    rhead = " | ".join(f"Revert, {'loopback' if r == 0 else f'{r} ms'}" for r in rtts)
+    lines = [f"| Changes | Tool | Way | Commit: round trips (calls) | Saves in Virtuoso | "
+             f"Request / answer bytes | {head} | {rhead} | Runs with an error |",
+             "|---|---|---|---|---|---|" + "---|" * (2 * len(rtts)) + "---|"]
+    for n in t["changes"]["sizes"]:
+        for tool, way in TX_LANES:
+            rows = [_tx_row(t, r, n, tool, way) for r in rtts]
+            if not all(rows):
+                continue
+            c = rows[0]["commit"]
+            saves = c.get("saves")
+            times = " | ".join(f"{_ms(r['commit_ms']['median'])} ms" for r in rows)
+            reverts = " | ".join(f"{_ms(r['revert_ms']['median'])} ms" for r in rows)
+            errors = sum(r["errors"] for r in rows)
+            lines.append(f"| {n} | {tool} | {TX_WAYS[way]} | {c['trips']} ({c['calls']}) | "
+                         f"{saves if saves is not None else 'not counted'} | "
+                         f"{c['request_bytes']:,} / {c['answer_bytes']:,} | {times} | "
+                         f"{reverts} | {errors} of {sum(r['n'] for r in rows)} |")
+    return "\n".join(lines)
+
+
+def transactions_section(t: dict, n: int, comp_n: int | None) -> str:
+    far, cell, env = _tx_far(t), t["cell"], t["environment"]
+    commit = t["tools"]["Bifrost"]["commit"][:7]
+    dirty = t["tools"]["Bifrost"].get("uncommitted_changes")
+    sizes = t["changes"]["sizes"]
+    repeats = {int(k): v for k, v in t["repeats"].items()}
+
+    def row(tool: str, way: str, size: int = TX_TARGET, rtt: int = far) -> dict:
+        return _tx_row(t, rtt, size, tool, way)
+
+    def ms(r: dict, what: str = "commit_ms") -> str:
+        return _ms(r[what]["median"])
+
+    one, each = row("Bifrost", "one call"), row("Bifrost", "a change at a time")
+    vbl_e, vbl_m = row("virtuoso-bridge-lite", "each edit"), row("virtuoso-bridge-lite",
+                                                                  "merged by hand")
+    sb_e, sb_m = row("skillbridge", "each edit"), row("skillbridge", "merged by hand")
+    one0, each0 = row("Bifrost", "one call", rtt=0), row("Bifrost", "a change at a time", rtt=0)
+    big, small = max(sizes), min(sizes)
+    one_big, each_big = row("Bifrost", "one call", big), row("Bifrost", "a change at a time", big)
+    one_small = row("Bifrost", "one call", small)
+    each_small = row("Bifrost", "a change at a time", small)
+    ratio = each["commit_ms"]["median"] / one["commit_ms"]["median"]
+    ratio0 = each0["commit_ms"]["median"] / one0["commit_ms"]["median"]
+    ratio_big = each_big["commit_ms"]["median"] / one_big["commit_ms"]["median"]
+    wrong = sum(r["errors"] for r in t["rows"])
+    runs = sum(r["n"] for r in t["rows"])
+    where = f"section {comp_n}" if comp_n else "the competitor benchmark"
+    counts = ", ".join(f"{repeats[k]} for {k} changes" for k in sizes)
+    quicker = [r for r in (vbl_m, sb_m) if r["commit_ms"]["median"] < one["commit_ms"]["median"]]
+    faster = "".join(
+        f" {r['tool']}'s one call was faster than Bifrost's ({ms(r)} ms against {ms(one)}): "
+        "its request was a short call and its answer the values alone, where Bifrost's "
+        "carried the plan and a checksum, its answer a row per value, and the laptop "
+        "checked every value again." for r in quicker)
+    return f"""## {n}. One-trip transactions: many edits in one round trip
+
+**Question.** An agent that changes a circuit's values waits for every change
+to land and be checked. How long does a transaction take to commit through
+Bifrost in one call (agent.il 1.5.0, `docs/transactions.md`), against a
+change at a time as before it, and against the same edits through
+virtuoso-bridge-lite and skillbridge? How many round trips does each take,
+and how many times does Virtuoso save the cell?
+
+**Setup.** One transaction on the stand-in's made-up cell
+`{cell['name'].split('/')[1]}` in `{cell['name'].split('/')[0]}`, the library Bifrost may write to (280
+transistors, {cell['lines']} lines and {cell['bytes']:,} bytes as `ag_getSch` prints them).
+Change k sets `w` (4u to 4.8u) or `nf` (2 to 4), in turn, on instance
+M(k // 2 + 1); {', '.join(map(str, sizes[:-1]))} and {sizes[-1]} changes: {small} is the task race's resize (w and
+nf on both halves of a pair), {TX_TARGET} the ROADMAP's target, {big} a plan long
+enough to go in parts. Bifrost ran `DesignTransaction` as the `tx_*` tools
+drive it, its snapshot read through the schematic mirror with the change
+stamp confirmed, after the agent had read the cell (not timed):
+`tx_begin`, the stages, `tx_commit(confirm=true)` and then
+`tx_revert(confirm=true)`, each timed. **One call**
+(`transactions.one_trip`, the default): the plan as `ag_txCommit`, after
+`ag_txPlan` for each earlier part of a plan over 1,200 characters, all sent
+together over the relay. **A change at a time**
+(`transactions.one_trip = false`, and every commit before agent.il 1.5.0):
+`ag_setParam`, which saves the cell, and a re-read of the instance for each
+change, then `ag_checkAndSave`. virtuoso-bridge-lite and skillbridge have no
+transactions, so they were timed the two ways an agent can make the same
+edits through them, as the task race times a write: **a call per edit**,
+one call to write each value (answer `t`), one to read it back
+({t['readback_bytes']} bytes) and one to save; and **merged by hand**, one SKILL program
+the agent writes itself that sets every value, reads each back and saves
+(answer: {t['readback_bytes']} bytes a value). The stand-in changes nothing for them, so
+their writes are timed as traffic, and their requests are short `benchBytes`
+calls rather than the program an agent would send; Bifrost's plan is sent in
+full. The stand-in counted its saves, outside the timed part. Every run was
+checked outside the timed part: Bifrost's answers (committed by the path
+asked for, every change applied, then reverted clean) and the cell as the
+stand-in held it after the commit and after the revert; the other tools'
+answers byte for byte. The rig of {where}: loopback, and {far} ms of round
+trip added by `delay.py`; a fresh rig for each plan size, since
+virtuoso-bridge-lite's daemon refuses requests beyond 4,096 in 15 minutes
+(its nonce cache, `RB_NONCE_CACHE_MAX`, at its default), and runs of each
+way interleaved, as many as that allows: {counts}. Bifrost commit
+{commit}{' (with changes not yet committed)' if dirty else ''}; {env['date']}.
+
+![Committing {TX_TARGET} changes, through each tool](figures/transactions.svg)
+
+*Top: median time of the commit of {TX_TARGET} changes over a {far} ms round trip, a
+bar per tool and way (Bifrost blue, virtuoso-bridge-lite orange, skillbridge
+green), with the round trips and, for Bifrost, the saves the stand-in
+counted. Bottom: Bifrost's commit by plan size, in one call and a change at
+a time. Against a stand-in Virtuoso, not a real one.*
+
+**Reading.** Over {far} ms, Bifrost committed {TX_TARGET} changes in one call in
+{ms(one)} ms: {_trips(one['commit'])}, {one['commit']['saves']} save, a {one['commit']['request_bytes']:,}-byte plan and a
+{one['commit']['answer_bytes']:,}-byte answer. A change at a time took {ms(each)} ms:
+{_trips(each['commit'])} and {each['commit']['saves']} saves; one call was {ratio:.0f} times faster.
+`tx_begin`, the mirror's check that the cell was as the agent had read it,
+took {ms(one, 'begin_ms')} ms more, the same either way. A call per edit took {ms(vbl_e)} ms
+through virtuoso-bridge-lite and {ms(sb_e)} ms through skillbridge
+({_trips(sb_e['commit'])} each); merged by hand into one call, {ms(vbl_m)} ms and
+{ms(sb_m)} ms. One round trip is open to any tool whose agent writes the SKILL
+itself; what Bifrost's one call adds is the checks, built in and tested: a
+value someone changed since `tx_begin` is refused, every value is read back
+once all callbacks have run, the cell is saved once, and every value is put
+back if one did not take.{faster} The revert went the same way ({ms(one, 'revert_ms')} ms in one
+call, {ms(each, 'revert_ms')} ms a change at a time). {big} changes went as
+{_trips(one_big['commit'])}, {ms(one_big)} ms against {ms(each_big)} ms a change at a
+time ({ratio_big:.0f} times); the race's resize, {small} changes, {ms(one_small)} ms against
+{ms(each_small)} ms. On loopback, {TX_TARGET} changes took {ms(one0)} ms in one call and
+{ms(each0)} ms a change at a time ({ratio0:.0f} times). {wrong} of {runs:,} runs were wrong.
+
+{transactions_table(t)}
+
+**What this does not show.** The stand-in answers at once and its made-up
+CDF has no callbacks, so Virtuoso's own time to set each value, run its
+callback and save the cell is not in these times: a change at a time saved
+the cell {each['commit']['saves']} times where one call saved it once, and how long a save takes
+on a real design was not measured. The ROADMAP's target, {TX_TARGET} edits in one
+round trip, is met on the stand-in; a change at a time took
+{each['commit']['trips']} round trips, not the {TX_TARGET} the ROADMAP counted, since each
+change is written and then read back. The other tools' times are their traffic for the same number of
+calls, not the effect of an agent's SKILL. The task race's own resize task
+was not run again with transactions. Over VNC a commit is one typed call and
+its answer's pages; the rig has no CIW, so that case is not timed. Nothing
+here has run against a real Virtuoso (`docs/manual-test-checklist.md`,
+section 7v)."""
+
+
 # ------------------------------------------------------------------ report
 def write_csv(path: Path, rows: list[dict]) -> None:
     with path.open("w", newline="") as fh:
@@ -2228,7 +2506,7 @@ def _sky_reading(sky: dict) -> str:
 
 def report(opt: dict, hs: dict, sky: dict | None, before: dict | None,
            ch: dict | None, comp: dict | None = None, tasks: dict | None = None,
-           mirror: dict | None = None) -> str:
+           mirror: dict | None = None, tx: dict | None = None) -> str:
     opt_table, f = optimiser_table(opt)
     hs_table, _ = highsigma_table(hs)
     o5, b5 = f[("ota_5t", "pattern_search")], f[("ota_5t", "bayesian")]
@@ -2271,6 +2549,12 @@ def report(opt: dict, hs: dict, sky: dict | None, before: dict | None,
             "and off, the same for one instance, and through the other two tools; "
             "Virtuoso's own reads counted; against a stand-in Virtuoso, not a real one |"
             if mirror else "not measured yet | |")),
+        ("| One-trip transactions: many edits committed in one round trip | "
+         + ("measured, loopback and a 20 ms round trip | one transaction of 4, 50 and 200 "
+            "changes through Bifrost in one call and a change at a time, and the same edits "
+            "through the other two tools; Virtuoso's saves counted; against a stand-in "
+            "Virtuoso, not a real one |"
+            if tx else "not measured yet | |")),
     ]
     out = ["""# Bifrost benchmark: what is measured so far
 
@@ -2603,6 +2887,9 @@ own pages:
     if mirror:
         n += 1
         out.append(mirror_section(mirror, n, comp_n))
+    if tx:
+        n += 1
+        out.append(transactions_section(tx, n, comp_n))
 
     out.append("""## Reproduce
 
@@ -2617,6 +2904,7 @@ tests/integration/rig.sh stop
 taskset -c 0,1 /opt/bench/venv/bin/python benchmark/competitors/bench.py --vbl <dir> --skillbridge <dir> --key <key>
 taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/race.py --vbl <dir> --skillbridge <dir> --key <key>
 taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/mirror.py --vbl <dir> --skillbridge <dir> --key <key>
+taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/transactions.py --vbl <dir> --skillbridge <dir> --key <key>
 python3 benchmark/summarise.py
 ```
 """)
@@ -2681,6 +2969,14 @@ def web_page(report_text: str) -> str:
                       rest, count=1, flags=re.M | re.S)
     if "The schematic mirror" in rest and not n:
         raise SystemExit("the mirror's tables were not found for the site page")
+    # The transactions' table too: the figure carries the 50 changes at 20 ms.
+    rest, n = re.subn(r"^(\| Changes \| Tool \| Way \|.*?\n)(?=\n\*\*)",
+                      lambda m: ('<details style="margin: 0 0 1rem"><summary>Every plan size, '
+                                 "tool and way, loopback and 20 ms</summary>\n\n" + m.group(1)
+                                 + "\n</details>\n"),
+                      rest, count=1, flags=re.M | re.S)
+    if "One-trip transactions" in rest and not n:
+        raise SystemExit("the transactions' table was not found for the site page")
     rest = re.sub(r"^\[(\d)\] (https://\S+?)(  )?$", r"[\1] [\2](\2)\3", rest, flags=re.M)
     rest = rest.replace("`ROADMAP.md`", f"[`ROADMAP.md`]({REPO}/blob/main/ROADMAP.md)")
     rest = rest.replace("## Reproduce\n", f"## Reproduce\n\nThe harness, the result files and "
@@ -2719,6 +3015,7 @@ def main() -> None:
     comp = _load("competitors.json")
     tasks = _load("tasks.json")
     mirror = _load("mirror.json")
+    tx = _load("transactions.json")
     write_csv(RESULTS / "optimisers.csv", optimiser_rows(opt))
     write_csv(RESULTS / "highsigma.csv", highsigma_table(hs)[1])
     optimiser_figure(opt, FIGURES / "optimisers.svg")
@@ -2743,7 +3040,10 @@ def main() -> None:
     if mirror:
         write_csv(RESULTS / "mirror.csv", mirror_rows(mirror))
         mirror_figure(mirror, FIGURES / "mirror.svg")
-    text = report(opt, hs, sky, before, ch, comp, tasks, mirror)
+    if tx:
+        write_csv(RESULTS / "transactions.csv", transactions_rows(tx))
+        transactions_figure(tx, FIGURES / "transactions.svg")
+    text = report(opt, hs, sky, before, ch, comp, tasks, mirror, tx)
     (HERE / "REPORT.md").write_text(text)
     print("wrote REPORT.md, results/*.csv, figures/*.svg")
     if len(sys.argv) == 3 and sys.argv[1] == "--web":

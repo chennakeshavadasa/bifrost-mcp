@@ -58,7 +58,11 @@ mismatch. Target: 50 edits in one round trip instead of 50, about 20× to
 50×. Built 2026-12-08 (agent.il 1.5.0, `docs/transactions.md`): `tx_commit`
 sends the plan as one call, refused unless nothing changed since `tx_begin`,
 with every value read back and one save, or every value put back; a plan
-that would unmatch a matched pair is refused. Not yet measured.
+that would unmatch a matched pair is refused. Measured on the benchmark's
+stand-in (`benchmark/REPORT.md`, section 8): 50 changes over a 20 ms round
+trip committed in 27.7 ms in one round trip and one save, against 2,325 ms,
+101 round trips and 51 saves a change at a time (84×). Not yet run on a
+real Virtuoso.
 
 **3. Missions (removes model turns).** The agent gives the spec, the knobs
 and a budget once. Bifrost runs size, simulate, measure, step and verify by
@@ -182,8 +186,9 @@ and no NDA material: everything runs against the stand-in Virtuoso
    back. Before, a commit took two calls per change and a save. Virtuoso and
    the laptop judge a value read back by one rule (`ag_sameValue`,
    `verify.compare`). `skill_selftest` checks it per release; where it
-   fails, commits go a change at a time. Left: the measurement (50 edits on
-   the stand-in) and a run on a real Virtuoso (checklist 7v).
+   fails, commits go a change at a time. Measured on the stand-in the same
+   day (REPORT section 8): 50 changes over 20 ms in 27.7 ms in one call,
+   2,325 ms a change at a time. Left: a run on a real Virtuoso (checklist 7v).
 5. **Missions** (later, with the analog side). `mission_start(spec, knobs,
    budget)` drives `bo_*`, `high_sigma_*` and `farm_*` in the background;
    `mission_status` reports; a human approves at checkpoints.

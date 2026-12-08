@@ -14,6 +14,7 @@ table says what each part is.
 | Against virtuoso-bridge-lite and skillbridge: commands, files and SKILL calls | measured, loopback and a 20 ms round trip | each tool's own code over one SSH server; SKILL calls against a stand-in Virtuoso, not a real one |
 | The task race, scripted: whole tasks through each tool | measured, loopback and a 20 ms round trip | the same SKILL calls through each tool, with no model, over SSH and (the review) with SSH closed; against a stand-in Virtuoso, not a real one |
 | The schematic mirror: one cell read again and again over a review | measured, loopback and a 20 ms round trip | a scripted review through Bifrost with the mirror on (the change stamp confirmed and not), every read checked and off, the same for one instance, and through the other two tools; Virtuoso's own reads counted; against a stand-in Virtuoso, not a real one |
+| One-trip transactions: many edits committed in one round trip | measured, loopback and a 20 ms round trip | one transaction of 4, 50 and 200 changes through Bifrost in one call and a change at a time, and the same edits through the other two tools; Virtuoso's saves counted; against a stand-in Virtuoso, not a real one |
 
 ## 1. Design tasks on SKY130: from a spec to a verified design
 
@@ -733,6 +734,113 @@ every 40 lines (this cell: 8 pages) and a check is one page; the rig has no
 CIW, so that case is not timed. The mirror has not run against a real
 Virtuoso (`docs/manual-test-checklist.md`, section 7u).
 
+## 8. One-trip transactions: many edits in one round trip
+
+**Question.** An agent that changes a circuit's values waits for every change
+to land and be checked. How long does a transaction take to commit through
+Bifrost in one call (agent.il 1.5.0, `docs/transactions.md`), against a
+change at a time as before it, and against the same edits through
+virtuoso-bridge-lite and skillbridge? How many round trips does each take,
+and how many times does Virtuoso save the cell?
+
+**Setup.** One transaction on the stand-in's made-up cell
+`bench_280` in `agent_scratch`, the library Bifrost may write to (280
+transistors, 284 lines and 20,185 bytes as `ag_getSch` prints them).
+Change k sets `w` (4u to 4.8u) or `nf` (2 to 4), in turn, on instance
+M(k // 2 + 1); 4, 50 and 200 changes: 4 is the task race's resize (w and
+nf on both halves of a pair), 50 the ROADMAP's target, 200 a plan long
+enough to go in parts. Bifrost ran `DesignTransaction` as the `tx_*` tools
+drive it, its snapshot read through the schematic mirror with the change
+stamp confirmed, after the agent had read the cell (not timed):
+`tx_begin`, the stages, `tx_commit(confirm=true)` and then
+`tx_revert(confirm=true)`, each timed. **One call**
+(`transactions.one_trip`, the default): the plan as `ag_txCommit`, after
+`ag_txPlan` for each earlier part of a plan over 1,200 characters, all sent
+together over the relay. **A change at a time**
+(`transactions.one_trip = false`, and every commit before agent.il 1.5.0):
+`ag_setParam`, which saves the cell, and a re-read of the instance for each
+change, then `ag_checkAndSave`. virtuoso-bridge-lite and skillbridge have no
+transactions, so they were timed the two ways an agent can make the same
+edits through them, as the task race times a write: **a call per edit**,
+one call to write each value (answer `t`), one to read it back
+(40 bytes) and one to save; and **merged by hand**, one SKILL program
+the agent writes itself that sets every value, reads each back and saves
+(answer: 40 bytes a value). The stand-in changes nothing for them, so
+their writes are timed as traffic, and their requests are short `benchBytes`
+calls rather than the program an agent would send; Bifrost's plan is sent in
+full. The stand-in counted its saves, outside the timed part. Every run was
+checked outside the timed part: Bifrost's answers (committed by the path
+asked for, every change applied, then reverted clean) and the cell as the
+stand-in held it after the commit and after the revert; the other tools'
+answers byte for byte. The rig of section 5: loopback, and 20 ms of round
+trip added by `delay.py`; a fresh rig for each plan size, since
+virtuoso-bridge-lite's daemon refuses requests beyond 4,096 in 15 minutes
+(its nonce cache, `RB_NONCE_CACHE_MAX`, at its default), and runs of each
+way interleaved, as many as that allows: 10 for 4 changes, 10 for 50 changes, 5 for 200 changes. Bifrost commit
+5c8dd5f; 2026-12-08 12:19 UTC.
+
+![Committing 50 changes, through each tool](figures/transactions.svg)
+
+*Top: median time of the commit of 50 changes over a 20 ms round trip, a
+bar per tool and way (Bifrost blue, virtuoso-bridge-lite orange, skillbridge
+green), with the round trips and, for Bifrost, the saves the stand-in
+counted. Bottom: Bifrost's commit by plan size, in one call and a change at
+a time. Against a stand-in Virtuoso, not a real one.*
+
+**Reading.** Over 20 ms, Bifrost committed 50 changes in one call in
+27.7 ms: 1 round trip, 1 save, a 675-byte plan and a
+1,103-byte answer. A change at a time took 2,325 ms:
+101 round trips and 51 saves; one call was 84 times faster.
+`tx_begin`, the mirror's check that the cell was as the agent had read it,
+took 28.4 ms more, the same either way. A call per edit took 8,674 ms
+through virtuoso-bridge-lite and 2,183 ms through skillbridge
+(101 round trips each); merged by hand into one call, 86.8 ms and
+21.4 ms. One round trip is open to any tool whose agent writes the SKILL
+itself; what Bifrost's one call adds is the checks, built in and tested: a
+value someone changed since `tx_begin` is refused, every value is read back
+once all callbacks have run, the cell is saved once, and every value is put
+back if one did not take. skillbridge's one call was faster than Bifrost's (21.4 ms against 27.7): its request was a short call and its answer the values alone, where Bifrost's carried the plan and a checksum, its answer a row per value, and the laptop checked every value again. The revert went the same way (27.8 ms in one
+call, 2,273 ms a change at a time). 200 changes went as
+1 round trip (3 calls), 32.3 ms against 9,218 ms a change at a
+time (285 times); the race's resize, 4 changes, 26.3 ms against
+213 ms. On loopback, 50 changes took 6.76 ms in one call and
+153 ms a change at a time (23 times). 0 of 300 runs were wrong.
+
+| Changes | Tool | Way | Commit: round trips (calls) | Saves in Virtuoso | Request / answer bytes | Commit, loopback | Commit, 20 ms | Revert, loopback | Revert, 20 ms | Runs with an error |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 4 | Bifrost | one call | 1 (1) | 1 | 113 / 150 | 4.36 ms | 26.3 ms | 4.07 ms | 26.1 ms | 0 of 20 |
+| 4 | Bifrost | a change at a time | 9 (9) | 5 | 548 / 3,791 | 17.9 ms | 213 ms | 12.7 ms | 187 ms | 0 of 20 |
+| 4 | virtuoso-bridge-lite | a call per edit | 9 (9) | not counted | 121 / 183 | 406 ms | 785 ms | 400 ms | 781 ms | 0 of 20 |
+| 4 | virtuoso-bridge-lite | merged by hand | 1 (1) | not counted | 15 / 162 | 44.0 ms | 87.8 ms | 44.4 ms | 87.8 ms | 0 of 20 |
+| 4 | skillbridge | a call per edit | 9 (9) | not counted | 121 / 165 | 2.80 ms | 195 ms | 2.08 ms | 196 ms | 0 of 20 |
+| 4 | skillbridge | merged by hand | 1 (1) | not counted | 15 / 160 | 0.19 ms | 21.6 ms | 0.18 ms | 21.7 ms | 0 of 20 |
+| 50 | Bifrost | one call | 1 (1) | 1 | 675 / 1,103 | 6.76 ms | 27.7 ms | 6.06 ms | 27.8 ms | 0 of 20 |
+| 50 | Bifrost | a change at a time | 101 (101) | 51 | 6,270 / 46,770 | 153 ms | 2,325 ms | 153 ms | 2,273 ms | 0 of 20 |
+| 50 | virtuoso-bridge-lite | a call per edit | 101 (101) | not counted | 1,363 / 2,253 | 4,515 ms | 8,674 ms | 4,534 ms | 8,646 ms | 0 of 20 |
+| 50 | virtuoso-bridge-lite | merged by hand | 1 (1) | not counted | 16 / 2,002 | 44.0 ms | 86.8 ms | 44.2 ms | 87.8 ms | 0 of 20 |
+| 50 | skillbridge | a call per edit | 101 (101) | not counted | 1,363 / 2,051 | 44.5 ms | 2,183 ms | 22.0 ms | 2,179 ms | 0 of 20 |
+| 50 | skillbridge | merged by hand | 1 (1) | not counted | 16 / 2,000 | 0.24 ms | 21.4 ms | 0.21 ms | 21.4 ms | 0 of 20 |
+| 200 | Bifrost | one call | 1 (3) | 1 | 2,599 / 4,295 | 11.0 ms | 32.3 ms | 16.7 ms | 32.5 ms | 0 of 10 |
+| 200 | Bifrost | a change at a time | 401 (401) | 201 | 25,024 / 187,105 | 614 ms | 9,218 ms | 602 ms | 9,219 ms | 0 of 10 |
+| 200 | virtuoso-bridge-lite | a call per edit | 401 (401) | not counted | 5,413 / 9,003 | 17,987 ms | 34,528 ms | 17,956 ms | 34,457 ms | 0 of 10 |
+| 200 | virtuoso-bridge-lite | merged by hand | 1 (1) | not counted | 16 / 8,002 | 47.8 ms | 88.2 ms | 44.1 ms | 87.7 ms | 0 of 10 |
+| 200 | skillbridge | a call per edit | 401 (401) | not counted | 5,413 / 8,201 | 121 ms | 8,725 ms | 121 ms | 8,748 ms | 0 of 10 |
+| 200 | skillbridge | merged by hand | 1 (1) | not counted | 16 / 8,000 | 0.46 ms | 21.4 ms | 0.35 ms | 21.4 ms | 0 of 10 |
+
+**What this does not show.** The stand-in answers at once and its made-up
+CDF has no callbacks, so Virtuoso's own time to set each value, run its
+callback and save the cell is not in these times: a change at a time saved
+the cell 51 times where one call saved it once, and how long a save takes
+on a real design was not measured. The ROADMAP's target, 50 edits in one
+round trip, is met on the stand-in; a change at a time took
+101 round trips, not the 50 the ROADMAP counted, since each
+change is written and then read back. The other tools' times are their traffic for the same number of
+calls, not the effect of an agent's SKILL. The task race's own resize task
+was not run again with transactions. Over VNC a commit is one typed call and
+its answer's pages; the rig has no CIW, so that case is not timed. Nothing
+here has run against a real Virtuoso (`docs/manual-test-checklist.md`,
+section 7v).
+
 ## Reproduce
 
 ```
@@ -746,5 +854,6 @@ tests/integration/rig.sh stop
 taskset -c 0,1 /opt/bench/venv/bin/python benchmark/competitors/bench.py --vbl <dir> --skillbridge <dir> --key <key>
 taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/race.py --vbl <dir> --skillbridge <dir> --key <key>
 taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/mirror.py --vbl <dir> --skillbridge <dir> --key <key>
+taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/transactions.py --vbl <dir> --skillbridge <dir> --key <key>
 python3 benchmark/summarise.py
 ```

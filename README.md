@@ -274,8 +274,10 @@ writing nothing, if a value changed since `tx_begin` or the cell has unsaved
 edits; otherwise it sets every value, reads every one back, and saves once.
 If M2's value does not take, M1 is put back in the same call. Half a
 differential pair resized is worse than none of it, so a plan that would
-leave a matched pair mismatched is refused unless that is meant.
-[Transactions](docs/transactions.md).
+leave a matched pair mismatched is refused unless that is meant. On the
+benchmark's stand-in Virtuoso, 50 changes over a 20 ms round trip committed
+in 27.7 ms in one call, against 2,325 ms and 101 round trips a change at a
+time ([benchmark](benchmark/REPORT.md), section 8). [Transactions](docs/transactions.md).
 
 And the loop closes on measurement rather than on `schCheck`:
 

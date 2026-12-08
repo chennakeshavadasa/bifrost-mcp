@@ -15,9 +15,10 @@ tx_commit("size", confirm=true)               all of them land, or none do
 
 ## One call (agent.il 1.5.0)
 
-Before agent.il 1.5.0 a commit set each value with `ag_setParam`, read it
-back, and saved at the end: two calls per change and a save, so 50 edits took
-about 100 round trips. Now the whole plan goes to Virtuoso as one call,
+Before agent.il 1.5.0 a commit set each value with `ag_setParam`, which
+checks and saves the cell, read it back, and checked and saved once more at
+the end: two calls per change and one more, so 50 edits took 101 round
+trips and 51 saves. Now the whole plan goes to Virtuoso as one call,
 `ag_txCommit`, and the checks happen there.
 
 ```mermaid
@@ -119,6 +120,24 @@ The commit sets and re-reads one change at a time, as before 1.5.0, when:
 
 The answer says which path it took (`how`: `one_trip` or `per_change`) and,
 for the second, why (`one_trip_off`).
+
+## Measured, on the stand-in
+
+`benchmark/tasks/transactions.py` times one transaction on the benchmark's
+stand-in Virtuoso, a made-up cell of 280 transistors, over the SKILL relay
+with 20 ms of round trip added (`benchmark/REPORT.md`, section 8). The
+commit, from the call to its answer, median of the runs:
+
+| Changes | One call | A change at a time |
+|---|---|---|
+| 4 | 26.3 ms, 1 round trip, 1 save | 213 ms, 9 round trips, 5 saves |
+| 50 | 27.7 ms, 1 round trip, 1 save | 2,325 ms, 101 round trips, 51 saves |
+| 200 | 32.3 ms, 1 round trip (3 calls), 1 save | 9,218 ms, 401 round trips, 201 saves |
+
+On loopback, 50 changes took 6.76 ms in one call and 153 ms a change at
+a time. The stand-in answers at once and has no CDF callbacks, so
+Virtuoso's own time to set each value, run its callback and save is not in
+these times; a change at a time also saves the cell after every change.
 
 ## What has not been checked
 

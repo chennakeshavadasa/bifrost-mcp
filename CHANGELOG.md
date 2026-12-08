@@ -30,8 +30,11 @@ placed earlier that day).
   carry, `revert_on_failure=false` or `transactions.one_trip=false` (a new
   setting, 87 in all) take the path of a call per change. The self-test
   gains a `transaction` check (18 in all), and `status()` a `transactions`
-  block. `docs/transactions.md`; not yet run on a real Virtuoso (checklist
-  7v).
+  block. Measured on the stand-in (`benchmark/tasks/transactions.py`,
+  REPORT section 8): 50 changes over a 20 ms round trip committed in
+  27.7 ms in one call and one save, against 2,325 ms, 101 round trips
+  and 51 saves a change at a time. `docs/transactions.md`; not yet run
+  on a real Virtuoso (checklist 7v).
 - **`get_instance` mirrored, and a change stamp that spares reading the
   cell (agent.il 1.4.0).** `get_instance` is kept and checked like a whole
   cell (`ag_instSync`); `fresh=true` reads it. A check can now be answered
