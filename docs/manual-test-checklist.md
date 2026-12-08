@@ -349,7 +349,7 @@ Two machines that share the simulation directory are enough.
 - [ ] `skill_selftest()`: the release string is the one Help, About shows;
       `summary.functions` is mostly `defined`; `documentation` is `read` when
       the SKILL Finder is installed. Record anything under `not_defined`.
-- [ ] `skill_selftest(behaviour=true, confirm=true)`: all 15 behaviour checks
+- [ ] `skill_selftest(behaviour=true, confirm=true)`: all 17 behaviour checks
       pass. Open `agent_scratch/bf_selftest_<time>` and its `_cp` copy: a
       resistor and a capacitor, pins in, out, vss, R0's r is 2k, and the
       symbol has the three pins.
@@ -406,7 +406,8 @@ Two machines that share the simulation directory are enough.
       answer's `mirror` says `"answer": "read"`, the second `"copy"`, and the
       CIW shows one typed `ag_schSync` only.
 - [ ] Wait past `mirror.trust_s` (10 s) and read again: one `ag_schSync`,
-      and the output file holds the single line `MIRROR same 1`.
+      and the output file holds the single line `MIRROR same 1 read` (the
+      stamp is not used until the self-test confirms it, below).
 - [ ] Change a parameter by hand in the schematic editor (do not save), wait
       past the window and read: `"answer": "read"`, version 2, with the new
       value. Then edit again and read at once with `fresh=true`.
@@ -416,6 +417,39 @@ Two machines that share the simulation directory are enough.
       `mirror.enabled` false gives the same lines as with it on.
 - [ ] An agent.il older than 1.3.0 (or `ag_schSync` renamed in the CIW):
       reads still work, and `status()` says the mirror is off and why.
+- [ ] `get_instance` on one instance twice: `"read"`, then `"copy"`; past
+      the window one `ag_instSync`. Change that instance's parameter by hand
+      and check again: `"read"`, with the new value.
+
+The change stamp (agent.il 1.4.0), piece by piece. These are the SKILL calls
+not confirmed by the documentation we could read (`docs/mirror.md`).
+
+- [ ] `ddGetObjReadPath(ddGetObj("agent_scratch" "<cell>" "schematic"))`
+      in the CIW gives the view's directory (not a file in it); `ls -la` on
+      that directory lists the files the stamp counts.
+- [ ] `stringToTime(getCurrentTime())` against `date +%s` on the server:
+      the same within a second or two. `fileTimeModified` of a file in the
+      view against `stat -c %Y` of it: the same.
+- [ ] Before Bifrost has opened anything, `ag_stampInfo("agent_scratch"
+      "<cell>")` says `proof not yet` and `stamp nil`. After one
+      `get_schematic`: `proof t`, `files` the number `ls` shows (lock files
+      left out), `age` the seconds since the newest file, `stamp t`.
+- [ ] Open the cell in the schematic editor and change something without
+      saving: `ag_stampInfo` says `modified t` and `stamp nil` (this is the
+      `modifiedButNotSaved` attribute). Save: `modified nil`; `stamp nil`
+      for about 5 s, then `t`.
+- [ ] `skill_selftest(behaviour=true, confirm=true)`: the `stamp` check
+      passes, and `status()` shows `stamp_off_reason` null. If it fails or
+      has no verdict, keep its `detail`: the stamp stays off on this
+      release, and every check reads as before.
+- [ ] With the stamp on, a scratch cell not open in Virtuoso: two checks
+      past the window, the second with `"checked_by": "stamp"`; then
+      `touch` one of its files from a shell, wait 5 s, check:
+      `"checked_by": "read"` (the files changed; the text did not).
+- [ ] Bifrost's own save: `set_param` on the scratch cell, wait 5 s,
+      `get_schematic`: the check reads (the files changed) and shows the
+      new value; past the window, the check after that is answered by the
+      stamp (Bifrost's save told Virtuoso what is open is on disk).
 
 ### 8. Simulation
 

@@ -166,10 +166,10 @@ WORKING WELL
     over the SKILL relay they share one round trip instead of one each, every
     call still checksummed and answered on its own. A [relay_lost] call may
     have run: read the state back before sending it again.
-  * Schematic reads are kept (the schematic mirror): reading a cell again
-    within a few seconds costs no call, and the "mirror" field says how old
-    the last check against Virtuoso is. If the designer says they just
-    changed a cell, read it with fresh=true.
+  * Schematic and instance reads are kept (the schematic mirror): reading a
+    cell or get_instance again within a few seconds costs no call, and the
+    "mirror" field says how old the last check against Virtuoso is. If the
+    designer says they just changed a cell, read it with fresh=true.
   * Simulations run detached. run_ocean returns at once; poll with cat_file.
   * If a call times out, take a full screenshot before retrying. A modal dialog
     swallowing keystrokes looks exactly like a slow machine.

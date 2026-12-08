@@ -11,6 +11,24 @@ placed earlier that day).
 
 ### Added
 
+- **`get_instance` mirrored, and a change stamp that spares reading the
+  cell (agent.il 1.4.0).** `get_instance` is kept and checked like a whole
+  cell (`ag_instSync`); `fresh=true` reads it. A check can now be answered
+  without reading the cell in Virtuoso: when the view's files (names, sizes,
+  times) are as they were at the last full comparison, the cellview has no
+  unsaved changes, what is open is known to equal the disk, and the newest
+  file is at least 5 s old, Virtuoso answers `MIRROR same N stamp`;
+  otherwise it reads and compares the text as before. Every copy is still
+  compared in full at least every `mirror.stamp_s` (60) seconds and on
+  `fresh=true`. Two of the SKILL pieces it rests on (`modifiedButNotSaved`,
+  `stringToTime`) were not found in the documentation we could read, so the
+  stamp is used only on a release where `skill_selftest`'s new stamp check
+  passed with the loaded agent.il (`mirror.stamp_needs_selftest`, on by
+  default). The self-test gains two checks (mirror, stamp; 17 in all), and
+  `tests/test_stamp_rules.py` checks the rules against 5,000 random
+  histories: no stale answer, each rule needed, and one known limit (another
+  program writing in the same second as Bifrost's save, at the same size).
+  `docs/mirror.md`, checklist 7u.
 - **The schematic mirror: reads answered on the laptop.** Each cell read
   whole is kept with the version Virtuoso gave it, and agent.il keeps the
   same lines for the session (`ag_schSync`, agent.il 1.3.0). A read is
