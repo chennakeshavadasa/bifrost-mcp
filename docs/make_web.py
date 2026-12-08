@@ -283,6 +283,7 @@ SETTINGS = [
     ("sharedfs", "SharedFsCfg", "A directory both machines mount."),
     ("farm", "FarmCfg", "Machines a corner grid may be split across, and the licence rule."),
     ("mirror", "MirrorCfg", "The schematic mirror: each schematic read, kept and checked."),
+    ("transactions", "TransactionsCfg", "Edits that land together or not at all, in one call."),
     ("clipboard", "ClipboardCfg", "The VNC server's cut text as a read channel."),
     ("remote", "RemoteCfg", "Paths and windows on the design server."),
     ("ocr", "OcrCfg", "The labelled, indicative-only fallback read."),

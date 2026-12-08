@@ -295,6 +295,31 @@ def test_the_read_tools_answer_from_the_mirror(tools) -> None:
     assert checked["mirror"]["answer"] == "same"
 
 
+def test_a_transaction_through_the_tools_commits_in_one_call(tools, monkeypatch) -> None:
+    """tx_begin reads through the mirror and keeps its copy trusted; tx_commit
+    lands the plan in one call and ends the trust, so the next read shows the
+    new values."""
+    from bifrost_mcp.transaction import TransactionStore
+
+    srv, mirror, virtuoso, _ = tools
+    for name, value in (("skill", mirror.api), ("guard", mirror.api.guard),
+                        ("cfg", mirror.cfg), ("transactions", TransactionStore())):
+        monkeypatch.setattr(srv.SESSION, name, value)
+    assert json.loads(srv.tx_begin("widen", "agent_scratch", "ota_5t"))["state"] == "open"
+    srv.tx_stage("widen", "M1", "w", "2.4u")
+    srv.tx_stage("widen", "M2", "w", "2.4u")
+    calls = len(virtuoso.calls)
+    assert json.loads(srv.get_schematic("agent_scratch", "ota_5t"))["mirror"]["answer"] == "copy"
+    assert len(virtuoso.calls) == calls                       # still trusted: no call
+    out = json.loads(srv.tx_commit("widen", confirm=True))
+    assert out["state"] == "committed" and out["how"] == "one_trip"
+    assert len(virtuoso.calls) == calls + 1
+    after = json.loads(srv.get_schematic("agent_scratch", "ota_5t"))
+    assert after["mirror"]["answer"] == "read" and "w=2.4u" in " ".join(after["lines"])
+    assert srv.SESSION.status()["transactions"] == {
+        "one_trip": True, "one_trip_missing": None, "open": []}
+
+
 def test_a_tool_that_could_change_a_design_ends_the_trust(tools) -> None:
     srv, _, _, _ = tools
     srv.get_schematic("demo_lib", "ota")
@@ -310,8 +335,9 @@ def test_the_trusted_tools_are_tools_and_none_of_them_writes() -> None:
 
     registered = set(srv.mcp._tool_manager._tools)
     assert srv.MIRROR_KEEPS <= registered
+    # tx_begin only reads (checked, fresh=True) and tx_stage calls nothing.
     writers = {
-        "set_param", "tx_begin", "tx_stage", "tx_commit", "tx_revert", "copy_cell",
+        "set_param", "tx_commit", "tx_revert", "copy_cell",
         "check_and_save", "check_schematic", "build_schematic", "build_testbench",
         "migrate_cell", "maestro_run", "run_ocean", "skill_run", "skill_batch",
         "shell_run", "shell_capture", "terminal_run", "terminal_upload",

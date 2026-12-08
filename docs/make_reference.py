@@ -228,6 +228,9 @@ def write_configuration() -> int:
         ("mirror", config_mod.MirrorCfg,
          "The schematic mirror: each schematic read, kept on the laptop and "
          "checked against Virtuoso."),
+        ("transactions", config_mod.TransactionsCfg,
+         "Edits that land together or not at all, committed in one call "
+         "where agent.il can."),
         ("remote", config_mod.RemoteCfg, "Paths on the EDA machine."),
         ("ocr", config_mod.OcrCfg, "The indicative-only fallback read."),
     ]

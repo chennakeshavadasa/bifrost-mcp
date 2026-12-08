@@ -19,7 +19,7 @@ Status: **DONE** · **OPEN** — agreed, not started · **PART** — partly buil
 |---|---|---|---|
 | 1 | ~~Make the repository public~~ | **DONE** | Public by 2026-12-05. The history was replaced with a single fresh commit the same day, at the owner's request, because earlier commits named the foundry, a process node and device models. |
 | 1b | ~~Rename the repository to `bifrost-mcp`~~ | **DONE** | Done by the owner, 2026-12-05. github.com/chennakeshavadasa/bifrost-mcp |
-| 2 | Validate against a real Virtuoso | **BLOCKED** | Needs the owner at the VNC desktop. 70 SKILL procedures and all generated OCEAN have never executed against a real CIW. `docs/manual-test-checklist.md` is the script. **Still the single most important open item.** |
+| 2 | Validate against a real Virtuoso | **BLOCKED** | Needs the owner at the VNC desktop. 78 SKILL procedures and all generated OCEAN have never executed against a real CIW. `docs/manual-test-checklist.md` is the script. **Still the single most important open item.** |
 
 ## Agreed and not yet built
 

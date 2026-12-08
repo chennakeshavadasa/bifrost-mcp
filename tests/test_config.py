@@ -37,12 +37,16 @@ def test_every_section_survives_a_restart(tmp_path) -> None:
     cfg.sharedfs.enabled = False
     cfg.clipboard.timeout_s = 3.0
     cfg.sos.command = "soscmd"
+    cfg.mirror.trust_s = 4.0
+    cfg.transactions.one_trip = False
     again = Config.load(cfg.save(tmp_path / "c.json"))
     assert again.pdk.roots == ["/tools/kits/foundry"]
     assert (again.ssh.host, again.ssh.port) == ("eda1", 2222)
     assert again.sharedfs.enabled is False
     assert again.clipboard.timeout_s == 3.0
     assert again.sos.command == "soscmd"
+    assert again.mirror.trust_s == 4.0
+    assert again.transactions.one_trip is False
     # and nothing save() writes is left behind by load()
     assert again.to_dict() == cfg.to_dict()
 

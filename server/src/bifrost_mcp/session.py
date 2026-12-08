@@ -171,6 +171,13 @@ class Session:
                 "instance_answers": dict(self.mirror.instance_answers),
                 "checked_by": dict(self.mirror.checked_by),
             },
+            "transactions": {
+                "one_trip": self.cfg.transactions.one_trip,
+                # Why a commit goes a change at a time, once agent.il showed it.
+                "one_trip_missing": self.skill.one_trip_missing,
+                "open": [name for name, t in self.transactions.list().items()
+                         if t["state"] == "open"],
+            },
             "config_path": str(self.cfg.path or default_config_path()),
             "next_step": self._next_step(missing_points, missing_regions),
         }
@@ -618,6 +625,9 @@ class Session:
         tx = DesignTransaction(
             api=self.skill, guard=self.guard, journal=self.journal,
             lib=lib, cell=cell, view=view,
+            # The snapshot comes through the schematic mirror, checked first.
+            read=self.mirror.read,
+            one_trip=self.cfg.transactions.one_trip,
         )
         self.transactions.open(name, tx)
         return tx
@@ -707,6 +717,7 @@ class Session:
         # the schematic mirror another try with this agent.il.
         self.ciw.forget_release()
         self.mirror.reset()
+        self.skill.one_trip_missing = None
         time.sleep(2.0)
         return {
             "loaded": path,

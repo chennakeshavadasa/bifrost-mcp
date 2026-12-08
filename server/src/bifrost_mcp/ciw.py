@@ -604,6 +604,9 @@ class SkillApi:
     def __init__(self, ciw: Ciw, guard: Guard) -> None:
         self.ciw = ciw
         self.guard = guard
+        #: Why a transaction cannot commit in one call (transaction.py), once
+        #: the loaded agent.il showed it has no ag_txCommit; None to try.
+        self.one_trip_missing: str | None = None
 
     def ping(self) -> SkillResult:
         return self.ciw.run("ag_ping()")

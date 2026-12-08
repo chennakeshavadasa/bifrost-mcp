@@ -388,6 +388,23 @@ class MirrorCfg:
 
 
 @dataclass
+class TransactionsCfg:
+    """Edits that land together or not at all (tx_begin, tx_stage, tx_commit).
+
+    With agent.il 1.5.0 a commit goes to Virtuoso as one call (ag_txCommit):
+    every change is checked, set, read back and saved there, or none is
+    written, so fifty edits take one round trip instead of a hundred or so.
+    Where this agent.il has no ag_txCommit, the compatibility record refuses
+    it, or a value cannot travel in a plan, the commit sets and re-reads one
+    change at a time instead, as before.
+    """
+
+    #: Commit in one call where agent.il can. False always takes the path of
+    #: a call per change.
+    one_trip: bool = True
+
+
+@dataclass
 class Config:
     connection: ConnectionCfg = field(default_factory=ConnectionCfg)
     typing: TypingCfg = field(default_factory=TypingCfg)
@@ -403,6 +420,7 @@ class Config:
     clipboard: ClipboardCfg = field(default_factory=ClipboardCfg)
     farm: FarmCfg = field(default_factory=FarmCfg)
     mirror: MirrorCfg = field(default_factory=MirrorCfg)
+    transactions: TransactionsCfg = field(default_factory=TransactionsCfg)
     points: dict[str, Point] = field(default_factory=dict)
     regions: dict[str, Region] = field(default_factory=dict)
     #: Saved per-machine setups. Calibration is specific to one desktop
@@ -582,6 +600,7 @@ class Config:
         fill(cfg.clipboard, raw.get("clipboard"))
         fill(cfg.farm, raw.get("farm"))
         fill(cfg.mirror, raw.get("mirror"))
+        fill(cfg.transactions, raw.get("transactions"))
         for name, p in (raw.get("points") or {}).items():
             cfg.points[name] = Point(int(p["x"]), int(p["y"]))
         for name, r in (raw.get("regions") or {}).items():

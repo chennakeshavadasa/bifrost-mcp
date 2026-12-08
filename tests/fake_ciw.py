@@ -40,6 +40,11 @@ AG_GETINST = re.compile(
     r'^ag_getInst\("(?P<lib>[^"]*)" "(?P<cell>[^"]*)" "(?P<inst>[^"]*)" '
     r'"(?P<view>[^"]*)"\)$'
 )
+AG_TXPLAN = re.compile(r'^ag_txPlan\("(?P<id>[^"]*)" "(?P<part>[^"]*)"\)$')
+AG_TXCOMMIT = re.compile(
+    r'^ag_txCommit\("(?P<id>[^"]*)" "(?P<lib>[^"]*)" "(?P<cell>[^"]*)" "(?P<view>[^"]*)" '
+    r'(?P<count>\d+)(?: "(?P<part>[^"]*)")?(?: (?P<fail>t|nil))?\)$'
+)
 
 
 def _format_from_skill(marker: str) -> str:
@@ -67,6 +72,101 @@ MIRROR_CHANGED_FMT = _sprintf_from_skill("MIRROR changed ")
 #: agent.il 1.3.0 said only the version: no word on how it checked.
 OLD_SAME_FMT = MIRROR_SAME_FMT.removesuffix(" %s")
 OLD_CHANGED_FMT = MIRROR_CHANGED_FMT.removesuffix(" %s")
+
+TXPLAN_FMT = _sprintf_from_skill("TXPLAN ")
+TX_COMMITTED_FMT = _sprintf_from_skill("TX COMMITTED ")
+TX_ROLLEDBACK_FMT = _sprintf_from_skill("TX ROLLEDBACK ")
+TX_REFUSED_FMT = _sprintf_from_skill("TX REFUSED ")
+TX_DRYRUN_FMT = _sprintf_from_skill("TX DRYRUN ")
+TX_STALE_FMT = _sprintf_from_skill("STALE ")
+TX_MISSING_FMT = _sprintf_from_skill("MISSING ")
+TX_ROW_FMT = _sprintf_from_skill("%s %s %s %s %s %s %s")
+
+
+def _skill_string_literal(start: str) -> str:
+    """The text of a strcat of literals in agent.il beginning with START."""
+    match = re.search(r'strcat\("(' + re.escape(start) + r'[^"]*)"\s*"([^"]*)"\)', AGENT_IL)
+    if not match:
+        raise AssertionError(f"agent.il no longer has a strcat starting {start!r}")
+    return match.group(1) + match.group(2)
+
+
+TX_UNSAVED = _skill_string_literal("UNSAVED ")
+TX_MIXED = _skill_string_literal("MIXED ")
+
+#: ag_siScale and ag_siUnits, read out of agent.il so that the port below
+#: follows the SKILL, and test_transaction can hold the SKILL's tables against
+#: verify.parse_si's.
+_SCALE_BLOCK = re.search(r"foreach\( pair list\((.*?)\)\n  ag_siScale", AGENT_IL, re.S)
+SKILL_SCALES = {k: float(v) for k, v in
+                re.findall(r'list\("(\w+)" ([0-9.e+-]+)\)', _SCALE_BLOCK.group(1))}
+SKILL_UNITS = re.findall(r'"(\w+)"', re.search(r"ag_siUnits = list\(([^)]*)\)",
+                                               AGENT_IL).group(1))
+
+
+def skill_strip(text: str) -> str:
+    """agent.il's ag_strip: drop the quotes %L puts around a string."""
+    if len(text) > 1 and text[0] == '"' and text[-1] == '"':
+        return text[1:-1]
+    return text
+
+
+def skill_si_number(text) -> float | None:
+    """agent.il's ag_siNumber, step for step."""
+    s = skill_strip(text) if isinstance(text, str) else ""
+    n, i, digits = len(s), 0, 0
+    if i < n and s[i] in "+-":
+        i += 1
+    while i < n and s[i] in "0123456789":
+        i += 1
+        digits += 1
+    if i < n and s[i] == ".":
+        i += 1
+        while i < n and s[i] in "0123456789":
+            i += 1
+            digits += 1
+    if digits > 0 and i < n and s[i] in "eE":
+        j = i + 1
+        if j < n and s[j] in "+-":
+            j += 1
+        if j < n and s[j] in "0123456789":
+            while j < n and s[j] in "0123456789":
+                j += 1
+            i = j
+    if digits == 0:
+        return None
+    try:
+        num = float(s[:i])                  # atof
+    except ValueError:
+        return None
+    suffix = s[i:]
+    if suffix == "":
+        return num
+    if suffix in SKILL_SCALES:
+        return num * SKILL_SCALES[suffix]
+    for unit in SKILL_UNITS:
+        if len(suffix) >= len(unit) and suffix.endswith(unit):
+            head = suffix[:len(suffix) - len(unit)]
+            if head == "":
+                if unit != "m":
+                    return num
+            elif head in SKILL_SCALES:
+                return num * SKILL_SCALES[head]
+    return None
+
+
+def skill_same_value(want: str, got) -> bool:
+    """agent.il's ag_sameValue."""
+    if not isinstance(got, str):
+        return False
+    if want == got:
+        return True
+    a, b = skill_si_number(want), skill_si_number(got)
+    if a is None or b is None:
+        return False
+    if a == 0.0 or b == 0.0:
+        return abs(a - b) < 1.0e-18
+    return abs(a - b) / abs(a) < 1.0e-6
 
 
 def unescape_skill_string(value: str) -> str:
@@ -134,6 +234,18 @@ class FakeVirtuoso:
     missing: set = field(default_factory=set)
     #: Procedures this agent.il does not have (an older one), by name.
     undefined: set = field(default_factory=set)
+    #: One-trip transactions (ag_txPlan, ag_txCommit): plan parts held by id.
+    txplans: dict = field(default_factory=dict)
+    #: The cellview has unsaved changes (modifiedButNotSaved).
+    unsaved: bool = False
+    #: Instances whose values cannot be put back, to exercise a mixed state.
+    restore_refuse: set = field(default_factory=set)
+    #: dbSave fails.
+    save_fails: bool = False
+    #: ag_dryRun is set.
+    dry_run: bool = False
+    #: How many times a transaction saved the cell.
+    saves: int = 0
 
     def feed(self, line: str) -> None:
         line = line.strip()
@@ -241,12 +353,94 @@ class FakeVirtuoso:
             self._sync(f"{match.group('key')} {lib}/{cell}/{view} {inst}",
                        int(match.group("ver")), match.group("mode") or "stamp",
                        lambda: self.instance(inst))
+        elif match := AG_TXPLAN.match(expr):
+            held = self.txplans.setdefault(match.group("id"), [])
+            held.extend(c for c in match.group("part").split(";") if c)
+            self._emit([TXPLAN_FMT % (match.group("id"), len(held))])
+        elif match := AG_TXCOMMIT.match(expr):
+            self._tx_commit(match.group("id"), match.group("lib"), match.group("cell"),
+                            match.group("view"), int(match.group("count")),
+                            match.group("part") or "", match.group("fail") == "t")
         elif expr.startswith("ag_checkAndSave"):
             self._emit(["CHECKSAVE ok", "schCheck (0 0)", "saved"])
         elif "ag_refuse" in expr:
             self._emit(["refusing to write"], "ERRPOLICY")
         else:
             self._emit([f"value of {expr}"])
+
+    def _tx_commit(self, pid: str, lib: str, cell: str, view: str, count: int,
+                   part: str, fail_last: bool) -> None:
+        """agent.il's ag_txCommit, against the fake's devices."""
+        plan = self.txplans.pop(pid, []) + [c for c in part.split(";") if c]
+        refused = TX_REFUSED_FMT % (lib, cell, view)
+        if len(plan) != count:
+            self._emit([refused, TX_MISSING_FMT % (len(plan), count)], "ERR")
+            return
+        if f"{lib}/{cell}" in self.missing:
+            self._emit([refused, f"BAD cannot open {lib}/{cell}/{view} for edit"], "ERR")
+            return
+        bad, changes = [], []
+        for c in plan:
+            fields = [f for f in c.split(" ") if f]
+            if len(fields) != 4:
+                bad.append(f"BAD not a change: {c}")
+                continue
+            inst, param, value, before = fields
+            device = self.devices.get(inst)
+            if device is None:
+                bad.append(f"BAD no instance {inst} in {lib}/{cell}")
+            elif param not in device or param in ("master", "conns"):
+                bad.append(f"BAD instance {inst} has no CDF parameter {param}")
+            elif device[param] != before:
+                bad.append(TX_STALE_FMT % (inst, param, before, device[param]))
+            else:
+                changes.append((inst, param, value, before))
+        if bad:
+            self._emit([refused] + bad, "ERR")
+            return
+        if self.unsaved:
+            self._emit([refused, TX_UNSAVED], "ERR")
+            return
+        if self.dry_run:
+            self._emit([TX_DRYRUN_FMT % (lib, cell, view, len(changes))]
+                       + [TX_ROW_FMT % ("C", i, p, b, v, "dryrun", b)
+                          for i, p, v, b in changes], "DRYRUN")
+            return
+        for inst, param, value, _ in changes:
+            if inst not in self.refuse:
+                self.devices[inst][param] = self.clamp_to if self.clamp_to is not None else value
+        rows = []
+        for n, (inst, param, value, before) in enumerate(changes):
+            got = self.devices[inst][param]
+            ok = skill_same_value(value, got) and not (fail_last and n == len(changes) - 1)
+            rows.append((inst, param, value, before, got, ok))
+        if all(row[5] for row in rows) and not self.save_fails:
+            self.saves += 1
+            self._emit([TX_COMMITTED_FMT % (lib, cell, view, len(changes))]
+                       + [TX_ROW_FMT % ("C", i, p, b, v, "ok", g) for i, p, v, b, g, _ in rows]
+                       + ["schCheck (0 0)", "saved"])
+            return
+        why = ("dbSave failed" if all(row[5] for row in rows)
+               else "a value read back is not the one asked for")
+        for inst, param, _, before in reversed(changes):
+            if inst not in self.restore_refuse:
+                self.devices[inst][param] = before
+        lines = [TX_ROLLEDBACK_FMT % (lib, cell, view, len(changes)), "why " + why]
+        lines += [TX_ROW_FMT % ("C", i, p, b, v, "ok" if ok else "differs", g)
+                  for i, p, v, b, g, ok in rows]
+        back_all = True
+        for inst, param, _, before in changes:
+            got = self.devices[inst][param]
+            back = skill_same_value(before, got)
+            back_all = back_all and back
+            lines.append(TX_ROW_FMT % ("R", inst, param, before, before,
+                                       "ok" if back else "differs", got))
+        if not back_all:
+            self._emit(lines + [TX_MIXED], "ERR")
+            return
+        if not self.save_fails:
+            self.saves += 1
+        self._emit(lines + ["schCheck (0 0)", "dbSave FAILED" if self.save_fails else "saved"])
 
     def _sync(self, slot: str, ver: int, mode: str, read) -> None:
         """agent.il's ag_mirrorCheck, with a change stamp that is always right."""

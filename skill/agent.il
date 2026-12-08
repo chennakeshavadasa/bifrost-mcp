@@ -42,11 +42,24 @@ unless( boundp('ag_mirror)     ag_mirror = makeTable("ag_mirror" nil))
 unless( boundp('ag_diskStamp)  ag_diskStamp = makeTable("ag_diskStamp" nil))
 ;; Seconds the newest file of a view must be old before its stamp is used.
 unless( boundp('ag_stampSettle) ag_stampSettle = 5)
+;; One-trip transactions (ag_txCommit): plan parts held by plan id, newest
+;; first, until the commit that brings the rest.
+unless( boundp('ag_txPlans)    ag_txPlans = makeTable("ag_txPlans" nil))
+;; How a value read back is read as a number (ag_siNumber), as the laptop
+;; reads it: digits, then a scale, then a unit that carries no scale.
+ag_digits = parseString("0 1 2 3 4 5 6 7 8 9")
+ag_siScale = makeTable("ag_siScale" nil)
+foreach( pair list(list("f" 1.0e-15) list("p" 1.0e-12) list("n" 1.0e-9)
+                   list("u" 1.0e-6) list("m" 1.0e-3) list("k" 1.0e3) list("K" 1.0e3)
+                   list("meg" 1.0e6) list("MEG" 1.0e6) list("Meg" 1.0e6)
+                   list("g" 1.0e9) list("G" 1.0e9) list("t" 1.0e12) list("T" 1.0e12))
+  ag_siScale[car(pair)] = cadr(pair))
+ag_siUnits = list("Ohm" "ohm" "Hz" "F" "H" "V" "A" "W" "s" "m")
 ;; t once a cellview ag_open opened was found by ag_cvOpenNow; a string
 ;; (why) if one was not, which keeps the stamp off until agent.il loads again.
 ag_openProof = nil
 
-ag_version = "1.4.0"
+ag_version = "1.5.0"
 ag_lines   = nil            ; every line of the last result
 ag_curTok  = "load"         ; token of the call in flight
 ag_emitted = nil            ; has a helper already produced output?
@@ -930,6 +943,260 @@ procedure( ag_stampSelfTest(lib cell inst param value @optional (view "schematic
              sprintf(nil "saved %s" if( sv then "t" else "FAILED"))
              sprintf(nil "saved_modified %s"
                      cond((null(saved) "unknown") (car(saved) "t") (t "nil"))))))))))
+
+;; ------------------------------------------------- one-trip transactions
+;;
+;; A transaction's parameter changes go to Virtuoso as one plan and land in
+;; one call: every one of them, or none.  A plan too long for one typed call
+;; comes in parts (ag_txPlan); ag_txCommit brings the last part and the
+;; number of changes, so a part that went missing writes nothing.
+
+procedure( ag_siNumber(text)
+  ;; TEXT as a number, read the way the laptop reads a value it compares
+  ;; (verify.parse_si in bifrost-mcp): a sign, digits with a point and an
+  ;; exponent, then at most a scale (ag_siScale) and a unit (ag_siUnits),
+  ;; and nothing else.  nil when TEXT is not such a number.
+  let( (s n (i 1) (digits 0) j num suffix ln lu head (val nil))
+    s = if( stringp(text) then ag_strip(text) else "")
+    n = strlen(s)
+    when( and(i <= n member(substring(s i 1) list("+" "-"))) i = i + 1)
+    while( and(i <= n member(substring(s i 1) ag_digits))
+      i = i + 1
+      digits = digits + 1)
+    when( and(i <= n substring(s i 1) == ".")
+      i = i + 1
+      while( and(i <= n member(substring(s i 1) ag_digits))
+        i = i + 1
+        digits = digits + 1))
+    ;; An exponent only when digits follow the e: "1e" is a 1 and a unit e.
+    when( and(digits > 0 i <= n member(substring(s i 1) list("e" "E")))
+      j = i + 1
+      when( and(j <= n member(substring(s j 1) list("+" "-"))) j = j + 1)
+      when( and(j <= n member(substring(s j 1) ag_digits))
+        while( and(j <= n member(substring(s j 1) ag_digits)) j = j + 1)
+        i = j))
+    when( digits > 0
+      num = car(errset(atof(substring(s 1 i - 1)) nil))
+      suffix = if( i <= n then substring(s i n - i + 1) else "")
+      when( numberp(num)
+        cond(
+          (suffix == "" val = num)
+          (ag_siScale[suffix] val = num * ag_siScale[suffix])
+          (t
+           ;; A unit carries no scale of its own (5V, 100nF, 1.2um); a bare
+           ;; m was read above as milli, never metres.
+           foreach( unit ag_siUnits
+             ln = strlen(suffix)
+             lu = strlen(unit)
+             when( and(null(val) ln >= lu substring(suffix ln - lu + 1 lu) == unit)
+               head = if( ln == lu then "" else substring(suffix 1 ln - lu))
+               cond(
+                 (head == "" unless( unit == "m" val = num))
+                 (ag_siScale[head] val = num * ag_siScale[head]))))))))
+    val))
+
+procedure( ag_sameValue(want got)
+  ;; Does GOT, a value read back, hold the value WANT that was asked for?
+  ;; The same text, or the same number to within 1e-6 of it: what the
+  ;; laptop's check (verify.compare) accepts, and nothing else.
+  let( (a b)
+    cond(
+      (!stringp(got) nil)
+      (want == got t)
+      (t
+       a = ag_siNumber(want)
+       b = ag_siNumber(got)
+       and(a b
+           if( or(a == 0.0 b == 0.0)
+               then abs(a - b) < 1.0e-18
+             else abs(a - b) / abs(a) < 1.0e-6))))))
+
+procedure( ag_txPlan(id part)
+  ;; Hold PART of transaction ID's plan for ag_txCommit: changes "instance
+  ;; parameter value before", separated by ";".  Writes nothing.
+  let( (held)
+    held = ag_txPlans[id]
+    foreach( c parseString(part ";") held = cons(c held))
+    ag_txPlans[id] = held
+    ag_emit(list(sprintf(nil "TXPLAN %s %d" id length(held))))))
+
+procedure( ag_txAssign(inst param value)
+  ;; Set INST's CDF parameter PARAM to VALUE and run its CDF callback, from
+  ;; a fresh CDF, as ag_setParam does.  t if neither raised.
+  let( (cdf p done cb)
+    cdf = ag_safe('cdfGetInstCDF(inst))
+    p = and(cdf ag_safe('cdfFindParamByName(cdf param)))
+    when( p
+      done = errset(p~>value = value nil)
+      cb = ag_safe('getq(p 'callback))
+      when( and(cb cb != "")
+        cdfgData = cdf
+        unless( errset(evalstring(cb) nil) done = nil)))
+    and(done t)))
+
+procedure( ag_txRead(inst param)
+  ;; INST's CDF parameter PARAM as it is now, read from a fresh CDF the way
+  ;; ag_getInst reads it (by name, among all its parameters); nil if none.
+  let( (cdf v (found nil))
+    cdf = ag_safe('cdfGetInstCDF(inst))
+    when( cdf
+      foreach( q cdf~>parameters
+        when( ag_safe('getq(q 'name)) == param
+          found = t
+          v = ag_safe('getq(q 'value)))))
+    and(found ag_strip(ag_str(v)))))
+
+procedure( ag_txRow(kind ch asked verdict got)
+  ;; One line of a transaction's answer: KIND (C for the commit's values, R
+  ;; for the values put back), instance, parameter, the value before, the
+  ;; value asked for, ok or differs, and the value read back, last.
+  sprintf(nil "%s %s %s %s %s %s %s" kind nth(1 ch) nth(2 ch) nth(4 ch) asked verdict
+          or(got "nil")))
+
+procedure( ag_txUndo(lib cell view cv changes rows why)
+  ;; Put back every value of a commit that cannot stand, in reverse order,
+  ;; and read each back; if all are back, check and save the cell, so that
+  ;; it ends as it began.  If one is not back, nothing is saved: the files
+  ;; still hold the cell as it began, though the open cellview does not.
+  let( (lines got back (allBack t) chk sv)
+    foreach( ch reverse(changes)
+      ag_log("txUndo" sprintf(nil "%s/%s %s.%s -> %s" lib cell nth(1 ch) nth(2 ch) nth(4 ch)))
+      ag_txAssign(car(ch) nth(2 ch) nth(4 ch)))
+    lines = list(strcat("why " why)
+                 sprintf(nil "TX ROLLEDBACK %s/%s/%s %d" lib cell view length(changes)))
+    foreach( row rows
+      lines = cons(ag_txRow("C" car(row) nth(3 car(row))
+                            if( caddr(row) then "ok" else "differs") cadr(row))
+                   lines))
+    foreach( ch changes
+      got = ag_txRead(car(ch) nth(2 ch))
+      back = ag_sameValue(nth(4 ch) got)
+      unless( back allBack = nil)
+      lines = cons(ag_txRow("R" ch nth(4 ch) if( back then "ok" else "differs") got) lines))
+    if( allBack then
+        progn(
+          chk = errset(schCheck(cv) nil)
+          sv = errset(dbSave(cv) nil)
+          when( sv ag_markSaved(lib cell view cv))
+          lines = cons(sprintf(nil "schCheck %s" if( chk then ag_str(car(chk)) else "raised"))
+                       lines)
+          ag_emit(reverse(cons(if( sv then "saved" else "dbSave FAILED") lines))))
+      else
+        ag_emit(reverse(cons(strcat("MIXED nothing was saved: the files hold the cell as it "
+                                    "began, the open cellview does not")
+                             lines))
+                "ERR"))))
+
+procedure( ag_txCommit(id lib cell view count @optional (part "") (failLast nil))
+  ;; Apply transaction ID's parameter changes to LIB/CELL/VIEW in one call:
+  ;; every one, or none.  The plan is what ag_txPlan holds for ID, then
+  ;; PART: COUNT changes "instance parameter value before", separated by ";".
+  ;;
+  ;; Nothing is written (TX REFUSED) unless the plan has COUNT changes, so
+  ;; no part went missing; every instance and CDF parameter exists; every
+  ;; parameter still holds BEFORE, the value it had when the transaction
+  ;; began, so nobody changed it since (STALE says which did); and the
+  ;; cellview has no unsaved changes, so the one save carries no other edit.
+  ;;
+  ;; Then each value is set and its CDF callback run, in order, as
+  ;; ag_setParam does.  Once all have run, every parameter is read back from
+  ;; a fresh CDF, since a later callback can change an earlier value.  If
+  ;; each holds what was asked (ag_sameValue), the cell is checked and saved
+  ;; once: TX COMMITTED.  Otherwise, or if the save fails, every value is put
+  ;; back (ag_txUndo): TX ROLLEDBACK.  FAILLAST, for skill_selftest only,
+  ;; counts the last value as not taken, to test putting values back.
+  let( (held plan cv insts fields inst cdf p now changes bad mod final rows got ok
+        (allOk t) chk sv lines)
+    held = ag_txPlans[id]
+    ag_txPlans[id] = nil
+    foreach( c parseString(part ";") held = cons(c held))
+    plan = reverse(held)
+    cond(
+      (!ag_mayWrite(lib) ag_refuse(lib "commit a transaction"))
+      (length(plan) != count
+       ag_emit(list(sprintf(nil "TX REFUSED %s/%s/%s" lib cell view)
+                    sprintf(nil "MISSING the plan has %d changes, not %d: a part of it was lost; nothing was written"
+                            length(plan) count))
+               "ERR"))
+      (t
+       cv = ag_open(lib cell view "a")
+       when( cv
+         insts = makeTable("ag_txInsts" nil)
+         foreach( i cv~>instances when( i~>name insts[i~>name] = i))
+         foreach( c plan
+           fields = parseString(c " ")
+           inst = and(length(fields) == 4 insts[car(fields)])
+           cdf = and(inst ag_safe('cdfGetInstCDF(inst)))
+           p = and(cdf ag_safe('cdfFindParamByName(cdf cadr(fields))))
+           now = and(p ag_strip(ag_str(ag_safe('getq(p 'value)))))
+           cond(
+             (length(fields) != 4
+              bad = cons(sprintf(nil "BAD not a change: %s" c) bad))
+             (null(inst)
+              bad = cons(sprintf(nil "BAD no instance %s in %s/%s" car(fields) lib cell) bad))
+             (null(p)
+              bad = cons(sprintf(nil "BAD instance %s has no CDF parameter %s"
+                                 car(fields) cadr(fields))
+                         bad))
+             (now != nth(3 fields)
+              bad = cons(sprintf(nil "STALE %s %s %s %s" car(fields) cadr(fields)
+                                 nth(3 fields) now)
+                         bad))
+             (t
+              changes = cons(list(inst car(fields) cadr(fields) caddr(fields) nth(3 fields))
+                             changes))))
+         changes = reverse(changes)
+         final = car(reverse(changes))
+         mod = errset(cv~>modifiedButNotSaved nil))
+       cond(
+         (null(cv)
+          ag_emit(list(sprintf(nil "TX REFUSED %s/%s/%s" lib cell view)
+                       sprintf(nil "BAD cannot open %s/%s/%s for edit" lib cell view))
+                  "ERR"))
+         (bad
+          ag_emit(cons(sprintf(nil "TX REFUSED %s/%s/%s" lib cell view) reverse(bad)) "ERR"))
+         (and(mod car(mod))
+          ag_emit(list(sprintf(nil "TX REFUSED %s/%s/%s" lib cell view)
+                       strcat("UNSAVED the cellview has unsaved changes; save or discard "
+                              "them first, so that the one save carries no other edit"))
+                  "ERR"))
+         (ag_dryRun
+          lines = list(sprintf(nil "TX DRYRUN %s/%s/%s %d" lib cell view length(changes)))
+          foreach( ch changes
+            lines = cons(ag_txRow("C" ch nth(3 ch) "dryrun" nth(4 ch)) lines))
+          ag_emit(reverse(lines) "DRYRUN"))
+         (t
+          ag_log("txCommit" sprintf(nil "%s/%s/%s %d changes" lib cell view length(changes)))
+          foreach( ch changes
+            ag_log("txSet" sprintf(nil "%s/%s %s.%s -> %s" lib cell nth(1 ch) nth(2 ch) nth(3 ch)))
+            ag_txAssign(car(ch) nth(2 ch) nth(3 ch)))
+          foreach( ch changes
+            got = ag_txRead(car(ch) nth(2 ch))
+            ok = and(ag_sameValue(nth(3 ch) got) !and(failLast eq(ch final)))
+            unless( ok allOk = nil)
+            rows = cons(list(ch got ok) rows))
+          rows = reverse(rows)
+          if( allOk then
+              progn(
+                chk = errset(schCheck(cv) nil)
+                sv = errset(dbSave(cv) nil)
+                if( sv then
+                    progn(
+                      ag_markSaved(lib cell view cv)
+                      lines = list(sprintf(nil "TX COMMITTED %s/%s/%s %d"
+                                           lib cell view length(changes)))
+                      foreach( row rows
+                        lines = cons(ag_txRow("C" car(row) nth(3 car(row)) "ok" cadr(row))
+                                     lines))
+                      lines = cons(sprintf(nil "schCheck %s"
+                                           if( chk then ag_str(car(chk)) else "raised"))
+                                   lines)
+                      ag_emit(reverse(cons("saved" lines))))
+                  else
+                    ag_txUndo(lib cell view cv changes rows "dbSave failed")))
+            else
+              ag_txUndo(lib cell view cv changes rows
+                        "a value read back is not the one asked for"))))))))
 
 procedure( ag_copyCell(srcLib srcCell dstLib @optional (dstCell nil))
   ;; Copy schematic and symbol into a scratch library so edits are safe.

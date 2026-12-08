@@ -98,6 +98,8 @@ MIRROR_KEEPS = frozenset({
     "analyse_circuit", "review_schematic", "topology_options",
     "manifest_from_schematic", "small_signal", "tx_list", "tx_diff",
     "verification_status",
+    # a transaction's snapshot (a checked read) and its staging (no write)
+    "tx_begin", "tx_stage",
 })
 
 
@@ -2234,7 +2236,8 @@ def tx_begin(name: str, lib: str, cell: str, view: str = "schematic") -> str:
     Changes staged against this transaction land together or not at all: if
     any one of them fails its readback, every change already applied is put
     back. That is what stops a dropped link leaving one half of a differential
-    pair resized.
+    pair resized. The snapshot is read through the schematic mirror, checked
+    against Virtuoso first.
     """
     return _dump(SESSION.transaction(name, lib, cell, view).begin())
 
@@ -2242,32 +2245,52 @@ def tx_begin(name: str, lib: str, cell: str, view: str = "schematic") -> str:
 @mcp.tool()
 @guarded
 def tx_stage(name: str, instance: str, param: str, value: str) -> str:
-    """Queue one parameter change on an open transaction. Writes nothing."""
+    """Queue one parameter change on an open transaction. Writes nothing.
+
+    Staging the same instance and parameter again replaces the earlier value.
+    """
     return _dump(SESSION.transactions.get(name).stage(instance, param, value))
 
 
 @mcp.tool()
 @guarded
 def tx_diff(name: str) -> str:
-    """The before/after table for a transaction, for a human to read."""
+    """The before/after table for a transaction, for a human to read.
+
+    It warns (unmatched) when the plan would leave a differential pair
+    mismatched that matches now.
+    """
     return _dump(SESSION.transactions.get(name).diff())
 
 
 @mcp.tool()
 @guarded
-def tx_commit(name: str, confirm: bool = False) -> str:
+def tx_commit(name: str, confirm: bool = False, allow_unmatched: bool = False) -> str:
     """Apply every staged change, verifying each, or roll them all back.
 
-    Show the designer tx_diff first. If the result says clean=false, stop and
-    tell them: the cell is in a mixed state that needs a person.
+    Show the designer tx_diff first. With agent.il 1.5.0 the whole plan goes
+    in one call (how=one_trip): Virtuoso refuses it, writing nothing, if a
+    value changed since tx_begin (stale) or the cell has unsaved edits; else
+    it sets every value, reads every one back and saves once, or puts every
+    value back. Otherwise a call per change (how=per_change).
+
+    A plan that would leave a differential pair mismatched, where it matches
+    now, is refused unless allow_unmatched=true (an offset trim, say). If the
+    result says clean=false, stop and tell the designer: the cell is in a
+    mixed state that needs a person.
     """
-    return _dump(SESSION.transactions.get(name).commit(confirm=confirm))
+    return _dump(SESSION.transactions.get(name).commit(
+        confirm=confirm, allow_unmatched=allow_unmatched))
 
 
 @mcp.tool()
 @guarded
 def tx_revert(name: str, confirm: bool = False) -> str:
-    """Undo a committed transaction, putting every value back."""
+    """Undo a committed transaction, putting every value back.
+
+    In one call where the commit went in one: refused, writing nothing, if a
+    value changed since the commit, so someone else's edit is not undone.
+    """
     return _dump(SESSION.transactions.get(name).revert(confirm=confirm))
 
 
