@@ -30,7 +30,7 @@ matches now, is refused unless allow_unmatched says it is meant.
 
 from __future__ import annotations
 
-import copy
+import dataclasses
 import re
 import secrets
 import time
@@ -41,7 +41,7 @@ from .ciw import NotRun, SkillApi, SkillResult, safe_name, skill_string
 from .errors import PolicyViolation, VVError
 from .guard import Guard
 from .journal import Journal
-from .topology import Circuit
+from .topology import Circuit, compare_geometry
 from .verify import compare
 
 #: What a value may hold to travel in a one-trip plan: printable ASCII with no
@@ -663,18 +663,27 @@ class DesignTransaction:
         the staged values land."""
         if self.circuit is None or not self.changes:
             return []
-        after = copy.deepcopy(self.circuit)
+        staged: dict[str, dict[str, str]] = {}
         for change in self.changes:
-            device = after.devices.get(change.instance)
-            if device is not None:
-                device.params[change.param] = change.to_value
-        before = {(p.left, p.right): p for p in self.circuit.differential_pairs()}
+            staged.setdefault(change.instance, {})[change.param] = change.to_value
+
+        def after(name: str):
+            device = self.circuit.devices[name]
+            if name not in staged:
+                return device
+            return dataclasses.replace(device, params={**device.params, **staged[name]})
+
+        # A pair is two devices' connections, which a plan does not change,
+        # so the pairs are found once, and only a matched pair with a staged
+        # device is compared again with the staged values.
         out = []
-        for pair in after.differential_pairs():
-            was = before.get((pair.left, pair.right))
-            if was is not None and was.matched and not pair.matched:
+        for pair in self.circuit.differential_pairs():
+            if not pair.matched or (pair.left not in staged and pair.right not in staged):
+                continue
+            mismatch = compare_geometry(after(pair.left), after(pair.right))
+            if mismatch:
                 out.append({"devices": [pair.left, pair.right],
-                            "mismatched_parameters": pair.mismatch})
+                            "mismatched_parameters": mismatch})
         return out
 
 

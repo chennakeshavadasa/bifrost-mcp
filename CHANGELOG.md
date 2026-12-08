@@ -223,6 +223,17 @@ placed earlier that day).
 
 ### Changed
 
+- **Reading a large cell's structure is faster.** `Circuit.from_netlist`
+  found the nets a diode-connected device drives by checking every net
+  against every device, and `differential_pairs` compared every two
+  transistors; on a cell of 280 transistors that was about 26 ms and 10 ms.
+  Both now group first (by drain, by kind and source net): about 2 ms and
+  0.1 ms, with the same answers (a test holds `differential_pairs` to the
+  device-against-device definition over 300 random cells). The matched-pair
+  check of a transaction no longer copies the circuit: it finds the pairs
+  once and compares again only the matched pairs a plan touches. Every tool
+  that reads a cell as a circuit (`analyse_circuit`, `review_schematic`,
+  sizing, `tx_begin`, `tx_commit` and others) gains from it.
 - Author metadata: Nithin Purushothama in the package, the plugin manifest
   and the README.
 - **`skill_bootstrap` no longer retypes what is already there.** `ag_px.sh`

@@ -145,6 +145,43 @@ I M2 pdk/nch w=1u l=100n | D=b G=g S=tail B=VSS
     assert Circuit.from_netlist(netlist).differential_pairs() == []
 
 
+def _pairs_device_against_device(circuit: Circuit) -> list[tuple]:
+    """The definition differential_pairs keeps, checked the slow way: every
+    two transistors of one kind sharing a source that is not a supply, with
+    different gates and different drains, in device order."""
+    found, devices = [], circuit.mos_devices()
+    for i, a in enumerate(devices):
+        for b in devices[i + 1:]:
+            if (a.kind == b.kind and a.source and a.source == b.source
+                    and not circuit.is_supply(a.source)
+                    and a.gate and b.gate and a.gate != b.gate
+                    and a.drain and b.drain and a.drain != b.drain):
+                found.append((a.name, b.name, a.source, a.kind, compare_geometry(a, b)))
+    return found
+
+
+def test_differential_pairs_are_the_ones_device_against_device_finds() -> None:
+    """differential_pairs groups devices by kind and source net instead of
+    comparing every two (a 280-transistor cell is 39,060 comparisons); the
+    pairs, their order and their mismatches must be the same."""
+    import random
+
+    rng = random.Random(2026)
+    nets = ["n1", "n2", "tail", "tail2", "out", "VDD", "VSS", "gnd", "x"]
+    seen = 0
+    for _ in range(300):
+        lines = [f"I M{i} pdk/{rng.choice(['nch', 'pch'])} w={rng.choice(['1u', '2u', '2000n'])} "
+                 f"l={rng.choice(['100n', '0.1u', '200n'])} nf={rng.choice(['1', '2'])} | "
+                 + " ".join(f"{t}={rng.choice(nets)}" for t in "DGSB")
+                 for i in range(rng.randint(2, 12))]
+        circuit = Circuit.from_netlist(lines)
+        got = [(p.left, p.right, p.tail, p.kind, p.mismatch)
+               for p in circuit.differential_pairs()]
+        assert got == _pairs_device_against_device(circuit), lines
+        seen += len(got)
+    assert seen > 100      # the random cells did have pairs to find
+
+
 # -- current mirrors --------------------------------------------------------
 def test_a_mirror_is_found_with_its_reference_and_ratio() -> None:
     circuit = Circuit.from_netlist(OTA_5T)

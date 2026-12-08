@@ -309,6 +309,10 @@ class Circuit:
         for device in self.devices.values():
             if device.is_mos and device.bulk:
                 bulk_votes[device.bulk][device.kind] += 1
+        # The nets a diode-connected device drives, found once: asked net by
+        # net, it was every net against every device (280 transistors: 78,400
+        # checks, about 25 ms).
+        diode_driven = {d.drain for d in self.devices.values() if d.diode_connected}
 
         for name, net in self.nets.items():
             named = classify_net_name(name)
@@ -330,17 +334,12 @@ class Circuit:
             terminals = {t for _, t in net.pins}
             if terminals and terminals <= {"G", "g", "GATE"}:
                 net.role = "bias"
-            elif self._driven_by_diode(name) and self._only_gates_besides(name):
+            elif name in diode_driven and self._only_gates_besides(name):
                 net.role = "bias"
         # Anything the netlist mentioned as a pin keeps that role.
         for pin in self.pins:
             if pin in self.nets and not self.nets[pin].is_supply:
                 self.nets[pin].role = "pin"
-
-    def _driven_by_diode(self, net: str) -> bool:
-        return any(
-            d.diode_connected and d.drain == net for d in self.devices.values()
-        )
 
     def _only_gates_besides(self, net: str) -> bool:
         others = [
@@ -364,25 +363,29 @@ class Circuit:
     # -- structure recognition -------------------------------------------
     def differential_pairs(self) -> list[DiffPair]:
         """Two matched transistors sharing a source that is not a supply."""
-        found: list[DiffPair] = []
+        # Only devices of one kind on one source net can pair, so they are
+        # grouped first rather than compared device against device: a cell
+        # of 280 transistors is 39,060 comparisons, about 10 ms. The pairs
+        # come out in the order the device-against-device loop gave them.
         devices = self.mos_devices()
-        for i, a in enumerate(devices):
-            for b in devices[i + 1:]:
-                if a.kind != b.kind:
-                    continue
-                if not a.source or a.source != b.source:
-                    continue
-                if self.is_supply(a.source):
-                    continue
-                if not a.gate or not b.gate or a.gate == b.gate:
-                    continue
-                if not a.drain or not b.drain or a.drain == b.drain:
-                    continue
-                mismatch = compare_geometry(a, b)
-                found.append(DiffPair(
-                    left=a.name, right=b.name, tail=a.source, kind=a.kind,
-                    matched=not mismatch, mismatch=mismatch,
-                ))
+        groups: dict[tuple[str, str], list[int]] = defaultdict(list)
+        for n, device in enumerate(devices):
+            if device.source and not self.is_supply(device.source):
+                groups[(device.kind, device.source)].append(n)
+        candidates = sorted((i, j) for members in groups.values()
+                            for k, i in enumerate(members) for j in members[k + 1:])
+        found: list[DiffPair] = []
+        for i, j in candidates:
+            a, b = devices[i], devices[j]
+            if not a.gate or not b.gate or a.gate == b.gate:
+                continue
+            if not a.drain or not b.drain or a.drain == b.drain:
+                continue
+            mismatch = compare_geometry(a, b)
+            found.append(DiffPair(
+                left=a.name, right=b.name, tail=a.source, kind=a.kind,
+                matched=not mismatch, mismatch=mismatch,
+            ))
         return found
 
     def current_mirrors(self) -> list[Mirror]:
