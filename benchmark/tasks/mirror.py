@@ -391,8 +391,16 @@ def main() -> None:
     rows, conditions = [], []
     state = {"edits": 0}          # the stand-in's cell starts unedited
     try:
-        with bench.rig(args, work) as (setup, token, cores):
-            for rtt in [int(x) for x in args.rtt.split(",") if x.strip()]:
+        for rtt in [int(x) for x in args.rtt.split(",") if x.strip()]:
+            # A fresh rig for each round trip. virtuoso-bridge-lite's daemon
+            # keeps each request's nonce for at least 15 minutes and refuses
+            # requests beyond RB_NONCE_CACHE_MAX (4,096, its default) in that
+            # time; one round of this compressed review sends it about 2,700,
+            # two rounds more than its limit. A real review sends 90 over
+            # about 15 minutes. Each rig starts the stand-ins afresh, so the
+            # stand-in's cell starts unedited again.
+            with bench.rig(args, work) as (setup, token, cores):
+                state["edits"] = 0
                 with bench.delayed(setup, args, cores, rtt) as condition:
                     conditions.append(condition)
                     rows += measure(setup, rtt, args, token, state)
@@ -429,6 +437,10 @@ def main() -> None:
         "conditions": conditions,
         "repeats": args.repeats,
         "edits_at_end": state["edits"],
+        "rigs": "a fresh rig (every tool's stand-in and helper started afresh) for each "
+                "round trip: virtuoso-bridge-lite's daemon refuses requests beyond its "
+                "nonce cache (RB_NONCE_CACHE_MAX, 4,096 kept 15 minutes, its default), "
+                "which two rounds of this compressed review would exceed",
         "rows": rows,
     }
     args.out.write_text(json.dumps(out, indent=1) + "\n")
