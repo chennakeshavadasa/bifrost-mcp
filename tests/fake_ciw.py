@@ -30,7 +30,11 @@ AG_GETSCH = re.compile(
 )
 AG_SCHSYNC = re.compile(
     r'^ag_schSync\("(?P<key>[^"]*)" "(?P<lib>[^"]*)" "(?P<cell>[^"]*)" '
-    r'"(?P<view>[^"]*)" (?P<ver>\d+)\)$'
+    r'"(?P<view>[^"]*)" (?P<ver>\d+)(?: "(?P<mode>[^"]*)")?\)$'
+)
+AG_INSTSYNC = re.compile(
+    r'^ag_instSync\("(?P<key>[^"]*)" "(?P<lib>[^"]*)" "(?P<cell>[^"]*)" '
+    r'"(?P<inst>[^"]*)" "(?P<view>[^"]*)" (?P<ver>\d+)(?: "(?P<mode>[^"]*)")?\)$'
 )
 AG_GETINST = re.compile(
     r'^ag_getInst\("(?P<lib>[^"]*)" "(?P<cell>[^"]*)" "(?P<inst>[^"]*)" '
@@ -60,6 +64,9 @@ def _sprintf_from_skill(marker: str) -> str:
 
 MIRROR_SAME_FMT = _sprintf_from_skill("MIRROR same ")
 MIRROR_CHANGED_FMT = _sprintf_from_skill("MIRROR changed ")
+#: agent.il 1.3.0 said only the version: no word on how it checked.
+OLD_SAME_FMT = MIRROR_SAME_FMT.removesuffix(" %s")
+OLD_CHANGED_FMT = MIRROR_CHANGED_FMT.removesuffix(" %s")
 
 
 def unescape_skill_string(value: str) -> str:
@@ -112,8 +119,17 @@ class FakeVirtuoso:
     #: Stand in for a CDF callback that overrides whatever it is given.
     clamp_to: str | None = None
     #: The schematic mirror's copies, as agent.il's ag_mirror keeps them:
-    #: "key lib/cell/view" -> (version, lines).
+    #: "key lib/cell/view" (or "key lib/cell/view inst") -> (version, lines,
+    #: stamped), stamped when the change stamp may answer for the copy.
     mirror: dict = field(default_factory=dict)
+    #: Answer as agent.il 1.3.0 did: ag_schSync takes no mode and does not
+    #: say how it checked, and there is no ag_instSync.
+    old_sync: bool = False
+    #: Whether the change stamp answers checks it could (agent.il 1.4.0). The
+    #: fake's stamp is always right: it answers only when the text is the same.
+    stamp: bool = True
+    #: How many mirror checks read the cell (the stamp answers without).
+    cell_reads: int = 0
     #: Cells ("lib/cell") that cannot be opened.
     missing: set = field(default_factory=set)
     #: Procedures this agent.il does not have (an older one), by name.
@@ -186,12 +202,7 @@ class FakeVirtuoso:
         elif match := AG_GETINST.match(expr):
             inst = match.group("inst")
             self.focus = inst
-            device = self.devices.get(inst, {})
-            self._emit([f"INST {inst}",
-                        f"MASTER {device.get('master', 'pdk_lib/nmos_lvt')}"]
-                       + [f"P {k} = {v}" for k, v in device.items()
-                          if k not in ("master", "conns")]
-                       + [f"CONN {device.get('conns', '')}"])
+            self._emit(self.instance(inst))
         elif match := AG_GETSCH.match(expr):
             lib, cell = match.group("lib"), match.group("cell")
             view = match.group("view") or "schematic"
@@ -203,24 +214,65 @@ class FakeVirtuoso:
             # agent.il's ag_schSync: compare the cell with the copy kept for
             # this session; one line if it is the same, else every line.
             lib, cell, view = match.group("lib"), match.group("cell"), match.group("view")
+            if self.old_sync and match.group("mode") is not None:
+                self._emit(["SKILL error:", "*Error* ag_schSync: too many arguments "
+                                            "(at most 5 expected, 6 given)"], "ERR")
+                return
             if f"{lib}/{cell}" in self.missing:
+                self.cell_reads += 1
                 self._emit([f"cannot open {lib}/{cell}/{view} for reading"], "ERR")
                 return
-            lines = self.netlist(lib, cell, view)
-            slot = f"{match.group('key')} {lib}/{cell}/{view}"
-            held, ver = self.mirror.get(slot), int(match.group("ver"))
-            if held and held[0] == ver and held[1] == lines:
-                self._emit([MIRROR_SAME_FMT % ver])
-            else:
-                version = held[0] + 1 if held else 1
-                self.mirror[slot] = (version, lines)
-                self._emit([MIRROR_CHANGED_FMT % version] + lines)
+            self._sync(f"{match.group('key')} {lib}/{cell}/{view}", int(match.group("ver")),
+                       match.group("mode") or "stamp", lambda: self.netlist(lib, cell, view))
+        elif match := AG_INSTSYNC.match(expr):
+            if self.old_sync:
+                self._emit(["SKILL error:", "*Error* eval: undefined function - ag_instSync"],
+                           "ERR")
+                return
+            lib, cell, view = match.group("lib"), match.group("cell"), match.group("view")
+            inst = match.group("inst")
+            if f"{lib}/{cell}" in self.missing or inst not in self.devices:
+                self.cell_reads += 1
+                why = (f"cannot open {lib}/{cell}/{view}" if f"{lib}/{cell}" in self.missing
+                       else f"no instance named {inst} in {lib}/{cell}")
+                self._emit([why], "ERR")
+                return
+            self.focus = inst
+            self._sync(f"{match.group('key')} {lib}/{cell}/{view} {inst}",
+                       int(match.group("ver")), match.group("mode") or "stamp",
+                       lambda: self.instance(inst))
         elif expr.startswith("ag_checkAndSave"):
             self._emit(["CHECKSAVE ok", "schCheck (0 0)", "saved"])
         elif "ag_refuse" in expr:
             self._emit(["refusing to write"], "ERRPOLICY")
         else:
             self._emit([f"value of {expr}"])
+
+    def _sync(self, slot: str, ver: int, mode: str, read) -> None:
+        """agent.il's ag_mirrorCheck, with a change stamp that is always right."""
+        held = self.mirror.get(slot)
+        if not self.old_sync and self.stamp and mode != "read" and held \
+                and held[0] == ver and held[2] and held[1] == read():
+            self._emit([MIRROR_SAME_FMT % (ver, "stamp")])
+            return
+        self.cell_reads += 1
+        lines = read()
+        if held and held[0] == ver and held[1] == lines:
+            self.mirror[slot] = (ver, held[1], self.stamp)
+            self._emit([OLD_SAME_FMT % ver if self.old_sync else MIRROR_SAME_FMT % (ver, "read")])
+        else:
+            version = held[0] + 1 if held else 1
+            self.mirror[slot] = (version, lines, self.stamp)
+            head = (OLD_CHANGED_FMT % version if self.old_sync
+                    else MIRROR_CHANGED_FMT % (version, "read"))
+            self._emit([head] + lines)
+
+    def instance(self, inst: str) -> list[str]:
+        """One instance the way ag_getInst prints it."""
+        device = self.devices.get(inst, {})
+        return ([f"INST {inst}", f"MASTER {device.get('master', 'pdk_lib/nmos_lvt')}"]
+                + [f"P {k} = {v}" for k, v in device.items() if k not in ("master", "conns")]
+                + [f"CONN {device.get('conns', '')}"])
 
     def netlist(self, lib: str = "scratch", cell: str = "ota",
                 view: str = "schematic") -> list[str]:

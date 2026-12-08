@@ -13,6 +13,9 @@
 ;;;   * Cellviews opened for reading are deliberately NOT closed: the designer
 ;;;     may have the same cellview open in a window and dbClose would pull it
 ;;;     out from under them.  See ag_closeReads.
+;;;   * The mirror's change stamp (ag_viewStamp) reads only the sizes and
+;;;     times of the files in a view's directory.  It never opens, locks or
+;;;     writes a design file, and it is relied on only where it is proven.
 ;;;   * Every entry point is wrapped in errset, so a mistake reports itself
 ;;;     instead of dropping the CIW into a debugger prompt the agent cannot
 ;;;     see and cannot escape.
@@ -31,10 +34,19 @@ unless( boundp('ag_pageCols)   ag_pageCols = 108)
 unless( boundp('ag_writeLibs)  ag_writeLibs = list("agent_scratch"))
 unless( boundp('ag_closeReads) ag_closeReads = nil)
 unless( boundp('ag_dryRun)     ag_dryRun = nil)
-;; The schematic mirror's copies, per Bifrost session and cellview (ag_schSync).
+;; The schematic mirror's copies, per Bifrost session and cellview or
+;; instance (ag_mirrorCheck): list(version lines stamp).
 unless( boundp('ag_mirror)     ag_mirror = makeTable("ag_mirror" nil))
+;; The change stamp: per cellview, the stamp at which what is open in this
+;; Virtuoso is known to be what is on disk (ag_mirrorCheck, ag_markSaved).
+unless( boundp('ag_diskStamp)  ag_diskStamp = makeTable("ag_diskStamp" nil))
+;; Seconds the newest file of a view must be old before its stamp is used.
+unless( boundp('ag_stampSettle) ag_stampSettle = 5)
+;; t once a cellview ag_open opened was found by ag_cvOpenNow; a string
+;; (why) if one was not, which keeps the stamp off until agent.il loads again.
+ag_openProof = nil
 
-ag_version = "1.3.0"
+ag_version = "1.4.0"
 ag_lines   = nil            ; every line of the last result
 ag_curTok  = "load"         ; token of the call in flight
 ag_emitted = nil            ; has a helper already produced output?
@@ -293,10 +305,104 @@ procedure( ag_listViews(lib cell)
           ag_emit(cons(sprintf(nil "VIEWS %s/%s %d" lib cell length(names)) names))))))
 
 procedure( ag_open(lib cell @optional (view "schematic") (mode "r"))
-  ;; Open a cellview, returning nil on failure instead of raising.
+  ;; Open a cellview, returning nil on failure instead of raising.  The first
+  ;; cellview it opens also tests ag_cvOpenNow, which the change stamp relies
+  ;; on: it must find that very cellview open (ag_openProof).
   let( (r)
     r = errset(dbOpenCellViewByType(lib cell view nil mode) nil)
+    when( and(r car(r) null(ag_openProof))
+      ag_openProof = if( eq(ag_cvOpenNow(lib cell view) car(r)) then t
+                       else "ag_cvOpenNow did not find a cellview just opened"))
     if( r then car(r) else nil)))
+
+;; ------------------------------------------------------- the change stamp
+;;
+;; A mirror check (ag_mirrorCheck) normally reads the cell again and compares
+;; it with the copy.  The stamp lets it skip that read when nothing can have
+;; changed: the files of the view's directory have the same sizes and times
+;; as when the copy was last compared, the cellview has no unsaved changes,
+;; and what is open in this Virtuoso is known to be what is on disk.  Where
+;; any of that cannot be shown, the stamp is nil and the cell is read.
+
+procedure( ag_cvOpenNow(lib cell view)
+  ;; The cellview LIB/CELL/VIEW if it is open in this Virtuoso, nil if it is
+  ;; not, or 'unknown when that cannot be told.  Opens and closes nothing.
+  let( (r)
+    r = errset(
+          cond(
+            (fboundp('dbFindOpenCellViewByName)
+             list(dbFindOpenCellViewByName(lib cell view)))
+            (fboundp('dbFindOpenCellView)
+             list(dbFindOpenCellView(ddGetObj(lib) cell view)))
+            (fboundp('dbGetOpenCellViews)
+             list(car(setof(cv dbGetOpenCellViews()
+                            and(cv~>cellName == cell cv~>viewName == view
+                                cv~>libName == lib)))))
+            (t nil))
+          nil)
+    if( and(r car(r)) then car(car(r)) else 'unknown)))
+
+procedure( ag_viewFiles(lib cell view)
+  ;; The files of LIB/CELL/VIEW's directory: list(stamp newest count), where
+  ;; STAMP is "name:size:time;" for each file (edit locks left out) and
+  ;; NEWEST the latest modification time.  nil when the directory cannot be
+  ;; read or a file goes while it is read.  Reads sizes and times only.
+  let( (r)
+    r = errset(
+          when( and(fboundp('ddGetObjReadPath) fboundp('getDirFiles)
+                    fboundp('fileTimeModified) fboundp('fileLength))
+            let( (dir path tm (stamp "") (newest 0) (count 0) (whole t))
+              dir = ddGetObjReadPath(ddGetObj(lib cell view))
+              when( dir
+                foreach( name sort(getDirFiles(dir) 'alphalessp)
+                  unless( or(name == "." name == ".."
+                             member("cdslck" parseString(name ".")))
+                    path = strcat(dir "/" name)
+                    tm = fileTimeModified(path)
+                    if( integerp(tm) then
+                        progn(
+                          stamp = strcat(stamp sprintf(nil "%s:%d:%d;" name
+                                                       fileLength(path) tm))
+                          newest = max(newest tm)
+                          count = count + 1)
+                      else
+                        whole = nil)))
+                when( and(whole count > 0) list(stamp newest count)))))
+          nil)
+    and(r car(r))))
+
+procedure( ag_viewStamp(lib cell view open)
+  ;; The change stamp of LIB/CELL/VIEW, or nil when it cannot be relied on.
+  ;; OPEN is what ag_cvOpenNow said.  nil when: no cellview opened since
+  ;; agent.il loaded has shown that ag_cvOpenNow finds open cellviews;
+  ;; whether the cellview is open cannot be told; it is open with changes not
+  ;; saved, which its files do not show; its directory cannot be read; or its
+  ;; newest file is less than ag_stampSettle seconds old by this machine's
+  ;; clock, or newer than it.  File times count whole seconds, so a save in
+  ;; the same second could leave a fresh stamp unchanged; a settled one
+  ;; differs from the stamp of any later save.
+  let( (mod files now)
+    mod = cond(
+            (null(open) list(nil))
+            (eq(open 'unknown) nil)
+            (t errset(open~>modifiedButNotSaved nil)))
+    when( and(eq(ag_openProof t) mod null(car(mod)) fboundp('stringToTime))
+      files = ag_viewFiles(lib cell view)
+      now = car(errset(stringToTime(getCurrentTime()) nil))
+      when( and(files integerp(now) cadr(files) <= now - ag_stampSettle)
+        car(files)))))
+
+procedure( ag_markSaved(lib cell view cv)
+  ;; Bifrost has just saved CV, so what is open is what is on disk, at the
+  ;; stamp its files have now.  ag_mirrorCheck uses that once the files are
+  ;; ag_stampSettle seconds old.  A cellview still marked modified is not
+  ;; recorded, and an older record is dropped.
+  let( (mod files slot)
+    slot = sprintf(nil "%s/%s/%s" lib cell view)
+    mod = errset(cv~>modifiedButNotSaved nil)
+    files = and(mod null(car(mod)) ag_viewFiles(lib cell view))
+    ag_diskStamp[slot] = and(files car(files))
+    t))
 
 ;; Parameters worth printing for an analog device.  Anything outside this list
 ;; is noise in a schematic dump; ag_getInst prints everything when needed.
@@ -376,42 +482,20 @@ procedure( ag_getSch(lib cell @optional (view "schematic"))
       else
         ag_emit(lines))))
 
-procedure( ag_schSync(key lib cell view ver)
-  ;; The schematic mirror's check: is LIB/CELL/VIEW still what the laptop holds?
-  ;;
-  ;; KEY names one Bifrost session and VER the version of the copy it holds (0
-  ;; for none).  ag_mirror keeps, per session and cellview, the version and the
-  ;; lines last sent.  If the cellview still reads exactly as that copy and VER
-  ;; is its version, the answer is one line, "MIRROR same VER".  Otherwise it is
-  ;; "MIRROR changed N" and then every line as ag_getSch prints them, kept here
-  ;; as version N.  The text itself is compared, not a checksum of it, so no
-  ;; change goes unseen.  The cell is read as ag_getSch reads it; what is saved
-  ;; is sending back lines the laptop already has.
-  let( (lines slot held nv)
-    lines = ag_schLines(lib cell view)
-    slot = sprintf(nil "%s %s/%s/%s" key lib cell view)
-    held = ag_mirror[slot]
-    cond(
-      (null(lines)
-       ag_emit(list(sprintf(nil "cannot open %s/%s/%s for reading" lib cell view)) "ERR"))
-      (and(held car(held) == ver equal(cadr(held) lines))
-       ag_emit(list(sprintf(nil "MIRROR same %d" ver))))
-      (t
-       nv = if( held then car(held) + 1 else 1)
-       ag_mirror[slot] = list(nv lines)
-       ag_emit(cons(sprintf(nil "MIRROR changed %d" nv) lines))))))
-
-procedure( ag_getInst(lib cell inst @optional (view "schematic"))
-  ;; Every CDF parameter of one instance, not just the whitelist.
+procedure( ag_instLines(lib cell inst view)
+  ;; What ag_getInst prints for INST in LIB/CELL/VIEW: list(lines nil), or
+  ;; list(nil why) when the cellview cannot be opened or has no such
+  ;; instance.  ag_getInst and ag_instSync both read through here, so they
+  ;; see exactly the same text.
   let( (cv target lines cdf pn pv)
     cv = ag_open(lib cell view)
     if( null(cv) then
-        ag_emit(list(sprintf(nil "cannot open %s/%s/%s" lib cell view)) "ERR")
+        list(nil sprintf(nil "cannot open %s/%s/%s" lib cell view))
       else
         progn(
           foreach( i cv~>instances when( i~>name == inst target = i))
           if( null(target) then
-              ag_emit(list(sprintf(nil "no instance named %s in %s/%s" inst lib cell)) "ERR")
+              list(nil sprintf(nil "no instance named %s in %s/%s" inst lib cell))
             else
               progn(
                 lines = list(
@@ -429,7 +513,129 @@ procedure( ag_getInst(lib cell inst @optional (view "schematic"))
                       when( pn
                         lines = cons(sprintf(nil "P %s = %s" pn ag_strip(ag_str(pv))) lines))))
                 lines = cons(strcat("CONN " ag_instConns(target)) lines)
-                ag_emit(reverse(lines))))))))
+                list(reverse(lines) nil)))))))
+
+procedure( ag_mirrorCheck(slot lib cell view ver mode inst)
+  ;; One mirror check, for ag_schSync (INST nil: the whole cell, as ag_getSch
+  ;; prints it) and ag_instSync (INST: one instance, as ag_getInst prints it).
+  ;;
+  ;; SLOT names the Bifrost session and what it holds; ag_mirror keeps, per
+  ;; slot, the version and lines last sent and the change stamp at which they
+  ;; were compared, when there is one.  VER is the version the laptop holds
+  ;; (0 for none).  The answer is one line, "MIRROR same VER how", when the
+  ;; text is what the laptop holds, else "MIRROR changed N how" and every
+  ;; line, kept here as version N.  HOW says how that was decided: "stamp"
+  ;; when the change stamp showed nothing could have changed, so the cell
+  ;; was not read; "read" when it was read and the text compared.  MODE
+  ;; "read" always reads.
+  ;;
+  ;; The stamp answers only when all hold: the copy was compared at this same
+  ;; stamp; the stamp is not nil (ag_viewStamp: no unsaved changes, files
+  ;; settled); and either the cellview is not open, so a read would load
+  ;; what is on disk, or what is open is known to be what is on disk at that
+  ;; stamp (ag_diskStamp).  That is known when a read loaded it from disk, or
+  ;; Bifrost saved it (ag_markSaved), at that stamp: since then nothing has
+  ;; been saved (the stamp would differ) and nothing is unsaved.
+  let( (cvName held open s0 got lines why s1 known stamp nv)
+    cvName = sprintf(nil "%s/%s/%s" lib cell view)
+    held = ag_mirror[slot]
+    open = ag_cvOpenNow(lib cell view)
+    s0 = ag_viewStamp(lib cell view open)
+    if( and(mode != "read" held car(held) == ver s0 caddr(held) == s0
+            or(null(open) ag_diskStamp[cvName] == s0)) then
+        ag_emit(list(sprintf(nil "MIRROR same %d %s" ver "stamp")))
+      else
+        progn(
+          if( inst then
+              progn(
+                got = ag_instLines(lib cell inst view)
+                lines = car(got)
+                why = cadr(got))
+            else
+              progn(
+                lines = ag_schLines(lib cell view)
+                why = sprintf(nil "cannot open %s/%s/%s for reading" lib cell view)))
+          if( null(lines) then
+              ag_emit(list(why) "ERR")
+            else
+              progn(
+                ;; What was read is what is on disk at stamp S1 when the files
+                ;; did not change while it was read, and the read loaded the
+                ;; cellview from disk or it was already known to match it.
+                s1 = ag_viewStamp(lib cell view ag_cvOpenNow(lib cell view))
+                known = and(s1 s1 == s0 or(null(open) ag_diskStamp[cvName] == s1))
+                cond(
+                  (known ag_diskStamp[cvName] = s1)
+                  (and(s1 ag_diskStamp[cvName] ag_diskStamp[cvName] != s1)
+                   ag_diskStamp[cvName] = nil))
+                stamp = and(known s1)
+                if( and(held car(held) == ver equal(cadr(held) lines)) then
+                    progn(
+                      ag_mirror[slot] = list(ver cadr(held) stamp)
+                      ag_emit(list(sprintf(nil "MIRROR same %d %s" ver "read"))))
+                  else
+                    progn(
+                      nv = if( held then car(held) + 1 else 1)
+                      ag_mirror[slot] = list(nv lines stamp)
+                      ag_emit(cons(sprintf(nil "MIRROR changed %d %s" nv "read")
+                                   lines))))))))))
+
+procedure( ag_schSync(key lib cell view ver @optional (mode "stamp"))
+  ;; The schematic mirror's check: is LIB/CELL/VIEW still what the laptop holds?
+  ;;
+  ;; KEY names one Bifrost session and VER the version of the copy it holds (0
+  ;; for none).  The answer is "MIRROR same VER how" when nothing changed, else
+  ;; "MIRROR changed N how" and every line as ag_getSch prints them; see
+  ;; ag_mirrorCheck.  The text itself is compared, not a checksum of it, so no
+  ;; change goes unseen; the change stamp skips the read only where it shows
+  ;; the text cannot differ.
+  ag_mirrorCheck(sprintf(nil "%s %s/%s/%s" key lib cell view)
+                 lib cell view ver mode nil))
+
+procedure( ag_instSync(key lib cell inst view ver @optional (mode "stamp"))
+  ;; The same check for one instance, as ag_getInst prints it: every CDF
+  ;; parameter, its master and its connections.
+  ag_mirrorCheck(sprintf(nil "%s %s/%s/%s %s" key lib cell view inst)
+                 lib cell view ver mode inst))
+
+procedure( ag_getInst(lib cell inst @optional (view "schematic"))
+  ;; Every CDF parameter of one instance, not just the whitelist.
+  let( (got)
+    got = ag_instLines(lib cell inst view)
+    if( car(got) then
+        ag_emit(car(got))
+      else
+        ag_emit(list(cadr(got)) "ERR"))))
+
+procedure( ag_stampInfo(lib cell @optional (view "schematic"))
+  ;; What the change stamp sees for LIB/CELL/VIEW, for skill_selftest and for
+  ;; checking the stamp by hand on a Virtuoso it has not met.  Reads file
+  ;; sizes and times only; opens nothing.
+  let( (open mod files now stamp)
+    open = ag_cvOpenNow(lib cell view)
+    mod = cond(
+            (null(open) list(nil))
+            (eq(open 'unknown) nil)
+            (t errset(open~>modifiedButNotSaved nil)))
+    files = ag_viewFiles(lib cell view)
+    now = and(fboundp('stringToTime) car(errset(stringToTime(getCurrentTime()) nil)))
+    stamp = ag_viewStamp(lib cell view open)
+    ag_emit(list(
+      sprintf(nil "STAMP %s/%s/%s" lib cell view)
+      sprintf(nil "proof %s" cond((eq(ag_openProof t) "t")
+                                  (stringp(ag_openProof) ag_openProof)
+                                  (t "not yet")))
+      sprintf(nil "open %s" cond((eq(open 'unknown) "unknown") (open "t") (t "nil")))
+      sprintf(nil "modified %s" cond((null(mod) "unknown") (car(mod) "t") (t "nil")))
+      sprintf(nil "files %s" if( files then sprintf(nil "%d" caddr(files)) else "unreadable"))
+      sprintf(nil "age %s" if( and(files integerp(now))
+                                 sprintf(nil "%d" now - cadr(files))
+                               "unknown"))
+      sprintf(nil "settle %d" ag_stampSettle)
+      sprintf(nil "stamp %s" if( stamp then "t" else "nil"))
+      sprintf(nil "on_disk %s" if( and(stamp ag_diskStamp[sprintf(nil "%s/%s/%s"
+                                                                    lib cell view)] == stamp)
+                                   "t" "nil"))))))
 
 procedure( ag_cat(path @optional (maxLines 2000))
   ;; Dump a text file -- a simulation log, an OCEAN result, a PSF ascii file.
@@ -641,6 +847,7 @@ procedure( ag_setParam(lib cell inst param value @optional (view "schematic"))
                                                      if( chk then ag_str(car(chk))
                                                        else "raised")) lines)
                                 sv = errset(dbSave(cv) nil)
+                                when( sv ag_markSaved(lib cell view cv))
                                 lines = cons(if( sv then "saved" else "dbSave FAILED") lines)
                                 ag_emit(reverse(lines)))))))))))))
 
@@ -677,10 +884,52 @@ procedure( ag_checkAndSave(lib cell @optional (view "schematic"))
                   progn(
                     ag_log("save" sprintf(nil "%s/%s/%s" lib cell view))
                     sv = errset(dbSave(cv) nil)
+                    when( sv ag_markSaved(lib cell view cv))
                     ag_emit(list(
                       sprintf(nil "CHECKSAVE %s/%s/%s" lib cell view)
                       sprintf(nil "schCheck %s" if( chk then ag_str(car(chk)) else "raised"))
                       if( sv then "saved" else "dbSave FAILED"))))))))))
+
+procedure( ag_stampSelfTest(lib cell inst param value @optional (view "schematic"))
+  ;; For skill_selftest only: does the change stamp see a change that is not
+  ;; saved yet?  Sets one CDF parameter WITHOUT saving, reads the cellview's
+  ;; modifiedButNotSaved flag and the stamp, then saves.  While the change is
+  ;; unsaved the flag must be t and the stamp nil: the files do not show such
+  ;; a change, only the flag does.  Writable (scratch) libraries only.
+  if( !ag_mayWrite(lib) then
+      ag_refuse(lib "run the change stamp's self-test")
+    else
+      let( (cv target cdf p setOk unsaved stampUnsaved sv saved)
+        cv = ag_open(lib cell view "a")
+        when( cv
+          foreach( i cv~>instances when( i~>name == inst target = i))
+          cdf = and(target ag_safe('cdfGetInstCDF(target)))
+          p = and(cdf ag_safe('cdfFindParamByName(cdf param))))
+        cond(
+          (null(cv)
+           ag_emit(list(sprintf(nil "cannot open %s/%s/%s for edit" lib cell view)) "ERR"))
+          (null(p)
+           ag_emit(list(sprintf(nil "no CDF parameter %s on %s in %s/%s"
+                                param inst lib cell)) "ERR"))
+          (ag_dryRun
+           ag_emit(list("DRYRUN the stamp self-test writes; nothing was changed") "DRYRUN"))
+          (t
+           ag_log("stampSelfTest" sprintf(nil "%s/%s %s.%s -> %s" lib cell inst param value))
+           setOk = errset(p~>value = value nil)
+           unsaved = errset(cv~>modifiedButNotSaved nil)
+           stampUnsaved = ag_viewStamp(lib cell view ag_cvOpenNow(lib cell view))
+           sv = errset(dbSave(cv) nil)
+           when( sv ag_markSaved(lib cell view cv))
+           saved = errset(cv~>modifiedButNotSaved nil)
+           ag_emit(list(
+             sprintf(nil "STAMPTEST %s/%s/%s %s.%s" lib cell view inst param)
+             sprintf(nil "set %s" if( setOk then "t" else "raised"))
+             sprintf(nil "unsaved_modified %s"
+                     cond((null(unsaved) "unknown") (car(unsaved) "t") (t "nil")))
+             sprintf(nil "unsaved_stamp %s" if( stampUnsaved then "t" else "nil"))
+             sprintf(nil "saved %s" if( sv then "t" else "FAILED"))
+             sprintf(nil "saved_modified %s"
+                     cond((null(saved) "unknown") (car(saved) "t") (t "nil"))))))))))
 
 procedure( ag_copyCell(srcLib srcCell dstLib @optional (dstCell nil))
   ;; Copy schematic and symbol into a scratch library so edits are safe.
@@ -709,6 +958,7 @@ procedure( ag_copyCell(srcLib srcCell dstLib @optional (dstCell nil))
                     else
                       progn(
                         r = errset(dbCopyCellView(cv dstLib target view) nil)
+                        when( and(r car(r)) ag_markSaved(dstLib target view car(r)))
                         lines = cons(sprintf(nil "%s: %s" view
                                              if( r then "copied" else "FAILED")) lines))))
                 ag_emit(reverse(lines))))))))

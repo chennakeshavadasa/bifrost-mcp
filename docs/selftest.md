@@ -8,7 +8,7 @@ talking to, keeps the answer, and acts on it.
 
 ```mermaid
 flowchart LR
-  A[agent.il<br/>61 procedures] -->|read once| D[dependency map<br/>67 functions, 661 call sites]
+  A[agent.il<br/>70 procedures] -->|read once| D[dependency map<br/>81 functions, 787 call sites]
   D --> L1[1. defined?<br/>fboundp, one call]
   D --> L2[2. documented arguments<br/>the release's SKILL Finder]
   D --> L3[3. behaviour, opt-in<br/>two cells in scratch]
@@ -27,13 +27,13 @@ flowchart LR
 in a message is never mistaken for a call) and finds:
 
 - every procedure, nested ones included, and every function each calls;
-- the 67 functions the release has to supply, from `car` to `schViewToView`,
+- the 81 functions the release has to supply, from `car` to `schViewToView`,
   including the two that are named only in strings
   (`schViewToView(... "schSchemToPinList" "schPinListToSymbol")`);
 - for each function, every procedure that needs it, directly or through
   another procedure (`schCreatePin` is needed by `ag_buildCell` and so by
   `ag_makeCell`), and the code that runs while `agent.il` loads;
-- at each of the 661 call sites, how many arguments are passed. Three sites
+- at each of the 787 call sites, how many arguments are passed. Three sites
   pass infix arithmetic (`width + 1`) and are not counted.
 
 A call made only after checking `fboundp('name)` in the same procedure is
@@ -44,11 +44,40 @@ optional: the procedure copes without it, so its absence breaks nothing.
 | | What it asks | Cost | What a bad answer means |
 |---|---|---|---|
 | 1. Defined | One SKILL call: for each function, `fboundp`, or an `autoload` property. | One CIW round trip | Not defined and not in this release's Finder: **missing**. Not defined but documented: it loads on demand. |
-| 2. Documented arguments | One read-only `grep` of the SKILL Finder for the 67 entries; each syntax line is read for the argument counts it allows (`[ ]` optional, `{ a \| b }` one argument, `...` and `@rest` any number, `?key`). | One shell command | A call site outside the documented range is a **warning**: the syntax lines are written for people and read here by a heuristic. |
-| 3. Behaviour (`behaviour=true`, `confirm=true`) | Builds `bf_selftest_<time>` in the scratch library from analogLib's `res` and `cap` with three pins and a symbol, reads it back, reads an instance, sets `r` and reads it back, copies the cell and compares the copy, checks, saves, reads the symbol, views, properties and hierarchy, and reads `agent.il` back from disk. 15 checks. | About two dozen CIW calls; two cells left in scratch | A check that **fails** marks the procedures it exercised as broken. One that ends in a link failure (a timeout, a dropped connection) has **no verdict** and marks nothing. |
+| 2. Documented arguments | One read-only `grep` of the SKILL Finder for the 81 entries; each syntax line is read for the argument counts it allows (`[ ]` optional, `{ a \| b }` one argument, `...` and `@rest` any number, `?key`). | One shell command | A call site outside the documented range is a **warning**: the syntax lines are written for people and read here by a heuristic. |
+| 3. Behaviour (`behaviour=true`, `confirm=true`) | Builds `bf_selftest_<time>` in the scratch library from analogLib's `res` and `cap` with three pins and a symbol, reads it back, reads an instance, sets `r` and reads it back, copies the cell and compares the copy, checks, saves, reads the symbol, views, properties and hierarchy, reads `agent.il` back from disk, checks the cell and one instance against copies kept for a test session (`ag_schSync`, `ag_instSync`, each answer compared with a plain read), and tests the change stamp (below). 17 checks. | About three dozen CIW calls and up to about 20 s waiting for saved files to settle; two cells left in scratch | A check that **fails** marks the procedures it exercised as broken. One that ends in a link failure (a timeout, a dropped connection) has **no verdict** and marks nothing. |
 
 The behaviour checks run first, so contexts they load are seen as defined by
 the first check.
+
+### The mirror and change stamp checks
+
+The schematic mirror (`docs/mirror.md`) keeps a copy of each schematic and
+instance on the laptop and asks Virtuoso whether it changed. Two checks test
+that on the release itself:
+
+- **mirror**: under a test session's own key, `ag_schSync` and `ag_instSync`
+  are asked to read the cell and instance `R0`. The first answer must send
+  exactly what `ag_getSch` and `ag_getInst` send (`MIRROR changed 1 read`),
+  the second must find them the same (`MIRROR same 1 read`). A failure marks
+  both broken, and the mirror turns off: each read goes to Virtuoso as before.
+- **stamp**: the change stamp lets a check answer "same" without reading the
+  cell (from the view's file names, sizes and times, and the cellview's
+  unsaved-changes flag). The check first waits, for the settle time and four
+  seconds more, until `ag_stampInfo` reports the stamp in use. If it never is
+  (a function it needs is missing, the open cellview could not be found, the
+  files did not settle), there is **no verdict**: checks read the cell anyway.
+  Then `ag_stampSelfTest` sets `r` to 3k without saving: `modifiedButNotSaved`
+  must be set and the stamp must be off; it saves, and the flag must clear.
+  Two checks of the cell follow; the second must answer from the stamp
+  (`MIRROR same 1 stamp`). Last, `set_param` saves `r=4k`, and once the files
+  settle the next check must read and send it (`MIRROR changed 2 read` with
+  `r=4k`). A failure marks `ag_viewStamp` and the stamp's other procedures
+  broken. The mirror stays on but asks for a read at every check, and
+  `bifrost_status` gives the reason as `schematic_mirror.stamp_off_reason`.
+
+Passing does not prove the stamp safe against everything another program can
+do to the files; `docs/mirror.md` lists what it cannot see.
 
 ## The record
 
@@ -115,7 +144,7 @@ Run it on each new release and after a Bifrost update.
 - It has not yet run against a real Virtuoso. The checks are tested against a
   fake that answers as Virtuoso would, and the SKILL it sends is checked for
   balance and length; `docs/manual-test-checklist.md` section 7r is the
-  script for the first real run.
+  script for the first real run (7u for the mirror and the change stamp).
 - Whether `fboundp` sees a function in a context that has not loaded yet
   depends on the release. A function that is not defined but is documented is
   therefore treated as loading on demand, not as missing.

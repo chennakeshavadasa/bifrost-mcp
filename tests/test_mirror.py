@@ -1,6 +1,8 @@
-"""The schematic mirror: a cell read once is answered from its copy, checked
-against Virtuoso with one short call, and never served past a change it
-could have seen (mirror.py, agent.il's ag_schSync)."""
+"""The schematic mirror: a cell or instance read once is answered from its
+copy, checked against Virtuoso with one short call, and never served past a
+change it could have seen (mirror.py, agent.il's ag_schSync and ag_instSync).
+The fake Virtuoso's change stamp is always right; tests/test_stamp_rules.py
+checks agent.il's stamp rules themselves."""
 
 from __future__ import annotations
 
@@ -46,8 +48,12 @@ def _tee(link: FakeLink, virtuoso: FakeVirtuoso):
     return type_text
 
 
-def rig(tmp_path, virtuoso: FakeVirtuoso | None = None):
+def rig(tmp_path, virtuoso: FakeVirtuoso | None = None, *, stamp_proven: bool = True):
+    """A mirror on a fake Virtuoso. STAMP_PROVEN stands for a release whose
+    skill_selftest stamp check passed; False keeps the default, which waits
+    for that check."""
     cfg = Config()
+    cfg.mirror.stamp_needs_selftest = not stamp_proven
     cfg.set_point("ciw_input", 500, 900)
     cfg.typing.key_delay_s = cfg.typing.newline_delay_s = 0
     cfg.typing.chunk_pause_s = cfg.typing.focus_settle_s = 0
@@ -95,8 +101,9 @@ def test_after_the_window_one_short_call_checks_the_copy(tmp_path) -> None:
     clock.t += mirror.cfg.mirror.trust_s + 1
     result = mirror.read("demo_lib", "ota")
     assert _syncs(virtuoso)[-1].endswith('"schematic" 1)')    # the version held
-    assert virtuoso.lines == ["MIRROR same 1"]                # all that came back
+    assert virtuoso.lines == ["MIRROR same 1 stamp"]          # all that came back
     assert result.mirror["answer"] == "same" and result.mirror["checked_s_ago"] == 0.0
+    assert result.mirror["checked_by"] == "stamp"
     assert result.lines == virtuoso.netlist("demo_lib", "ota")
 
 
@@ -235,22 +242,32 @@ def test_an_answer_is_a_copy_not_the_kept_lines(tmp_path) -> None:
     assert mirror.read("demo_lib", "ota").lines == virtuoso.netlist("demo_lib", "ota")
 
 
+def _body(name: str) -> str:
+    start = AGENT_IL.index(f"procedure( {name}(")
+    return AGENT_IL[start:AGENT_IL.index("\nprocedure(", start + 1)]
+
+
 def test_agent_il_reads_through_one_procedure_for_both(tmp_path) -> None:
-    """ag_getSch and ag_schSync must print the same text, so both call ag_schLines."""
-    for name in ("ag_getSch", "ag_schSync"):
-        start = AGENT_IL.index(f"procedure( {name}(")
-        body = AGENT_IL[start:AGENT_IL.index("\nprocedure(", start + 1)]
-        assert "ag_schLines(lib cell view)" in body, name
+    """A plain read and a mirror check must print the same text, so both go
+    through ag_schLines (a cell) or ag_instLines (an instance)."""
+    assert "ag_schLines(lib cell view)" in _body("ag_getSch")
+    assert "ag_instLines(lib cell inst view)" in _body("ag_getInst")
+    check = _body("ag_mirrorCheck")
+    assert "ag_schLines(lib cell view)" in check
+    assert "ag_instLines(lib cell inst view)" in check
+    assert "ag_mirrorCheck(" in _body("ag_schSync") and "ag_mirrorCheck(" in _body("ag_instSync")
     assert re.search(r'ag_mirror = makeTable\("ag_mirror" nil\)', AGENT_IL)
 
 
 def test_the_mirror_setting_is_saved_and_loaded(tmp_path) -> None:
     cfg = Config()
     cfg.mirror.trust_s = 2.5
+    cfg.mirror.stamp_s = 30.0
     cfg.mirror.enabled = False
     path = cfg.save(tmp_path / "config.json")
     loaded = Config.load(path)
     assert loaded.mirror.trust_s == 2.5 and loaded.mirror.enabled is False
+    assert loaded.mirror.stamp_s == 30.0
 
 
 # -- through the tools -------------------------------------------------------
@@ -303,3 +320,227 @@ def test_the_trusted_tools_are_tools_and_none_of_them_writes() -> None:
         "vnc_click",
     }
     assert writers <= registered and not (srv.MIRROR_KEEPS & writers)
+
+
+# -- the change stamp (agent.il 1.4.0) ----------------------------------------
+def _modes(virtuoso: FakeVirtuoso) -> list[str]:
+    """How each check asked Virtuoso to check: its mode argument, if any."""
+    out = []
+    for call in virtuoso.calls:
+        if call.startswith(("ag_schSync(", "ag_instSync(")):
+            m = re.search(r'(\d+)(?: "(\w+)")?\)$', call)
+            out.append(m.group(2) or "-")
+    return out
+
+
+def test_a_check_the_stamp_answers_does_not_read_the_cell(tmp_path) -> None:
+    mirror, virtuoso, clock, _ = rig(tmp_path)
+    mirror.read("demo_lib", "ota")
+    assert virtuoso.cell_reads == 1
+    for _ in range(3):
+        clock.t += mirror.cfg.mirror.trust_s + 1
+        assert mirror.read("demo_lib", "ota").mirror["checked_by"] == "stamp"
+    assert virtuoso.cell_reads == 1                          # three checks, no read
+    assert mirror.checked_by == {"stamp": 3, "read": 1}
+    assert _modes(virtuoso) == ["-", "-", "-", "-"]           # 1.4.0 uses the stamp by itself
+
+
+def test_the_stamp_answers_for_stamp_s_then_the_cell_is_compared_again(tmp_path) -> None:
+    mirror, virtuoso, clock, _ = rig(tmp_path)
+    mirror.cfg.mirror.stamp_s = 30.0
+    mirror.read("demo_lib", "ota")                            # compared at t
+    clock.t += 15
+    assert mirror.read("demo_lib", "ota").mirror["checked_by"] == "stamp"
+    clock.t += 16                                             # 31 s since compared
+    again = mirror.read("demo_lib", "ota")
+    assert again.mirror["checked_by"] == "read" and _modes(virtuoso)[-1] == "read"
+    assert virtuoso.cell_reads == 2
+    clock.t += 11                                             # compared 11 s ago
+    assert mirror.read("demo_lib", "ota").mirror["checked_by"] == "stamp"
+
+
+def test_fresh_reads_the_cell_whatever_the_stamp_says(tmp_path) -> None:
+    mirror, virtuoso, _, _ = rig(tmp_path)
+    mirror.read("demo_lib", "ota")
+    result = mirror.read("demo_lib", "ota", fresh=True)
+    assert result.mirror["answer"] == "same" and result.mirror["checked_by"] == "read"
+    assert _modes(virtuoso) == ["-", "read"] and virtuoso.cell_reads == 2
+
+
+def test_a_stamp_s_of_zero_reads_the_cell_at_every_check(tmp_path) -> None:
+    mirror, virtuoso, clock, _ = rig(tmp_path)
+    mirror.cfg.mirror.stamp_s = 0
+    for _ in range(3):
+        mirror.read("demo_lib", "ota")
+        clock.t += mirror.cfg.mirror.trust_s + 1
+    assert mirror.stamp_off_reason == "mirror.stamp_s is 0"
+    assert _modes(virtuoso) == ["-", "read", "read"] and mirror.checked_by["stamp"] == 0
+
+
+def test_a_record_that_refuses_the_stamp_makes_every_check_read(tmp_path) -> None:
+    from bifrost_mcp.selftest import Gate
+
+    mirror, virtuoso, clock, _ = rig(tmp_path)
+    mirror.read("demo_lib", "ota")
+    mirror.api.ciw.gate = Gate("IC-test", broken={"ag_viewStamp": {
+        "state": "broken", "why": ["its behaviour check 'stamp' failed: modified flag not seen"]}})
+    clock.t += mirror.cfg.mirror.trust_s + 1
+    result = mirror.read("demo_lib", "ota")
+    assert result.mirror["checked_by"] == "read" and _modes(virtuoso)[-1] == "read"
+    assert "modified flag not seen" in mirror.stamp_off_reason
+    assert mirror.enabled                                     # the mirror itself stays on
+
+
+def test_by_default_the_stamp_waits_for_the_self_test_on_this_release(tmp_path) -> None:
+    """Until skill_selftest's stamp check has passed on this release, with
+    this agent.il, every check reads the cell; then the stamp answers."""
+    from bifrost_mcp import selftest
+    from bifrost_mcp.selftest import Gate
+
+    mirror, virtuoso, clock, _ = rig(tmp_path, stamp_proven=False)
+    assert Config().mirror.stamp_needs_selftest is True
+    mirror.read("demo_lib", "ota")
+    for _ in range(2):
+        clock.t += mirror.cfg.mirror.trust_s + 1
+        assert mirror.read("demo_lib", "ota").mirror["checked_by"] == "read"
+    assert "skill_selftest" in mirror.stamp_off_reason
+    assert _modes(virtuoso) == ["-", "read", "read"] and virtuoso.cell_reads == 3
+
+    deps, agent_hash, _ = selftest.agent_dependencies()
+    stamp_procs = dict((n, p) for n, p, _ in selftest.PROBES)["stamp"]
+    record = {"release": "IC-test", "agent": {"hash": agent_hash},
+              "probes": [{"name": "stamp", "ok": True, "procedures": list(stamp_procs)}]}
+    mirror.api.ciw.gate = Gate.from_record(record, deps, agent_hash)
+    assert "ag_viewStamp" in mirror.api.ciw.gate.works and mirror.stamp_off_reason is None
+    clock.t += mirror.cfg.mirror.trust_s + 1
+    assert mirror.read("demo_lib", "ota").mirror["checked_by"] == "stamp"
+    assert virtuoso.cell_reads == 3
+
+    other = {**record, "agent": {"hash": "another agent.il"}}
+    mirror.api.ciw.gate = Gate.from_record(other, deps, agent_hash)
+    assert "skill_selftest" in mirror.stamp_off_reason        # a check with another agent.il
+
+
+def test_a_stamp_answer_to_a_wanted_read_is_asked_again(tmp_path) -> None:
+    """An agent.il 1.4.0 loaded behind the session's back is not sent the
+    mode, takes the check by stamp, and is asked again, saying read."""
+    mirror, virtuoso, _, _ = rig(tmp_path)
+    mirror.read("demo_lib", "ota")
+    mirror.modes = False                       # as if 1.3.0 had answered so far
+    result = mirror.read("demo_lib", "ota", fresh=True)
+    assert result.mirror["checked_by"] == "read" and _modes(virtuoso) == ["-", "-", "read"]
+    assert virtuoso.cell_reads == 2 and mirror.modes
+
+
+def test_an_agent_il_1_3_0_checks_by_reading_and_is_never_sent_a_mode(tmp_path) -> None:
+    mirror, virtuoso, clock, _ = rig(tmp_path, FakeVirtuoso(old_sync=True))
+    mirror.read("demo_lib", "ota")
+    clock.t += mirror.cfg.mirror.trust_s + 1
+    same = mirror.read("demo_lib", "ota")
+    fresh = mirror.read("demo_lib", "ota", fresh=True)
+    assert virtuoso.lines == ["MIRROR same 1"]
+    assert same.mirror["checked_by"] == fresh.mirror["checked_by"] == "read"
+    assert _modes(virtuoso) == ["-", "-", "-"] and not mirror.modes
+    assert mirror.enabled and virtuoso.cell_reads == 3
+
+
+def test_a_mode_is_sent_only_once_agent_il_has_said_how_it_checks(tmp_path) -> None:
+    mirror, virtuoso, _, _ = rig(tmp_path)
+    assert not mirror.modes
+    mirror.read("demo_lib", "ota", fresh=True)                # nothing held yet: no mode
+    assert mirror.modes and _modes(virtuoso) == ["-"]
+    mirror.read("demo_lib", "ota", fresh=True)
+    assert _modes(virtuoso) == ["-", "read"]
+    mirror.reset()                                            # load_skill: maybe another
+    assert not mirror.modes
+
+
+# -- get_instance ---------------------------------------------------------------
+def _inst_syncs(virtuoso: FakeVirtuoso) -> list[str]:
+    return [c for c in virtuoso.calls if c.startswith("ag_instSync(")]
+
+
+def test_an_instance_is_kept_and_answered_from_its_copy(tmp_path) -> None:
+    mirror, virtuoso, clock, _ = rig(tmp_path)
+    first = mirror.read_instance("demo_lib", "ota", "M1")
+    assert first.ok and first.lines == virtuoso.instance("M1")
+    assert first.mirror == {"answer": "read", "version": 1, "kept": True}
+    assert _inst_syncs(virtuoso) == [
+        f'ag_instSync("{mirror.key}" "demo_lib" "ota" "M1" "schematic" 0 "stamp")']
+    calls = len(virtuoso.calls)
+    clock.t += 2
+    again = mirror.read_instance("demo_lib", "ota", "M1")
+    assert len(virtuoso.calls) == calls and again.mirror["answer"] == "copy"
+    assert again.lines == first.lines
+    assert mirror.instance_answers == {"copy": 1, "same": 0, "read": 1, "plain": 0}
+    assert mirror.answers == {"copy": 0, "same": 0, "read": 0, "plain": 0}
+
+
+def test_an_instance_change_shows_at_the_next_check(tmp_path) -> None:
+    mirror, virtuoso, clock, _ = rig(tmp_path)
+    mirror.read_instance("demo_lib", "ota", "M2")
+    clock.t += mirror.cfg.mirror.trust_s + 1
+    assert mirror.read_instance("demo_lib", "ota", "M2").mirror["checked_by"] == "stamp"
+    virtuoso.devices["M2"]["l"] = "240n"                      # the designer's edit
+    clock.t += mirror.cfg.mirror.trust_s + 1
+    after = mirror.read_instance("demo_lib", "ota", "M2")
+    assert after.mirror == {"answer": "read", "version": 2, "kept": True}
+    assert "P l = 240n" in after.lines
+
+
+def test_a_cell_and_its_instances_are_separate_copies(tmp_path) -> None:
+    mirror, virtuoso, _, _ = rig(tmp_path)
+    mirror.read("demo_lib", "ota")
+    mirror.read_instance("demo_lib", "ota", "M1")
+    mirror.read_instance("demo_lib", "ota", "M5")
+    assert set(mirror.copies) == {("demo_lib", "ota", "schematic"),
+                                  ("demo_lib", "ota", "schematic", "M1"),
+                                  ("demo_lib", "ota", "schematic", "M5")}
+    assert len(virtuoso.mirror) == 3
+    mirror.distrust()                                          # a write: all of them check
+    assert {mirror.read_instance("demo_lib", "ota", "M1").mirror["answer"],
+            mirror.read("demo_lib", "ota").mirror["answer"]} == {"same"}
+
+
+def test_an_instance_that_is_not_there_answers_as_ag_getInst_does(tmp_path) -> None:
+    mirror, _, _, _ = rig(tmp_path)
+    result = mirror.read_instance("demo_lib", "ota", "M9")
+    assert result.status == "ERR" and "no instance named M9" in result.text
+    assert mirror.copies == {} and mirror.instances_enabled
+
+
+def test_an_agent_il_without_ag_instSync_reads_instances_as_before(tmp_path) -> None:
+    mirror, virtuoso, _, _ = rig(tmp_path, FakeVirtuoso(old_sync=True))
+    first = mirror.read_instance("demo_lib", "ota", "M1")
+    assert first.ok and first.lines == virtuoso.instance("M1") and first.mirror is None
+    assert "ag_instSync" in mirror.instance_off_reason
+    assert mirror.enabled and not mirror.instances_enabled    # cells are still mirrored
+    mirror.read_instance("demo_lib", "ota", "M1")
+    names = [c.split("(")[0] for c in virtuoso.calls]
+    assert names == ["ag_instSync", "ag_getInst", "ag_getInst"]   # tried once only
+    assert mirror.read("demo_lib", "ota").mirror["answer"] == "read"
+    mirror.reset()
+    assert mirror.instance_off_reason is None
+
+
+def test_a_write_reads_its_value_back_from_virtuoso_never_from_the_mirror(tmp_path) -> None:
+    mirror, virtuoso, _, _ = rig(tmp_path)
+    mirror.read_instance("agent_scratch", "ota", "M1")
+    result = mirror.api.set_param("agent_scratch", "ota", "M1", "w", "2u", confirm=True)
+    assert result.verification.ok
+    after = virtuoso.calls[virtuoso.calls.index(next(
+        c for c in virtuoso.calls if c.startswith("ag_setParam("))) + 1:]
+    assert [c.split("(")[0] for c in after] == ["ag_getInst"]
+
+
+def test_the_get_instance_tool_answers_from_the_mirror(tools) -> None:
+    srv, mirror, virtuoso, _ = tools
+    first = json.loads(srv.get_instance("demo_lib", "ota", "M1"))
+    assert first["mirror"]["answer"] == "read"
+    calls = len(virtuoso.calls)
+    again = json.loads(srv.get_instance("demo_lib", "ota", "M1"))
+    assert len(virtuoso.calls) == calls and again["mirror"]["answer"] == "copy"
+    checked = json.loads(srv.get_instance("demo_lib", "ota", "M1", fresh=True))
+    assert checked["mirror"]["answer"] == "same" and checked["mirror"]["checked_by"] == "read"
+    srv.resume()                                               # not a read: checks again
+    assert json.loads(srv.get_instance("demo_lib", "ota", "M1"))["mirror"]["answer"] == "same"

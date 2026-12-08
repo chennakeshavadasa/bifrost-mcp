@@ -152,6 +152,8 @@ The schematic mirror: each schematic read, kept on the laptop and checked agains
 |---|---|---|
 | `enabled` | `True` |  |
 | `trust_s` | `10.0` | Seconds a check against Virtuoso is trusted for. 0 checks every read. |
+| `stamp_s` | `60.0` | Seconds a copy may be confirmed by the change stamp alone since Virtuoso last read the cell and compared it. 0 reads the cell at every check (the stamp off). |
+| `stamp_needs_selftest` | `True` | Use the change stamp only on a Virtuoso release whose skill_selftest (behaviour=true) stamp check passed with the loaded agent.il. False uses it wherever agent.il can work it out, until a failed check refuses it; only for a release checked by hand (manual-test-checklist 7u). |
 
 ## `remote`
 

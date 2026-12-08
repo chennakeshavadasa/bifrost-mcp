@@ -356,18 +356,35 @@ class PdkCfg:
 
 @dataclass
 class MirrorCfg:
-    """The schematic mirror: each schematic read, kept on the laptop (mirror.py).
+    """The schematic mirror: each schematic and instance read, kept on the
+    laptop (mirror.py).
 
     A read is answered from the kept copy, with no call to Virtuoso, while
     the copy was checked less than trust_s seconds ago and no tool that
     could change a design has run since; otherwise one short call checks it
     first. A change the designer makes in Virtuoso therefore shows at most
     trust_s seconds late; fresh=true on a read always checks.
+
+    Virtuoso answers a check by the change stamp (agent.il 1.4.0), without
+    reading the cell, only where the stamp shows nothing can have changed,
+    and reads the cell at least every stamp_s seconds per copy. The stamp
+    rests on SKILL that has not been confirmed on every release, so by
+    default it is used only where skill_selftest's stamp check has passed.
     """
 
     enabled: bool = True
     #: Seconds a check against Virtuoso is trusted for. 0 checks every read.
     trust_s: float = 10.0
+    #: Seconds a copy may be confirmed by the change stamp alone since
+    #: Virtuoso last read the cell and compared it. 0 reads the cell at
+    #: every check (the stamp off).
+    stamp_s: float = 60.0
+    #: Use the change stamp only on a Virtuoso release whose skill_selftest
+    #: (behaviour=true) stamp check passed with the loaded agent.il. False
+    #: uses it wherever agent.il can work it out, until a failed check
+    #: refuses it; only for a release checked by hand (manual-test-checklist
+    #: 7u).
+    stamp_needs_selftest: bool = True
 
 
 @dataclass

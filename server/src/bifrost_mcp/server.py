@@ -23,7 +23,7 @@ from . import sos as sos_mod
 from . import transport as transport_mod
 from . import licenses as licenses_mod
 from . import farm as farm_mod
-from .ciw import SkillResult
+from .ciw import SkillResult, skill_string
 from .errors import (CalibrationInvalid, CalibrationMissing, ConnectionLost, NotConnected,
                      PolicyViolation, RateLimited, SkillError, SkillTimeout, StoppedByUser,
                      TypingVerificationFailed, VVError)
@@ -759,7 +759,7 @@ def _selftest_probes(lib: str) -> tuple[list[dict], list[str]]:
     _probe(out, "file", own_file)
     if not _probe(out, "libraries", libraries):
         _skip(out, ["build", "read", "instance", "set_param", "copy", "check", "save",
-                    "symbol", "views", "cells", "properties", "hierarchy"],
+                    "symbol", "views", "cells", "properties", "hierarchy", "mirror", "stamp"],
               f"no verdict: needs {lib} and analogLib in the cds.lib")
         return out, []
 
@@ -771,7 +771,8 @@ def _selftest_probes(lib: str) -> tuple[list[dict], list[str]]:
 
     if not _probe(out, "build", build):
         _skip(out, ["read", "instance", "set_param", "copy", "check", "save", "symbol",
-                    "views", "cells", "properties", "hierarchy"], "the cell was not built")
+                    "views", "cells", "properties", "hierarchy", "mirror", "stamp"],
+              "the cell was not built")
         return out, [f"{lib}/{cell}"]
 
     def read():
@@ -824,10 +825,83 @@ def _selftest_probes(lib: str) -> tuple[list[dict], list[str]]:
         r = skill.get_hierarchy(lib, cell)
         return r.ok and cell in r.text, r.text[:200]
 
+    def sync(key: str, inst: str | None, version: int, mode: str) -> SkillResult:
+        """One mirror check under a test session's own KEY."""
+        names = f"{skill_string(key)} {skill_string(lib)} {skill_string(cell)}"
+        expr = (f'ag_instSync({names} {skill_string(inst)} "schematic" {version} '
+                f'{skill_string(mode)})' if inst else
+                f'ag_schSync({names} "schematic" {version} {skill_string(mode)})')
+        return SESSION.ciw.read_all_pages(SESSION.ciw.run(expr, timeout_s=120.0))
+
+    def mirror():
+        key = "bfst" + secrets.token_hex(6)
+        for inst, plain in (
+                (None, SESSION.ciw.read_all_pages(skill.get_schematic(lib, cell))),
+                ("R0", SESSION.ciw.read_all_pages(skill.get_instance(lib, cell, "R0")))):
+            what = f"instance {inst}" if inst else "the cell"
+            first = sync(key, inst, 0, "read")
+            if first.lines[:1] != ["MIRROR changed 1 read"] or first.lines[1:] != plain.lines:
+                return False, f"the first check of {what} did not send it as a read does: " \
+                              f"{first.text[:200]}"
+            again = sync(key, inst, 1, "read")
+            if again.lines != ["MIRROR same 1 read"]:
+                return False, f"{what}, unchanged, did not check as the same: {again.text[:200]}"
+        return True, ""
+
+    def stamp_info() -> dict[str, str]:
+        r = SESSION.ciw.run(f"ag_stampInfo({skill_string(lib)} {skill_string(cell)})",
+                            timeout_s=60.0)
+        return dict(line.split(" ", 1) for line in r.lines if " " in line)
+
+    def settled() -> dict[str, str]:
+        """Wait for the files to settle (a save just wrote them), at most a few seconds."""
+        seen = stamp_info()
+        for _ in range(int(seen.get("settle", "5") or 5) + 4):
+            if seen.get("stamp") == "t":
+                break
+            time.sleep(1.0)
+            seen = stamp_info()
+        return seen
+
+    def stamp():
+        seen = settled()
+        if seen.get("stamp") != "t":
+            return None, ("no verdict: the stamp is not in use on this Virtuoso ("
+                          + ", ".join(f"{k} {v}" for k, v in seen.items() if k != "STAMP")
+                          + "); every mirror check reads the cell")
+        r = SESSION.ciw.run(f'ag_stampSelfTest({skill_string(lib)} {skill_string(cell)} '
+                            f'"R0" "r" "3k")', timeout_s=120.0)
+        got = dict(line.split(" ", 1) for line in r.lines[1:] if " " in line)
+        if r.status != "OK" or got.get("saved") != "t":
+            return False, f"the stamp's self-test did not run: {r.text[:200]}"
+        if got.get("unsaved_modified") != "t":
+            return False, ("a change not yet saved did not set modifiedButNotSaved, so the "
+                           "stamp cannot see unsaved changes on this Virtuoso")
+        if got.get("unsaved_stamp") != "nil":
+            return False, "the stamp was given while a change was unsaved"
+        if got.get("saved_modified") != "nil":
+            return False, "modifiedButNotSaved stayed set after the save"
+        key = "bfst" + secrets.token_hex(6)
+        settled()
+        first = sync(key, None, 0, "stamp")
+        again = sync(key, None, 1, "stamp")
+        if first.lines[:1] != ["MIRROR changed 1 read"] or again.lines[:1] not in (
+                ["MIRROR same 1 stamp"], ["MIRROR same 1 read"]):
+            return False, f"the checks did not answer as they should: {again.text[:200]}"
+        if again.lines == ["MIRROR same 1 read"]:
+            return None, "no verdict: the stamp did not answer once the files settled"
+        skill.set_param(lib, cell, "R0", "r", "4k", confirm=True)
+        settled()
+        after = sync(key, None, 1, "stamp")
+        if after.lines[:1] != ["MIRROR changed 2 read"] or "r=4k" not in after.text:
+            return False, f"the stamp hid a saved change: {after.text[:200]}"
+        return True, ""
+
     for name, check_fn in (("read", read), ("instance", instance), ("set_param", set_param),
                            ("copy", copy_it), ("check", check), ("save", save),
                            ("symbol", symbol), ("views", views), ("cells", cells),
-                           ("properties", properties), ("hierarchy", hierarchy)):
+                           ("properties", properties), ("hierarchy", hierarchy),
+                           ("mirror", mirror), ("stamp", stamp)):
         _probe(out, name, check_fn)
     return out, [f"{lib}/{cell}", f"{lib}/{copy}"]
 
@@ -1027,7 +1101,8 @@ def get_schematic(lib: str, cell: str, view: str = "schematic",
     is under mirror.trust_s seconds old (10 by default) and no tool that
     could change a design has run since; otherwise one short call checks it
     first. The "mirror" field says which, and how old the check is. Pass
-    fresh=true to check now, e.g. after the designer says they changed it.
+    fresh=true to check now, e.g. after the designer says they changed it;
+    the check then reads the cell rather than trusting its change stamp.
     """
     if all_pages:
         return _result(SESSION.mirror.read(lib, cell, view, fresh=fresh))
@@ -1036,10 +1111,18 @@ def get_schematic(lib: str, cell: str, view: str = "schematic",
 
 @mcp.tool()
 @guarded
-def get_instance(lib: str, cell: str, inst: str, view: str = "schematic") -> str:
+def get_instance(lib: str, cell: str, inst: str, view: str = "schematic",
+                 fresh: bool = False) -> str:
     """Every CDF parameter of one instance, not just the whitelisted ones that
-    appear in a schematic dump. Use this before changing anything."""
-    return _result(SESSION.skill.get_instance(lib, cell, inst, view))
+    appear in a schematic dump. Use this before changing anything.
+
+    Kept in the schematic mirror as get_schematic's reads are: answered from
+    the copy, with no call to Virtuoso, while its last check is under
+    mirror.trust_s seconds old and no tool that could change a design has
+    run since; otherwise one short call checks it first. The "mirror" field
+    says which. Pass fresh=true to check now; the check then reads the cell.
+    """
+    return _result(SESSION.mirror.read_instance(lib, cell, inst, view, fresh=fresh))
 
 
 @mcp.tool()

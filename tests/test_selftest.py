@@ -356,13 +356,17 @@ def test_records_survive_a_restart(tmp_path) -> None:
 class FakeLab:
     """The session's calls, answering as a Virtuoso of RELEASE would."""
 
-    def __init__(self, deps, *, copy_works=True, defined=None):
+    def __init__(self, deps, *, copy_works=True, defined=None, stamp="works"):
         self.deps, self.copy_works = deps, copy_works
         self.defined = {f: "Y" for f in deps.external}
         self.defined.update(defined or {})
         self.cells: dict[str, list[str]] = {}
         self.calls: list[str] = []
         self.files: dict[str, str] = {}
+        #: The change stamp on this Virtuoso: "works"; "off" (never in use);
+        #: "blind" (cannot see an unsaved change); "stale" (hides a saved one).
+        self.stamp = stamp
+        self.mirror: dict[str, tuple[int, list[str]]] = {}
 
     # SESSION.ciw.run
     def run(self, expr, *, gated=True, **_):
@@ -373,7 +377,37 @@ class FakeLab:
             names = re.search(r'parseString\("([^"]*)"\)', expr).group(1).split()
             return SkillResult("t", "OK", lines=['"' + "".join(
                 self.defined.get(n, "N") for n in names) + '"'])
+        if m := re.match(r'ag_(sch|inst)Sync\("(\w+)" "(\w+)" "(\w+)" (?:"(\w+)" )?'
+                         r'"schematic" (\d+) "(\w+)"\)$', expr):
+            kind, key, lib, cell, inst, ver, mode = m.groups()
+            lines = (FakeSkill(self).get_instance(lib, cell, inst).lines if kind == "inst"
+                     else self.cells[f"{lib}/{cell}"])
+            return SkillResult("t", "OK", lines=self._sync(f"{key} {lib}/{cell} {inst}",
+                                                           int(ver), mode, lines))
+        if m := re.match(r'ag_stampInfo\("(\w+)" "(\w+)"\)$', expr):
+            return SkillResult("t", "OK", lines=[
+                f"STAMP {m.group(1)}/{m.group(2)}/schematic", "proof t", "open t",
+                "modified nil", "files 2", "age 9", "settle 5",
+                f"stamp {'nil' if self.stamp == 'off' else 't'}", "on_disk t"])
+        if m := re.match(r'ag_stampSelfTest\("(\w+)" "(\w+)" "R0" "r" "(\w+)"\)$', expr):
+            FakeSkill(self).set_param(m.group(1), m.group(2), "R0", "r", m.group(3))
+            blind = self.stamp == "blind"
+            return SkillResult("t", "OK", lines=[
+                "STAMPTEST", "set t", f"unsaved_modified {'nil' if blind else 't'}",
+                f"unsaved_stamp {'t' if blind else 'nil'}", "saved t", "saved_modified nil"])
         raise AssertionError(f"unexpected SKILL: {expr}")
+
+    def _sync(self, slot, ver, mode, lines):
+        """agent.il's ag_mirrorCheck, with this Virtuoso's stamp."""
+        held = self.mirror.get(slot)
+        if mode != "read" and self.stamp in ("works", "stale") and held and held[0] == ver \
+                and (held[1] == lines or self.stamp == "stale"):
+            return [f"MIRROR same {ver} stamp"]
+        if held and held[0] == ver and held[1] == lines:
+            return [f"MIRROR same {ver} read"]
+        version = held[0] + 1 if held else 1
+        self.mirror[slot] = (version, list(lines))
+        return [f"MIRROR changed {version} read", *lines]
 
     def run_command(self, command, **_):
         from types import SimpleNamespace
@@ -430,6 +464,9 @@ class FakeSkill:
         lines.append("PINS " + " ".join(f"{w[1]}:{w[2]}" for w in pins))
         self.lab.cells[f"{lib}/{cell}"] = lines
         return self._r(f"CELL {lib}/{cell}", "saved")
+
+    def get_schematic(self, lib, cell, view="schematic"):
+        return self._r(*self.lab.cells[f"{lib}/{cell}"])
 
     def get_instance(self, lib, cell, inst, view="schematic"):
         line = next(x for x in self.lab.cells[f"{lib}/{cell}"] if x.startswith(f"I {inst} "))
@@ -540,9 +577,43 @@ def test_the_behaviour_checks_pass_on_a_virtuoso_that_works(lab) -> None:
     assert "stay in the scratch library" in out["cells_left"]
     (built,) = [c for c in srv.fake.cells if not c.endswith("_cp")]
     assert built.startswith("agent_scratch/bf_selftest_")
+    # The change stamp is used from now on, on this release with this agent.il.
+    assert "ag_viewStamp" in srv.SESSION.ciw.gate.works
+    assert srv.SESSION.mirror.stamp_off_reason is None
     # A later quick re-check keeps this evidence.
     again = json.loads(srv.skill_selftest())
     assert again["summary"]["probes"]["passed"] == len(st.PROBES)
+    assert srv.SESSION.mirror.stamp_off_reason is None
+
+
+def test_a_stamp_that_cannot_see_unsaved_changes_is_refused(lab) -> None:
+    """The mirror stays; every check reads the cell instead of trusting the stamp."""
+    srv = lab(stamp="blind")
+    out = json.loads(srv.skill_selftest(behaviour=True, confirm=True))
+    (stamp,) = [p for p in out["behaviour"] if p["name"] == "stamp"]
+    assert stamp["ok"] is False and "modifiedButNotSaved" in stamp["detail"]
+    assert "ag_viewStamp" in out["broken"] and "ag_schSync" not in out["broken"]
+    assert "every mirror check reads the cell" in out["broken"]["ag_viewStamp"]["instead"]
+    assert "modifiedButNotSaved" in srv.SESSION.mirror.stamp_off_reason
+
+
+def test_a_stamp_that_hides_a_saved_change_is_refused(lab) -> None:
+    srv = lab(stamp="stale")
+    out = json.loads(srv.skill_selftest(behaviour=True, confirm=True))
+    (stamp,) = [p for p in out["behaviour"] if p["name"] == "stamp"]
+    assert stamp["ok"] is False and "hid a saved change" in stamp["detail"]
+    assert "ag_viewStamp" in out["broken"]
+
+
+def test_a_stamp_not_in_use_is_no_verdict(lab, monkeypatch) -> None:
+    srv = lab(stamp="off")
+    monkeypatch.setattr(srv.time, "sleep", lambda s: None)
+    out = json.loads(srv.skill_selftest(behaviour=True, confirm=True))
+    (stamp,) = [p for p in out["behaviour"] if p["name"] == "stamp"]
+    assert stamp["ok"] is None and "not in use" in stamp["detail"]
+    assert not out["broken"]
+    # Nothing refuses it, and nothing confirmed it: checks keep reading the cell.
+    assert "skill_selftest" in srv.SESSION.mirror.stamp_off_reason
 
 
 def test_a_copy_that_fails_is_found_and_copy_cell_rebuilds_instead(lab) -> None:

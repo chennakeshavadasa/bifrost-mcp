@@ -83,6 +83,12 @@ PROBES: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ("properties", ("ag_getProps",), "read the cellview's properties"),
     ("hierarchy", ("ag_getHier", "ag_hierWalk"), "walk the cell's hierarchy"),
     ("file", ("ag_cat",), "read agent.il's own first lines back"),
+    ("mirror", ("ag_schSync", "ag_instSync", "ag_mirrorCheck", "ag_instLines"),
+     "check the cell and one instance against copies kept for a test session, reading each"),
+    ("stamp", ("ag_viewStamp", "ag_viewFiles", "ag_cvOpenNow", "ag_markSaved", "ag_stampInfo",
+               "ag_stampSelfTest"),
+     "the change stamp: off while a change is unsaved, answers once the files settle, "
+     "and ends at a saved change"),
 )
 
 #: What to do instead when a procedure is refused.
@@ -94,6 +100,9 @@ WORKAROUNDS = {
     "ag_setParam": "set the value in Virtuoso's Edit Object Properties form, then confirm it "
                    "with get_instance",
     "ag_checkAndSave": "check and save from the schematic editor's menu",
+    "ag_schSync": "nothing to do: reads go straight to ag_getSch, the mirror turned off",
+    "ag_instSync": "nothing to do: get_instance reads ag_getInst directly",
+    "ag_viewStamp": "nothing to do: every mirror check reads the cell instead",
 }
 DEFAULT_WORKAROUND = ("do this step by hand in Virtuoso; after a Virtuoso or Bifrost update, "
                       "run skill_selftest again")
@@ -625,6 +634,10 @@ class Gate:
     release: str
     broken: dict[str, dict] = field(default_factory=dict)     # procedure -> assessment
     missing: set[str] = field(default_factory=set)            # functions
+    #: Procedures whose behaviour check passed on this release with the
+    #: loaded agent.il. The mirror uses the change stamp only when
+    #: ag_viewStamp is among them (mirror.stamp_needs_selftest).
+    works: set[str] = field(default_factory=set)
 
     @classmethod
     def from_record(cls, record: dict, deps: Dependencies, agent_hash: str) -> Gate:
@@ -633,6 +646,7 @@ class Gate:
             record.get("release", "?"),
             {p: a for p, a in found.items() if a["state"] == "broken"},
             {f for f, e in record.get("functions", {}).items() if e.get("status") == MISSING},
+            {p for p, a in found.items() if a["state"] == "works"},
         )
 
     def vet(self, expr: str) -> None:

@@ -196,11 +196,17 @@ Copy schematic and symbol into a scratch library so edits are safe.
 > from a manifest instead: the same devices, parameters, connections and
 > pins, read back and compared, on a sheet laid out afresh.
 
-### `get_instance(lib: str, cell: str, inst: str, view?: str)`
+### `get_instance(lib: str, cell: str, inst: str, view?: str, fresh?: bool)`
 
 Every CDF parameter of one instance, not just the whitelisted ones that
 
 > appear in a schematic dump. Use this before changing anything.
+> >
+> Kept in the schematic mirror as get_schematic's reads are: answered from
+> the copy, with no call to Virtuoso, while its last check is under
+> mirror.trust_s seconds old and no tool that could change a design has
+> run since; otherwise one short call checks it first. The "mirror" field
+> says which. Pass fresh=true to check now; the check then reads the cell.
 
 ### `get_schematic(lib: str, cell: str, view?: str, all_pages?: bool, fresh?: bool)`
 
@@ -211,7 +217,8 @@ Dump a schematic: one line per instance, with parameters and nets.
 > is under mirror.trust_s seconds old (10 by default) and no tool that
 > could change a design has run since; otherwise one short call checks it
 > first. The "mirror" field says which, and how old the check is. Pass
-> fresh=true to check now, e.g. after the designer says they changed it.
+> fresh=true to check now, e.g. after the designer says they changed it;
+> the check then reads the cell rather than trusting its change stamp.
 
 ### `list_cells(lib: str, pattern?: str | None)`
 
