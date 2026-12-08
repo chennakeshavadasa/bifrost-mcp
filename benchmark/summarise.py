@@ -1810,13 +1810,42 @@ tools from several threads at once was not tried.{closed_limits}"""
 
 
 # ------------------------------------------------------------ the schematic mirror
-#: Each way of reading in the mirror's review, in the order the picture and
-#: the table show them.
-MIRROR_LANES = (("Bifrost", "mirror"), ("Bifrost", "mirror, every read checked"),
+#: Each way of reading the cell in the mirror's review, in the order the
+#: table shows them; then the same review of one instance (get_instance).
+MIRROR_LANES = (("Bifrost", "mirror"), ("Bifrost", "mirror, stamp not confirmed"),
+                ("Bifrost", "mirror, every read checked"),
+                ("Bifrost", "mirror, every read checked, stamp not confirmed"),
+                ("Bifrost", "no mirror"), ("virtuoso-bridge-lite", "each read"),
+                ("skillbridge", "each read"),
+                ("Bifrost", "instance, mirror"), ("Bifrost", "instance, no mirror"),
+                ("virtuoso-bridge-lite", "instance, each read"),
+                ("skillbridge", "instance, each read"))
+#: The lanes each panel of the figure shows. The stamp does not change the
+#: stand-in's times (it answers at once), so the times are shown once, with
+#: it confirmed; the middle panel counts what it changes, Virtuoso's reads.
+MIRROR_TIMED = (("Bifrost", "mirror"), ("Bifrost", "mirror, every read checked"),
                 ("Bifrost", "no mirror"), ("virtuoso-bridge-lite", "each read"),
                 ("skillbridge", "each read"))
-MIRROR_WAYS = {"mirror": "mirror on", "mirror, every read checked": "every read checked",
-               "no mirror": "mirror off", "each read": "keeps nothing"}
+MIRROR_COUNTED = ("mirror", "mirror, stamp not confirmed", "mirror, every read checked",
+                  "mirror, every read checked, stamp not confirmed", "no mirror")
+MIRROR_INSTANCE = (("Bifrost", "instance, mirror"), ("Bifrost", "instance, no mirror"),
+                   ("virtuoso-bridge-lite", "instance, each read"),
+                   ("skillbridge", "instance, each read"))
+MIRROR_WAYS = {"mirror": "mirror on",
+               "mirror, stamp not confirmed": "mirror on, stamp not confirmed",
+               "mirror, every read checked": "every read checked",
+               "mirror, every read checked, stamp not confirmed":
+                   "every read checked, stamp not confirmed",
+               "no mirror": "mirror off", "each read": "keeps nothing",
+               "instance, mirror": "mirror on", "instance, no mirror": "mirror off",
+               "instance, each read": "keeps nothing"}
+#: The middle panel's labels: every lane there is Bifrost's.
+MIRROR_COUNT_LABELS = {"mirror": "mirror on, stamp confirmed",
+                       "mirror, stamp not confirmed": "mirror on, stamp not confirmed",
+                       "mirror, every read checked": "every read checked, stamp confirmed",
+                       "mirror, every read checked, stamp not confirmed":
+                           "every read checked, not confirmed",
+                       "no mirror": "mirror off"}
 #: How Bifrost answered a read, as the mirror reports it ("plain": the mirror off).
 MIRROR_ANSWERS = (("copy", "mirror", "from the copy, no call"),
                   ("same", "mirror", "checked, unchanged: one line back"),
@@ -1850,6 +1879,13 @@ def _ms_fine(x: float) -> str:
     return f"{x:.3f}" if x < 0.1 else _ms(x)
 
 
+def _in_virtuoso(r: dict) -> str:
+    """How many times Virtuoso read the cell in a review (a range if the
+    repeats differed)."""
+    got = r.get("virtuoso_reads")
+    return f"{got[0]} to {got[-1]}" if isinstance(got, list) else str(got)
+
+
 def mirror_rows(m: dict) -> list[dict]:
     rows = []
     for c in m["conditions"]:
@@ -1857,37 +1893,26 @@ def mirror_rows(m: dict) -> list[dict]:
             r = _mirror_row(m, c["rtt_ms"], tool, way)
             if not r:
                 continue
-            a = r["answers"]
-            rows.append({"rtt_ms": r["rtt_ms"], "tool": tool, "way": way, "how": r["how"],
+            a, by = r["answers"], r.get("checked_by", {})
+            rows.append({"rtt_ms": r["rtt_ms"], "tool": tool, "way": way,
+                         "reads_what": r.get("what", "cell"), "how": r["how"],
                          "reads": r["reads"], "from_copy": a.get("copy", 0),
                          "checked_unchanged": a.get("same", 0),
+                         "checked_by_stamp": by.get("stamp", 0),
+                         "checked_by_reading": by.get("read", 0),
                          "read_whole": a.get("read", 0) + a.get("plain", 0),
+                         "reads_in_virtuoso": _in_virtuoso(r),
                          "calls": r["calls"], "answer_bytes": r["answer_bytes"],
                          "n": r["n"], "median_ms": r["median_ms"], "min_ms": r["min_ms"],
                          "max_ms": r["max_ms"], "errors": r["errors"]})
     return rows
 
 
-def mirror_figure(m: dict, path: Path) -> None:
-    """The review over the delayed link, a bar per way of reading; then one
-    read, by how Bifrost answered it."""
-    far, s, cell = _mirror_far(m), m["session"], m["cell"]
-    reads = s["turns"] * s["reads_per_turn"]
+def _mirror_bars(body: list[str], desc: list[str], m: dict, far: int, y: float,
+                 lanes, prefix: str) -> float:
+    """A panel of the review's times, a bar per tool and way; returns the y below it."""
     left, way_x, base, bar_max = 16, 168, 300, 200
-    title = f"Reading one cell again and again, over a {far} ms round trip"
-    body = [f"<text x='{left}' y='30' font-size='17' font-weight='bold' fill='{INK}'>"
-            f"{_esc(title)}</text>",
-            f"<text x='{left}' y='52' fill='{INK_2}'>A review of {s['turns']} turns, "
-            f"{s['reads_per_turn']} reads of a {cell['bytes'] / 1e3:.0f} kB cell in each: "
-            f"{reads} reads. Median of {m['repeats']} runs. Shorter is faster.</text>",
-            f"<text x='{left}' y='70' fill='{INK}'>Against a stand-in Virtuoso, not a real "
-            "one.</text>"]
-    desc = []
-    y = 108
-    body.append(f"<text x='{left}' y='{y}' font-weight='bold' fill='{INK}'>The whole review"
-                f"<tspan font-weight='normal' fill='{INK_2}'>: the {reads} reads' time, added "
-                "up</tspan></text>")
-    lanes = [lane for lane in MIRROR_LANES if _mirror_row(m, far, *lane)]
+    lanes = [lane for lane in lanes if _mirror_row(m, far, *lane)]
     top_v = max(_mirror_row(m, far, *lane)["median_ms"] for lane in lanes)
     body.append(f"<line x1='{base}' x2='{base}' y1='{y + 8}' y2='{y + 8 + 24 * len(lanes)}' "
                 f"stroke='{HAIR}'/>")
@@ -1903,41 +1928,78 @@ def mirror_figure(m: dict, path: Path) -> None:
                     f"{MIRROR_WAYS[way]}</text>")
         length = max(3.0, bar_max * v / top_v)
         extra = f", {r['calls']} calls, {_size(r['answer_bytes'])}"
-        tip = f"{tool}, {MIRROR_WAYS[way]}: {_ms(v)} ms{extra}"
+        tip = f"{prefix}, {tool}, {MIRROR_WAYS[way]}: {_ms(v)} ms{extra}"
         body.append(f"<path d='{_rounded_bar(base, cy - 7, length)}' "
                     f"fill='{TOOL_COLOURS[tool]}'><title>{_esc(tip)}</title></path>")
         body.append(f"<text x='{base + length + 8:.1f}' y='{cy + 4.5:.1f}' fill='{INK}'>"
                     f"{_ms(v)} ms<tspan fill='{INK_2}'>{_esc(extra)}</tspan></text>")
-        desc.append(f"The whole review, {tip}")
-    y += 8 + 24 * len(lanes) + 34
-    body.append(f"<text x='{left}' y='{y}' font-weight='bold' fill='{INK}'>One read, by how "
-                f"Bifrost answered it<tspan font-weight='normal' fill='{INK_2}'>: median of "
-                "every such read</tspan></text>")
-    kinds = [(k, w, label, _per_read(m, far, k, w)) for k, w, label in MIRROR_ANSWERS]
-    kinds = [x for x in kinds if x[3] is not None]
-    top_k = max(v for *_, v in kinds)
-    body.append(f"<line x1='{base}' x2='{base}' y1='{y + 8}' y2='{y + 8 + 24 * len(kinds)}' "
+        desc.append(tip)
+    return y + 8 + 24 * len(lanes) + 34
+
+
+def mirror_figure(m: dict, path: Path) -> None:
+    """The review of one cell over the delayed link, a bar per way of
+    reading; how many times Virtuoso itself read the cell; the same review
+    of one instance."""
+    far, s, cell, inst = _mirror_far(m), m["session"], m["cell"], m["instance"]
+    reads = s["turns"] * s["reads_per_turn"]
+    left = 16
+    title = f"Reading one cell again and again, over a {far} ms round trip"
+    body = [f"<text x='{left}' y='30' font-size='17' font-weight='bold' fill='{INK}'>"
+            f"{_esc(title)}</text>",
+            f"<text x='{left}' y='52' fill='{INK_2}'>A review of {s['turns']} turns, "
+            f"{s['reads_per_turn']} reads of a {cell['bytes'] / 1e3:.0f} kB cell in each: "
+            f"{reads} reads. Median of {m['repeats']} runs. Shorter is faster.</text>",
+            f"<text x='{left}' y='70' fill='{INK}'>Against a stand-in Virtuoso, not a real "
+            "one.</text>"]
+    desc: list[str] = []
+    y = 108
+    body.append(f"<text x='{left}' y='{y}' font-weight='bold' fill='{INK}'>The whole review"
+                f"<tspan font-weight='normal' fill='{INK_2}'>: the {reads} reads' time, added "
+                "up</tspan></text>")
+    y = _mirror_bars(body, desc, m, far, y, MIRROR_TIMED, "The whole review")
+
+    body.append(f"<text x='{left}' y='{y}' font-weight='bold' fill='{INK}'>Reads of the cell "
+                f"in Virtuoso<tspan font-weight='normal' fill='{INK_2}'>: in the review, "
+                "as the stand-in counted them</tspan></text>")
+    base, bar_max = 330, 200
+    counted = [way for way in MIRROR_COUNTED if _mirror_row(m, far, "Bifrost", way)]
+    body.append(f"<line x1='{base}' x2='{base}' y1='{y + 8}' y2='{y + 8 + 24 * len(counted)}' "
                 f"stroke='{HAIR}'/>")
-    for j, (_kind, _way, label, v) in enumerate(kinds):
+    for j, way in enumerate(counted):
         cy = y + 20 + j * 24
-        body.append(f"<text x='{left}' y='{cy + 4.5:.1f}' fill='{INK}'>{_esc(label)}</text>")
-        length = max(3.0, bar_max * v / top_k)
-        tip = f"One read, {label}: {_ms_fine(v)} ms"
+        r = _mirror_row(m, far, "Bifrost", way)
+        got = r["virtuoso_reads"]
+        v = max(got) if isinstance(got, list) else got
+        label = MIRROR_COUNT_LABELS[way]
+        body.append(f"<text x='{left}' y='{cy + 4.5:.1f}' fill='{INK_2}'>{_esc(label)}</text>")
+        length = max(3.0, bar_max * v / reads)
+        tip = f"Reads of the cell in Virtuoso, Bifrost, {label}: {_in_virtuoso(r)} of {reads}"
         body.append(f"<path d='{_rounded_bar(base, cy - 7, length)}' "
                     f"fill='{TOOL_COLOURS['Bifrost']}'><title>{_esc(tip)}</title></path>")
         body.append(f"<text x='{base + length + 8:.1f}' y='{cy + 4.5:.1f}' fill='{INK}'>"
-                    f"{_ms_fine(v)} ms</text>")
+                    f"{_in_virtuoso(r)}<tspan fill='{INK_2}'> of {reads}</tspan></text>")
         desc.append(tip)
-    y += 8 + 24 * len(kinds) + 34
+    y += 8 + 24 * len(counted) + 34
+
+    body.append(f"<text x='{left}' y='{y}' font-weight='bold' fill='{INK}'>One instance, "
+                f"read the same way<tspan font-weight='normal' fill='{INK_2}'>: get_instance, "
+                f"{inst['parameters']} parameters, {inst['bytes'] / 1e3:.1f} kB</tspan></text>")
+    y = _mirror_bars(body, desc, m, far, y, MIRROR_INSTANCE, "One instance")
     _legend(body, left, y)
     notes = [(INK_2, "Calls: requests that reached Virtuoso. kB, MB: the answer text that came "
                      "back."),
              (INK_2, f"The gaps between reads are assumed: {s['reads_per_turn']} reads a turn, "
-                     f"{s['read_gap_s']:g} s apart, turns {s['turn_gap_s']:g} s apart;\nthe "
-                     f"mirror trusts a check for {m['session']['trust_s']['mirror']:g} s. The "
-                     f"designer changes the cell before turn {s['edit_before_turn']}."),
-             (INK_2, "The stand-in answers at once: Virtuoso's own time to read the cell, "
-                     "which a check\npays just as a read does, is not in these times.")]
+                     f"{s['read_gap_s']:g} s apart, turns {s['turn_gap_s']:g} s apart. The "
+                     f"mirror trusts\na check for {s['trust_s']['mirror']:g} s; the change "
+                     f"stamp may answer for {s['stamp_s']:g} s after a full comparison. The\n"
+                     f"designer changes and saves the cell before turn {s['edit_before_turn']}."),
+             (INK_2, "Mirror on: with the change stamp confirmed, as on a release whose "
+                     "self-test passed.\nThe stand-in's stamp plays a cell never open with "
+                     "unsaved changes."),
+             (INK_2, "The stand-in answers at once: Virtuoso's own time to read the cell is "
+                     "not in these\ntimes. The middle panel counts those reads instead; the "
+                     "other two tools read it every time.")]
     y = _notes(body, left, y + 26, notes)
     out = _svg(FIG_W, y - 8, "fig-mirror", title, ". ".join(desc) + ".")
     path.write_text("\n".join(out + body + ["</svg>"]) + "\n")
@@ -1947,22 +2009,26 @@ def mirror_table(m: dict) -> str:
     rtts = [c["rtt_ms"] for c in m["conditions"]]
     head = " | ".join("Loopback" if r == 0 else f"{r} ms round trip" for r in rtts)
     lines = [f"| Tool | Way | Reads: from the copy / checked, unchanged / read whole | "
-             f"Calls to Virtuoso | Answer bytes | {head} | Reads with an error |",
-             "|---|---|---|---|---|" + "---|" * len(rtts) + "---|"]
+             f"Checks: by the stamp / by reading | Reads in Virtuoso | Calls to Virtuoso | "
+             f"Answer bytes | {head} | Reads with an error |",
+             "|---|---|---|---|---|---|---|" + "---|" * len(rtts) + "---|"]
     for tool, way in MIRROR_LANES:
         rows = [_mirror_row(m, r, tool, way) for r in rtts]
         if not all(rows):
             continue
-        a = rows[0]["answers"]
+        a, by = rows[0]["answers"], rows[0].get("checked_by", {})
         whole = a.get("read", 0) + a.get("plain", 0)
+        checks = f"{by.get('stamp', 0)} / {by.get('read', 0)}" if a.get("same") else "-"
         times = " | ".join(f"{_ms(r['median_ms'])} ms ({_ms(r['min_ms'])} to "
                            f"{_ms(r['max_ms'])})" for r in rows)
         errors = sum(r["errors"] for r in rows)
         reads = sum(r["reads"] * r["n"] for r in rows)
-        lines.append(f"| {tool} | {MIRROR_WAYS[way]} | {a.get('copy', 0)} / {a.get('same', 0)} / "
-                     f"{whole} | {rows[0]['calls']} | {rows[0]['answer_bytes']:,} | {times} | "
+        what = "instance: " if rows[0].get("what") == "instance" else ""
+        lines.append(f"| {tool} | {what}{MIRROR_WAYS[way]} | {a.get('copy', 0)} / "
+                     f"{a.get('same', 0)} / {whole} | {checks} | {_in_virtuoso(rows[0])} | "
+                     f"{rows[0]['calls']} | {rows[0]['answer_bytes']:,} | {times} | "
                      f"{errors} of {reads:,} |")
-    per = ["| One read (Bifrost), answered | " + " | ".join(
+    per = ["| One read of the cell (Bifrost), answered | " + " | ".join(
                "Loopback" if r == 0 else f"{r} ms round trip" for r in rtts) + " |",
            "|---|" + "---|" * len(rtts)]
     for kind, way, label in MIRROR_ANSWERS:
@@ -1976,7 +2042,8 @@ def mirror_table(m: dict) -> str:
 
 
 def mirror_section(m: dict, n: int, comp_n: int | None) -> str:
-    far, s, cell, env = _mirror_far(m), m["session"], m["cell"], m["environment"]
+    far, s, cell, inst, env = (_mirror_far(m), m["session"], m["cell"], m["instance"],
+                               m["environment"])
     commit = m["tools"]["Bifrost"]["commit"][:7]
     dirty = m["tools"]["Bifrost"].get("uncommitted_changes")
     reads = s["turns"] * s["reads_per_turn"]
@@ -1984,16 +2051,20 @@ def mirror_section(m: dict, n: int, comp_n: int | None) -> str:
     def row(tool: str, way: str, rtt: int = far) -> dict:
         return _mirror_row(m, rtt, tool, way)
 
-    on, checked, off = (row("Bifrost", w) for w in ("mirror", "mirror, every read checked",
-                                                    "no mirror"))
+    on, unconfirmed, checked, checked_unconfirmed, off = (
+        row("Bifrost", w) for w in MIRROR_COUNTED)
     vbl, sb = row("virtuoso-bridge-lite", "each read"), row("skillbridge", "each read")
+    i_on, i_off = row("Bifrost", "instance, mirror"), row("Bifrost", "instance, no mirror")
+    i_vbl = row("virtuoso-bridge-lite", "instance, each read")
+    i_sb = row("skillbridge", "instance, each read")
     on0, off0 = row("Bifrost", "mirror", 0), row("Bifrost", "no mirror", 0)
-    a = on["answers"]
+    a, by = on["answers"], on.get("checked_by", {})
     copy, same = _per_read(m, far, "copy", "mirror"), _per_read(m, far, "same", "mirror")
     whole, plain = _per_read(m, far, "read", "mirror"), _per_read(m, far, "plain", "no mirror")
     saved = 100 * (1 - on["median_ms"] / off["median_ms"])
     saved_checked = 100 * (1 - checked["median_ms"] / off["median_ms"])
     saved0 = 100 * (1 - on0["median_ms"] / off0["median_ms"])
+    saved_inst = 100 * (1 - i_on["median_ms"] / i_off["median_ms"])
     wrong = sum(r["errors"] for r in m["rows"])
     total = sum(r["reads"] * r["n"] for r in m["rows"])
     pages = -(-cell["lines"] // 40)
@@ -2002,40 +2073,52 @@ def mirror_section(m: dict, n: int, comp_n: int | None) -> str:
 
 **Question.** Every Bifrost tool that reasons about a circuit reads the cell
 whole, and an agent reviewing a cell reads it many times. How much of that
-does the schematic mirror (`docs/mirror.md`) save, and does a change the
-designer makes in Virtuoso still show?
+does the schematic mirror (`docs/mirror.md`) save, how often must Virtuoso
+still read the cell itself, and does a change the designer makes in
+Virtuoso still show?
 
 **Setup.** A scripted review of one cell: {s['turns']} turns, {s['reads_per_turn']}
 reads of the cell in each, {s['read_gap_s']:g} s apart, and turns {s['turn_gap_s']:g} s
 apart, longer than the mirror's {s['trust_s']['mirror']:g} s trust window, so each
 turn's first read checks the copy against Virtuoso. Before turn
-{s['edit_before_turn']} the designer changes the cell in Virtuoso, not through
-Bifrost, so the mirror is not told. The gaps are assumptions: the mirror's
-clock is stepped by them, not waited out, and only the reads are timed. The
-cell is the stand-in's made-up `{cell['name'].split('/')[1]}`: 280 transistors,
-{cell['lines']} lines and {cell['bytes']:,} bytes as `ag_getSch` prints them, the size
-the task race assumes for a cell's instances. Bifrost read it through
-`Mirror.read`, which every tool that reads a circuit calls, three ways:
-**mirror on** (its default trust window); **every read checked**
+{s['edit_before_turn']} the designer changes the cell in Virtuoso and saves it,
+not through Bifrost, so the mirror is not told. The gaps are assumptions: the
+mirror's clock is stepped by them, not waited out, and only the reads are
+timed. The cell is the stand-in's made-up `{cell['name'].split('/')[1]}`: 280
+transistors, {cell['lines']} lines and {cell['bytes']:,} bytes as `ag_getSch` prints them,
+the size the task race assumes for a cell's instances. Bifrost read it
+through `Mirror.read`, which every tool that reads a circuit calls: **mirror
+on** (its default trust window), with the change stamp confirmed, as on a
+release whose `skill_selftest` stamp check passed, and **not confirmed** (the
+default until then: every check reads the cell); **every read checked**
 (`mirror.trust_s = 0`), the case where no two of the agent's reads fall
-inside the window; and **mirror off**, `ag_getSch` every read, as before the
-mirror; all over its default path, the SKILL relay over SSH (paramiko).
+inside the window, both ways; and **mirror off**, `ag_getSch` every read, as
+before the mirror; all over its default path, the SKILL relay over SSH
+(paramiko). The stamp may answer a check for {s['stamp_s']:g} s after the copy was
+last compared in full. The same review was run on one instance,
+`{inst['name'].split(' ')[1]}`, with a made-up CDF of {inst['parameters']} parameters ({inst['bytes']:,} bytes as
+`ag_getInst` prints it), through `Mirror.read_instance` (`get_instance`).
 virtuoso-bridge-lite and skillbridge keep nothing, so each of their reads
-brought the whole cell (`benchBytes({cell['bytes']})`, as the task race reads a
-cell). The rig of {where}: loopback, and {far} ms of round trip added by
+brought the whole cell or instance (`benchBytes`, as the task race reads a
+cell). The stand-in counted how many times it read the cell or instance,
+outside the timed part; its change stamp is the cell's edit count, so it
+plays a cell never open with unsaved changes whose files have settled by the
+next check. The rig of {where}: loopback, and {far} ms of round trip added by
 `delay.py`. {m['repeats']} runs of each review, interleaved. Every answer was
 checked outside the timed part: Bifrost's lines against the cell as the
 stand-in held it after the edits so far, and how the mirror answered each
-read against the script; the other tools' answers byte for byte. Bifrost
-commit {commit}{' (with changes not yet committed)' if dirty else ''}; {env['date']}.
+read, and how Virtuoso checked it, against the script; the other tools'
+answers byte for byte. Bifrost commit
+{commit}{' (with changes not yet committed)' if dirty else ''}; {env['date']}.
 
 ![Reading one cell again and again, through each tool](figures/mirror.svg)
 
-*Above: median time of the whole review over a {far} ms round trip, a bar per
+*Top: median time of the whole review over a {far} ms round trip, a bar per
 tool and way of reading (Bifrost blue, virtuoso-bridge-lite orange,
 skillbridge green), with the calls that reached Virtuoso and the answer text
-that came back. Below: one Bifrost read, by how it was answered. Against a
-stand-in Virtuoso, not a real one.*
+that came back. Middle: how many times Virtuoso itself read the cell in the
+review, by Bifrost's way of reading. Bottom: the same review of one instance.
+Against a stand-in Virtuoso, not a real one.*
 
 **Reading.** Over {far} ms, the review's {reads} reads took Bifrost
 {_ms(on['median_ms'])} ms with the mirror on and {_ms(off['median_ms'])} ms with it off,
@@ -2044,26 +2127,41 @@ stand-in Virtuoso, not a real one.*
 {a.get('copy', 0)} reads inside the trust window came from the copy, with no
 call, in {_ms_fine(copy)} ms each. The first read of each other turn checked the
 copy in one call whose answer was one line ({_ms(same)} ms, against
-{_ms(plain)} ms for a read of the whole cell with the mirror off). The first
-read, and the first after the designer's change, brought the cell whole
-({_ms(whole)} ms): the change showed at the first read after it, as the script
-required. With every read checked, the review took {_ms(checked['median_ms'])} ms,
-{saved_checked:.0f} % less than with the mirror off: what is saved then is only
-the transfer. On loopback the mirror on saved {saved0:.0f} %
-({_ms(on0['median_ms'])} against {_ms(off0['median_ms'])} ms). Keeping nothing,
-skillbridge took {_ms(sb['median_ms'])} ms and virtuoso-bridge-lite
-{_ms(vbl['median_ms'])} ms over {far} ms. {wrong} of {total:,} reads were wrong.
+{_ms(plain)} ms for a read of the whole cell with the mirror off). Of those
+{a.get('same', 0)} checks, the change stamp answered {by.get('stamp', 0)} without reading the
+cell in Virtuoso; the other {by.get('read', 0)} read it, since the copy is compared in
+full at least every {s['stamp_s']:g} s. So Virtuoso read the cell
+{_in_virtuoso(on)} times in the review, against {_in_virtuoso(unconfirmed)} with the stamp not
+confirmed and {_in_virtuoso(off)} with the mirror off. With every read checked, the
+review took {_ms(checked['median_ms'])} ms, {saved_checked:.0f} % less than with the mirror
+off: what is saved in time is then only the transfer, but the stamp cut
+Virtuoso's reads from {_in_virtuoso(checked_unconfirmed)} to {_in_virtuoso(checked)}. The first read, and the
+first after the designer's change, brought the cell whole ({_ms(whole)} ms):
+the change showed at the first read after it, as the script required. On
+loopback the mirror on saved {saved0:.0f} % ({_ms(on0['median_ms'])} against
+{_ms(off0['median_ms'])} ms). Keeping nothing, skillbridge took {_ms(sb['median_ms'])} ms and
+virtuoso-bridge-lite {_ms(vbl['median_ms'])} ms over {far} ms. The instance's review
+took {_ms(i_on['median_ms'])} ms with the mirror and {_ms(i_off['median_ms'])} ms without it,
+{saved_inst:.0f} % less ({i_on['calls']} calls instead of {i_off['calls']}; Virtuoso read it
+{_in_virtuoso(i_on)} times instead of {_in_virtuoso(i_off)}); skillbridge took
+{_ms(i_sb['median_ms'])} ms and virtuoso-bridge-lite {_ms(i_vbl['median_ms'])} ms. {wrong} of
+{total:,} reads were wrong.
 
 {mirror_table(m)}
 
 **What this does not show.** The stand-in answers at once. In Virtuoso a
-check reads the cell just as a read does, so Virtuoso's own time to read it
-adds to every read but those answered from the copy, which then save more
-than here. The gaps between reads are assumed: how many reads fall inside
-the trust window decides the saving, between the rows "mirror on" and
-"every read checked". A change the designer makes shows at the next check,
-up to the trust window late; the script makes its change between turns, so
-that delay is not in it. Over VNC a read is a typed call and a page read for
+check that reads the cell takes as long as a read, so Virtuoso's own time to
+read it adds to every read the middle panel counts; that time is not in
+these numbers, and how long it is on a real design was not measured. The
+stand-in's stamp is the best case: a cell never open with unsaved changes. A
+cell the designer has open in Virtuoso and saved themselves is read at every
+check, as with the stamp not confirmed (`docs/mirror.md`), and the stamp is
+used only once `skill_selftest` has passed its stamp check on the release.
+The gaps between reads are assumed: how many reads fall inside the trust
+window decides the saving in time, between the rows "mirror on" and "every
+read checked". A change the designer makes shows at the next check, up to
+the trust window late; the script makes its change between turns, so that
+delay is not in it. Over VNC a read is a typed call and a page read for
 every 40 lines (this cell: {pages} pages) and a check is one page; the rig has no
 CIW, so that case is not timed. The mirror has not run against a real
 Virtuoso (`docs/manual-test-checklist.md`, section 7u)."""
@@ -2164,8 +2262,9 @@ def report(opt: dict, hs: dict, sky: dict | None, before: dict | None,
             if tasks else "not measured yet | |")),
         ("| The schematic mirror: one cell read again and again over a review | "
          + ("measured, loopback and a 20 ms round trip | a scripted review through Bifrost "
-            "with the mirror on, every read checked and off, and through the other two "
-            "tools; against a stand-in Virtuoso, not a real one |"
+            "with the mirror on (the change stamp confirmed and not), every read checked "
+            "and off, the same for one instance, and through the other two tools; "
+            "Virtuoso's own reads counted; against a stand-in Virtuoso, not a real one |"
             if mirror else "not measured yet | |")),
     ]
     out = ["""# Bifrost benchmark: what is measured so far
@@ -2571,8 +2670,9 @@ def web_page(report_text: str) -> str:
     # The mirror's two tables too: the figure carries the 20 ms numbers.
     rest, n = re.subn(r"^(\| Tool \| Way \| Reads: .*?\n)(?=\n\*\*)",
                       lambda m: ('<details style="margin: 0 0 1rem"><summary>Every way of '
-                                 "reading, loopback and 20 ms, and one read by how it was "
-                                 "answered</summary>\n\n" + m.group(1) + "\n</details>\n"),
+                                 "reading the cell and the instance, loopback and 20 ms, and "
+                                 "one read by how it was answered</summary>\n\n" + m.group(1)
+                                 + "\n</details>\n"),
                       rest, count=1, flags=re.M | re.S)
     if "The schematic mirror" in rest and not n:
         raise SystemExit("the mirror's tables were not found for the site page")
