@@ -2069,6 +2069,11 @@ def mirror_section(m: dict, n: int, comp_n: int | None) -> str:
     total = sum(r["reads"] * r["n"] for r in m["rows"])
     pages = -(-cell["lines"] // 40)
     where = f"section {comp_n}" if comp_n else "the competitor benchmark"
+    rigs = ("; each round trip on a fresh rig, every stand-in and helper started afresh, "
+            "since virtuoso-bridge-lite's daemon refuses requests beyond 4,096 in 15 minutes "
+            "(its nonce cache, `RB_NONCE_CACHE_MAX`, at its default), which two rounds of "
+            "this compressed review would exceed; a real review sends it 90 in about 15 "
+            "minutes" if m.get("rigs") else "")
     return f"""## {n}. The schematic mirror: one cell read again and again
 
 **Question.** Every Bifrost tool that reasons about a circuit reads the cell
@@ -2104,7 +2109,7 @@ cell). The stand-in counted how many times it read the cell or instance,
 outside the timed part; its change stamp is the cell's edit count, so it
 plays a cell never open with unsaved changes whose files have settled by the
 next check. The rig of {where}: loopback, and {far} ms of round trip added by
-`delay.py`. {m['repeats']} runs of each review, interleaved. Every answer was
+`delay.py`{rigs}. {m['repeats']} runs of each review, interleaved. Every answer was
 checked outside the timed part: Bifrost's lines against the cell as the
 stand-in held it after the edits so far, and how the mirror answered each
 read, and how Virtuoso checked it, against the script; the other tools'
