@@ -45,6 +45,27 @@ For Bifrost only, more, for timing the schematic mirror
   ``ag_schLines`` or ``ag_instLines`` would), for counting outside the timed
   part how many reads Virtuoso itself did
 
+And the writes, for timing transactions (benchmark/tasks/transactions.py),
+as agent.il 1.5.0 answers them, on the made-up cells (in ``demo_lib`` or
+``agent_scratch``, Bifrost's scratch library). A value written is kept, so
+every later read shows it, and changes the cell's change stamp. The made-up
+CDF has no callbacks, so every value takes as written:
+
+* ``ag_setParam(lib cell inst param value view)`` -> sets one value and saves
+  the cell, as agent.il's ``ag_setParam`` does, with its lines (``before``,
+  ``after``, ``schCheck``, ``saved``)
+* ``ag_checkAndSave(lib cell view)`` -> saves the cell
+* ``ag_txPlan(id part)`` and ``ag_txCommit(id lib cell view count [part]
+  [failLast])`` -> agent.il's one-call commit: the plan is refused, nothing
+  written, if a part is missing (``MISSING``), an instance or parameter does
+  not exist (``BAD``) or a value is not the one the plan says it was
+  (``STALE``); otherwise every value is set, read back and the cell saved
+  once (``TX COMMITTED`` and a row per value), or, with failLast, every value
+  is put back (``TX ROLLEDBACK``). The stand-in's cell is never open with
+  unsaved changes, so it never answers ``UNSAVED``
+* ``benchSaves()`` -> how many times the stand-in has saved a cell, counted
+  outside the timed part
+
 For Bifrost, the stand-in also does what agent.il does around the value:
 it evaluates only an ``ag_rq`` line, checks the expression's Adler-32
 checksum first (``ag_rq``), wraps the printed value into lines 108 columns
@@ -87,7 +108,17 @@ INSTSYNC = re.compile(rb'^ag_instSync\("([^"]*)" "([^"]*)" "([^"]*)" "([^"]*)" "
                       rb'(\d+)(?: "(stamp|read)")?\)$')
 EDIT = re.compile(rb'^benchEdit\("([^"]*)" "([^"]*)"\)$')
 READS = re.compile(rb"^benchReads\(\)$")
+SETPARAM = re.compile(rb'^ag_setParam\("([^"]*)" "([^"]*)" "([^"]*)" "([^"]*)" "([^"]*)" '
+                      rb'"([^"]*)"\)$')
+CHECKSAVE = re.compile(rb'^ag_checkAndSave\("([^"]*)" "([^"]*)"(?: "([^"]*)")?\)$')
+TXPLAN = re.compile(rb'^ag_txPlan\("([^"]*)" "([^"]*)"\)$')
+TXCOMMIT = re.compile(rb'^ag_txCommit\("([^"]*)" "([^"]*)" "([^"]*)" "([^"]*)" (\d+)'
+                      rb'(?: "([^"]*)")?(?: (t|nil))?\)$')
+SAVES = re.compile(rb"^benchSaves\(\)$")
 BENCH_CELL = re.compile(rb"^bench_(\d+)$")
+#: The libraries the made-up cells are found in: the one the reads use, and
+#: Bifrost's scratch library, the one it may write to (safety.write_libs).
+BENCH_LIBS = (b"demo_lib", b"agent_scratch")
 #: Parameters in the made-up CDF of a bench_N instance (bench_instance).
 INST_PARAMS = 60
 
@@ -153,22 +184,39 @@ def wrap(text: bytes, width: int = PAGE_COLS) -> list[bytes]:
     return out
 
 
-def bench_cell(lib: bytes, cell: bytes, view: bytes, edits: int) -> list[bytes] | None:
+def bench_params(i: int, edits: int,
+                 values: dict | None = None) -> list[tuple[bytes, bytes]]:
+    """Instance ``M<i>``'s made-up CDF parameters and their values, in order:
+    w, l, nf and m first (the ones a cell's ``I`` line shows), then par05 to
+    par60. M1 is a micron wider for each of the designer's *edits*; *values*
+    holds what was written since, by (instance, parameter)."""
+    width = 4 + edits if i == 1 else 4
+    params = [(b"w", b"%du" % width), (b"l", b"1u"), (b"nf", b"2"), (b"m", b"1")]
+    params += [(b"par%02d" % k, b"%d" % (k * 7 % 100)) for k in range(5, INST_PARAMS + 1)]
+    if not values:
+        return params
+    name = b"M%d" % i
+    return [(p, values.get((name, p), v)) for p, v in params]
+
+
+def bench_cell(lib: bytes, cell: bytes, view: bytes, edits: int,
+               values: dict | None = None) -> list[bytes] | None:
     """The lines agent.il's ag_schLines prints for the made-up cell ``bench_N``
     (N transistors in a chain, each on its own nets) after *edits* changes by
-    the designer, each widening M1 by a micron; None for any other cell, as
-    for a cell that cannot be opened. Same layout as agent.il: the SCH line,
-    one ``I`` line per instance, PINS, NETS, COUNT."""
+    the designer, each widening M1 by a micron, and with the *values* written
+    since (bench_params); None for any other cell, as for a cell that cannot
+    be opened. Same layout as agent.il: the SCH line, one ``I`` line per
+    instance, PINS, NETS, COUNT."""
     found = BENCH_CELL.match(cell)
-    if not found or lib != b"demo_lib" or view != b"schematic":
+    if not found or lib not in BENCH_LIBS or view != b"schematic":
         return None
     n = int(found.group(1))
     lines = [b"SCH %s/%s/%s" % (lib, cell, view)]
     for i in range(1, n + 1):
         kind, rail = (b"nmos", b"VSS") if i % 2 else (b"pmos", b"VDD")
-        width = 4 + edits if i == 1 else 4
-        lines.append(b"I M%d pdk_lib/%s w=%du l=1u nf=2 m=1 | D=n%d G=n%d S=%s B=%s "
-                     % (i, kind, width, i, i + 1, rail, rail))
+        shown = b" ".join(b"%s=%s" % pv for pv in bench_params(i, edits, values)[:4])
+        lines.append(b"I M%d pdk_lib/%s %s | D=n%d G=n%d S=%s B=%s "
+                     % (i, kind, shown, i, i + 1, rail, rail))
     lines.append(b"PINS inp:input inn:input out:output vb:input "
                  b"VDD:inputOutput VSS:inputOutput ")
     lines.append(b"NETS %d %s" % (n + 3, b"".join(b"n%d " % i for i in range(1, n + 2))
@@ -177,25 +225,29 @@ def bench_cell(lib: bytes, cell: bytes, view: bytes, edits: int) -> list[bytes] 
     return lines
 
 
-def bench_instance(lib: bytes, cell: bytes, inst: bytes, view: bytes,
-                   edits: int) -> tuple[list[bytes] | None, bytes]:
+def bench_index(lib: bytes, cell: bytes, view: bytes, inst: bytes) -> tuple[int, bytes]:
+    """Instance *inst*'s number in the made-up cell, or (0, why) when there is
+    no such cell or instance."""
+    found, number = BENCH_CELL.match(cell), re.match(rb"^M(\d+)$", inst)
+    if not found or lib not in BENCH_LIBS or view != b"schematic":
+        return 0, b"cannot open %s/%s/%s" % (lib, cell, view)
+    if not number or not 1 <= int(number.group(1)) <= int(found.group(1)):
+        return 0, b"no instance named %s in %s/%s" % (inst, lib, cell)
+    return int(number.group(1)), b""
+
+
+def bench_instance(lib: bytes, cell: bytes, inst: bytes, view: bytes, edits: int,
+                   values: dict | None = None) -> tuple[list[bytes] | None, bytes]:
     """The lines agent.il's ag_instLines prints for instance *inst* of the
-    made-up cell, after *edits* changes: INST, MASTER, one ``P name = value``
-    line for each of ``INST_PARAMS`` made-up CDF parameters (w, l, nf and m
-    first, as bench_cell has them), CONN. (None, why) when there is no such
-    cell or instance."""
-    lines = bench_cell(lib, cell, view, edits)
-    if lines is None:
-        return None, b"cannot open %s/%s/%s" % (lib, cell, view)
-    found = re.match(rb"^M(\d+)$", inst)
-    n = len(lines) - 4                       # SCH, the instances, PINS, NETS, COUNT
-    if not found or not 1 <= int(found.group(1)) <= n:
-        return None, b"no instance named %s in %s/%s" % (inst, lib, cell)
-    i = int(found.group(1))
+    made-up cell, after *edits* changes and with the *values* written since:
+    INST, MASTER, one ``P name = value`` line for each of ``INST_PARAMS``
+    made-up CDF parameters (bench_params), CONN. (None, why) when there is no
+    such cell or instance."""
+    i, why = bench_index(lib, cell, view, inst)
+    if not i:
+        return None, why
     kind, rail = (b"nmos", b"VSS") if i % 2 else (b"pmos", b"VDD")
-    width = 4 + edits if i == 1 else 4
-    params = [b"P w = %du" % width, b"P l = 1u", b"P nf = 2", b"P m = 1"]
-    params += [b"P par%02d = %d" % (k, k * 7 % 100) for k in range(5, INST_PARAMS + 1)]
+    params = [b"P %s = %s" % pv for pv in bench_params(i, edits, values)]
     return ([b"INST %s in %s/%s/%s" % (inst, lib, cell, view),
              b"MASTER pdk_lib/%s" % kind, *params,
              b"CONN D=n%d G=n%d S=%s B=%s " % (i, i + 1, rail, rail)], b"")
@@ -204,10 +256,13 @@ def bench_instance(lib: bytes, cell: bytes, inst: bytes, view: bytes,
 def bifrost_schematic(expr: bytes, state: dict) -> tuple[bytes, list[bytes]] | None:
     """agent.il's ag_getSch, ag_getInst, ag_schSync, ag_instSync and the
     designer's edit, on the made-up cells; None for any other expression.
-    *state*: each cell's edit count (its change stamp here), the copies the
-    checks keep per key (agent.il's ag_mirror), and how many times a cell
-    was read."""
+    *state*: each cell's edit count and the values written to it
+    (bifrost_writes), whose count with the edits is its change stamp here,
+    the copies the checks keep per key (agent.il's ag_mirror), and how many
+    times a cell was read."""
     edits = state.setdefault("edits", {})
+    written = state.setdefault("values", {})
+    writes = state.setdefault("writes", {})
     kept = state.setdefault("mirror", {})
     state.setdefault("reads", 0)
     sch, inst = GETSCH.match(expr), GETINST.match(expr)
@@ -235,14 +290,16 @@ def bifrost_schematic(expr: bytes, state: dict) -> tuple[bytes, list[bytes]] | N
         ver, mode = int(isync.group(6)), isync.group(7) or b"stamp"
     else:
         return None
-    stamp = edits.get(lib + b"/" + cell, 0)
+    where = lib + b"/" + cell
+    count, values = edits.get(where, 0), written.get(where)
+    stamp = count + writes.get(where, 0)
 
     def read() -> tuple[list[bytes] | None, bytes]:
         state["reads"] += 1
         if name is None:
-            got = bench_cell(lib, cell, view, stamp)
+            got = bench_cell(lib, cell, view, count, values)
             return got, b"cannot open %s/%s/%s for reading" % (lib, cell, view)
-        return bench_instance(lib, cell, name, view, stamp)
+        return bench_instance(lib, cell, name, view, count, values)
 
     if key is None:                                   # ag_getSch, ag_getInst
         lines, why = read()
@@ -262,10 +319,112 @@ def bifrost_schematic(expr: bytes, state: dict) -> tuple[bytes, list[bytes]] | N
     return b"OK", [b"MIRROR changed %d read" % version] + lines
 
 
+def bifrost_writes(expr: bytes, state: dict) -> tuple[bytes, list[bytes]] | None:
+    """agent.il's ag_setParam, ag_checkAndSave, ag_txPlan and ag_txCommit on
+    the made-up cells, and benchSaves; None for any other expression. Values
+    written are kept in *state* (``values``, by cell), each write counts
+    towards the cell's change stamp (``writes``), and every save is counted
+    (``saves``). The made-up CDF has no callbacks: a value set is the value
+    read back."""
+    written = state.setdefault("values", {})
+    writes = state.setdefault("writes", {})
+    plans = state.setdefault("txplans", {})
+    state.setdefault("saves", 0)
+    if SAVES.match(expr):
+        return b"OK", [b"%d" % state["saves"]]
+
+    def params(lib: bytes, cell: bytes, view: bytes, inst: bytes) -> tuple[dict | None, bytes]:
+        i, why = bench_index(lib, cell, view, inst)
+        if not i:
+            return None, why
+        where = lib + b"/" + cell
+        return dict(bench_params(i, state.setdefault("edits", {}).get(where, 0),
+                                 written.get(where))), b""
+
+    def save(lib: bytes, cell: bytes) -> None:
+        where = lib + b"/" + cell
+        writes[where] = writes.get(where, 0) + 1
+        state["saves"] += 1
+
+    if found := SETPARAM.match(expr):
+        lib, cell, inst, param, value, view = found.groups()
+        now, why = params(lib, cell, view, inst)
+        if now is None:
+            return b"ERR", [b"no instance %s in %s/%s" % (inst, lib, cell)
+                            if why.startswith(b"no instance") else
+                            b"cannot open %s/%s/%s for edit" % (lib, cell, view)]
+        if param not in now:
+            return b"ERR", [b"instance %s has no CDF parameter %s" % (inst, param)]
+        written.setdefault(lib + b"/" + cell, {})[(inst, param)] = value
+        save(lib, cell)
+        return b"OK", [b"SETPARAM %s/%s %s.%s" % (lib, cell, inst, param),
+                       b"before %s" % now[param], b"after %s" % value,
+                       b"schCheck (0 0)", b"saved"]
+    if found := CHECKSAVE.match(expr):
+        lib, cell, view = found.group(1), found.group(2), found.group(3) or b"schematic"
+        if bench_cell(lib, cell, view, 0) is None:
+            return b"ERR", [b"cannot open %s/%s/%s for edit" % (lib, cell, view)]
+        save(lib, cell)
+        return b"OK", [b"CHECKSAVE %s/%s/%s" % (lib, cell, view), b"schCheck (0 0)", b"saved"]
+    if found := TXPLAN.match(expr):
+        held = plans.setdefault(found.group(1), [])
+        held += [c for c in found.group(2).split(b";") if c]
+        return b"OK", [b"TXPLAN %s %d" % (found.group(1), len(held))]
+    if not (found := TXCOMMIT.match(expr)):
+        return None
+    pid, lib, cell, view = found.group(1), found.group(2), found.group(3), found.group(4)
+    count, fail_last = int(found.group(5)), found.group(7) == b"t"
+    plan = plans.pop(pid, []) + [c for c in (found.group(6) or b"").split(b";") if c]
+    refused = b"TX REFUSED %s/%s/%s" % (lib, cell, view)
+    if len(plan) != count:
+        return b"ERR", [refused, b"MISSING the plan has %d changes, not %d: a part of it "
+                                 b"was lost; nothing was written" % (len(plan), count)]
+    if bench_cell(lib, cell, view, 0) is None:
+        return b"ERR", [refused, b"BAD cannot open %s/%s/%s for edit" % (lib, cell, view)]
+    bad, changes = [], []
+    for c in plan:
+        fields = c.split()
+        now = params(lib, cell, view, fields[0])[0] if len(fields) == 4 else None
+        if len(fields) != 4:
+            bad.append(b"BAD not a change: %s" % c)
+        elif now is None:
+            bad.append(b"BAD no instance %s in %s/%s" % (fields[0], lib, cell))
+        elif fields[1] not in now:
+            bad.append(b"BAD instance %s has no CDF parameter %s" % (fields[0], fields[1]))
+        elif now[fields[1]] != fields[3]:
+            bad.append(b"STALE %s %s %s %s" % (fields[0], fields[1], fields[3], now[fields[1]]))
+        else:
+            changes.append(fields)
+    if bad:
+        return b"ERR", [refused, *bad]
+    values = written.setdefault(lib + b"/" + cell, {})
+    for inst, param, value, _before in changes:
+        values[(inst, param)] = value
+    rows = [(inst, param, value, before, values[(inst, param)],
+             not (fail_last and n == len(changes) - 1))
+            for n, (inst, param, value, before) in enumerate(changes)]
+    row = b"%s %s %s %s %s %s %s"
+    if all(ok for *_, ok in rows):
+        save(lib, cell)
+        return b"OK", ([b"TX COMMITTED %s/%s/%s %d" % (lib, cell, view, len(changes))]
+                       + [row % (b"C", i, p, b, v, b"ok", g) for i, p, v, b, g, _ in rows]
+                       + [b"schCheck (0 0)", b"saved"])
+    for inst, param, _value, before in reversed(changes):
+        values[(inst, param)] = before
+    save(lib, cell)
+    return b"OK", ([b"TX ROLLEDBACK %s/%s/%s %d" % (lib, cell, view, len(changes)),
+                    b"why a value read back is not the one asked for"]
+                   + [row % (b"C", i, p, b, v, b"ok" if ok else b"differs", g)
+                      for i, p, v, b, g, ok in rows]
+                   + [row % (b"R", i, p, b, b, b"ok", values[(i, p)])
+                      for i, p, _v, b in changes]
+                   + [b"schCheck (0 0)", b"saved"])
+
+
 def bifrost_replier():
     """agent.il's ag_relayServe, ag_rq and ag_relayReply, with the fixed values."""
     current = [b"load"]                         # ag_curTok: the last call's token
-    state: dict = {}                            # the made-up cells (bifrost_schematic)
+    state: dict = {}            # the made-up cells (bifrost_schematic, bifrost_writes)
 
     def reply(line: bytes) -> bytes:
         found = RQ.match(line)
@@ -279,7 +438,9 @@ def bifrost_replier():
                     b"checksum mismatch: the expression was corrupted in transit; "
                     b"it was NOT evaluated"]
             else:
-                status, lines = bifrost_schematic(expr, state) or (b"OK", wrap(value(expr)))
+                status, lines = (bifrost_writes(expr, state)
+                                 or bifrost_schematic(expr, state)
+                                 or (b"OK", wrap(value(expr))))
         tok = current[0]
         return (b"AGRS %s %s %d\n" % (tok, status, len(lines))
                 + b"".join(x + b"\n" for x in lines) + b"AGEND %s\n" % tok)
