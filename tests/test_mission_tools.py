@@ -89,7 +89,6 @@ def server(tmp_path, monkeypatch):
     monkeypatch.setattr(srv.SESSION, "put_remote", box.put)
     monkeypatch.setattr(srv.SESSION, "read_remote", box.read)
     monkeypatch.setattr(srv.SESSION.terminal, "upload", box.put)
-    monkeypatch.setattr(srv.SESSION.pixel, "read_file", box.read)
     monkeypatch.setattr(srv.SESSION.skill, "run_ocean", box.run_ocean)
     srv.plan_testbench("agent_scratch", "ota", ROLES,
                        pins=["VDD", "VSS", "inp", "inn", "out", "ibias"])

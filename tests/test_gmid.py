@@ -280,7 +280,7 @@ def server(tmp_path, monkeypatch):
     monkeypatch.setattr(srv.SESSION.terminal, "upload",
                         lambda data, path, **_: uploads.update({path: data}) or
                         {"verified": True})
-    monkeypatch.setattr(srv.SESSION.pixel, "read_file",
+    monkeypatch.setattr(srv.SESSION, "read_remote",
                         lambda path: SimpleNamespace(text=table_text()))
     srv.uploads = uploads
     return srv

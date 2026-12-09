@@ -247,7 +247,7 @@ def test_plan_then_script_then_read(server, monkeypatch) -> None:
              "tags=v_VDD\n"
              "ROW run=nominal status=ok v_VDD=0.9 dc_gain_db=48.0 i_VS_VDD=1e-4\n"
              "AGEND rows=1\n")
-    monkeypatch.setattr(server.SESSION.pixel, "read_file",
+    monkeypatch.setattr(server.SESSION, "read_remote",
                         lambda path: SimpleNamespace(text=table))
     result = json.loads(server.read_sim_table(
         out["results_table"], spec={"dc_gain_db": {"min": 50}}, label="confirm"))

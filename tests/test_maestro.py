@@ -146,7 +146,7 @@ def server(tmp_path, monkeypatch):
     monkeypatch.setattr(srv.SESSION.ciw, "run",
                         lambda expr, **kw: calls["skill"].append(expr)
                         or SimpleNamespace(text="t"))
-    monkeypatch.setattr(srv.SESSION.pixel, "read_file",
+    monkeypatch.setattr(srv.SESSION, "read_remote",
                         lambda path: SimpleNamespace(text=SETUP))
     srv.calls = calls
     return srv

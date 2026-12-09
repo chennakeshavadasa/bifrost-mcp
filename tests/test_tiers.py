@@ -168,7 +168,7 @@ def server(tmp_path, monkeypatch):
 
 
 def feed(server, monkeypatch, text: str) -> None:
-    monkeypatch.setattr(server.SESSION.pixel, "read_file",
+    monkeypatch.setattr(server.SESSION, "read_remote",
                         lambda path: SimpleNamespace(text=text, data=text.encode(),
                                                      frames=1))
 

@@ -1180,8 +1180,8 @@ def skill_page(n: int) -> str:
 def read_output() -> str:
     """Re-read Virtuoso's output file exactly, without evaluating anything.
     Useful after a timeout, to see what the last call actually produced."""
-    result = SESSION.pixel.read_file(SESSION.cfg.remote.out_file)
-    return _dump({"exact": True, "frames": result.frames, "text": result.text})
+    result = SESSION.read_remote(SESSION.cfg.remote.out_file)
+    return _dump({"exact": True, "read_via": result.transport, "text": result.text})
 
 
 # -------------------------------------------------------- high-level verbs
@@ -2424,11 +2424,11 @@ def psf_summary(path: str) -> str:
     Look at this before measuring anything: it tells you what the traces are
     actually called, which varies with how the testbench was built.
     """
-    read = SESSION.pixel.read_file(path)
+    read = SESSION.read_remote(path)
     data = parse_psf_ascii(read.text)
     payload = data.summary()
     payload["bytes"] = len(read.data)
-    payload["frames"] = read.frames
+    payload["read_via"] = read.transport
     return _dump(payload)
 
 
@@ -2443,7 +2443,7 @@ def measure_ac(path: str, trace: str, label: str | None = None,
     it. Metrics are dc_gain_db, ugbw_hz, phase_margin_deg, gain_margin_db and
     bandwidth_3db_hz.
     """
-    read = SESSION.pixel.read_file(path)
+    read = SESSION.read_remote(path)
     data = parse_psf_ascii(read.text)
     measured = measure_ac_trace(data, trace)
     payload = {"path": path, "trace": trace, "points": data.points,
@@ -2737,7 +2737,7 @@ def check_operating_point(path: str, lib: str | None = None,
     number above it fiction. Name the block to record the result as its
     "operating_point" tier.
     """
-    read = SESSION.pixel.read_file(path)
+    read = SESSION.read_remote(path)
     points = parse_op_table(read.text)
     circuit = None
     if lib and cell:
@@ -2764,7 +2764,7 @@ def check_sim_log(path: str) -> str:
     A number taken from a run that did not converge is worse than no number:
     it is plausible, and it will be defended in a review.
     """
-    read = SESSION.pixel.read_file(path)
+    read = SESSION.read_remote(path)
     return _dump(check_run_log(read.text).as_dict())
 
 
@@ -3112,7 +3112,7 @@ def summarise_rejection(path: str, spec: dict | None = None,
     "rejection" check of its block_alone tier (block_in_context on a
     real-tier bench).
     """
-    table = parse_table(SESSION.pixel.read_file(path).text)
+    table = parse_table(SESSION.read_remote(path).text)
     try:
         payload = rejection.summarise(table, spec)
     except OceanError as exc:
@@ -3311,7 +3311,7 @@ def maestro_read(lib: str, cell: str, view: str = "maestro") -> str:
         return f"[bad_input] {exc}"
     SESSION.terminal.upload(script.encode("ascii"), f"{base}_read.il")
     SESSION.ciw.run(f'load(simplifyFilename("{base}_read.il"))', timeout_s=120.0)
-    text = SESSION.pixel.read_file(f"{base}.txt").text
+    text = SESSION.read_remote(f"{base}.txt").text
     return _dump({"view": f"{lib}/{cell}/{view}", **maestro.parse_read(text)})
 
 
@@ -3507,7 +3507,7 @@ def optimise_step(name: str, path: str | None = None) -> str:
     opt = entry["opt"]
     if opt.done:
         return _dump({**opt.result(), "next": _OPT_DONE})
-    table = parse_table(SESSION.pixel.read_file(path or entry["table"]).text,
+    table = parse_table(SESSION.read_remote(path or entry["table"]).text,
                         entry["built"])
     try:
         info = opt.take(table)
@@ -3616,7 +3616,7 @@ def surrogate_learn(path: str) -> str:
     not (an older run, a sweep written by hand). Monte Carlo tables are
     refused: they vary statistical parameters they do not record.
     """
-    table = parse_table(SESSION.pixel.read_file(path).text)
+    table = parse_table(SESSION.read_remote(path).text)
     rows, why = surrogate.rows_from_table(table, path)
     if not table.bench:
         return "[bad_input] the table names no bench (no AGRES header)"
@@ -3815,7 +3815,7 @@ def bo_step(name: str, path: str | None = None) -> str:
     if bo.done:
         return _dump({**bo.result(), "next": _BO_DONE})
     where = path or entry["table"]
-    table = parse_table(SESSION.pixel.read_file(where).text, entry["built"])
+    table = parse_table(SESSION.read_remote(where).text, entry["built"])
     try:
         info = bo.take(table)
     except optimiser.OptimiseError as exc:
@@ -3921,7 +3921,7 @@ def high_sigma_step(name: str, path: str | None = None) -> str:
     hs = entry["job"]
     if hs.done:
         return _dump({**hs.result(), "next": _HS_DONE})
-    table = parse_table(SESSION.pixel.read_file(path or entry["table"]).text,
+    table = parse_table(SESSION.read_remote(path or entry["table"]).text,
                         entry["built"])
     try:
         info = hs.take(table)
@@ -4348,7 +4348,7 @@ def load_gmid_table(path: str, name: str | None = None) -> str:
     gmid_explore for the trade-offs and gmid_size for a device.
     """
     try:
-        table = gmid.parse(SESSION.pixel.read_file(path).text, source=path)
+        table = gmid.parse(SESSION.read_remote(path).text, source=path)
     except OceanError as exc:
         return f"[bad_input] {exc}"
     name = name or table.device
@@ -4513,7 +4513,7 @@ def read_sim_table(path: str, spec: dict | None = None,
     for an ideal bench, "block_in_context" (check "nominal_real") for a real
     one.
     """
-    read = SESSION.pixel.read_file(path)
+    read = SESSION.read_remote(path)
     table = parse_table(read.text)
     _learn(table, path)
     rows = []
@@ -4565,7 +4565,7 @@ def summarise_corners(path: str, spec: dict, block: str | None = None) -> str:
     pass, whatever the others say. Name the block to record it as the "pvt"
     check of its "block_in_context" tier (run on the real-tier bench).
     """
-    table = parse_table(SESSION.pixel.read_file(path).text)
+    table = parse_table(SESSION.read_remote(path).text)
     if table.kind == "mc":
         return ("[bad_input] this is a Monte Carlo table; use "
                 "summarise_monte_carlo")
@@ -4606,7 +4606,7 @@ def summarise_monte_carlo(path: str, spec: dict | None = None,
     check of its "block_in_context" tier; without min_yield it stays open
     for the designer to judge.
     """
-    table = parse_table(SESSION.pixel.read_file(path).text)
+    table = parse_table(SESSION.read_remote(path).text)
     try:
         payload = mc_summary(table, spec or {}, confidence)
     except ValueError as exc:
@@ -5348,7 +5348,7 @@ def compare_to_model(model: dict, path: str | None = None,
     if (path is None) == (label is None):
         return "[bad_input] give the results table (path) or a stored label, one of them"
     if path is not None:
-        table = parse_table(SESSION.pixel.read_file(path).text)
+        table = parse_table(SESSION.read_remote(path).text)
         rows = [r for r in table.rows if r.ok and (run is None or r.run == run)]
         if not rows:
             return (f"[not_found] no completed run{' ' + run if run else ''} in "

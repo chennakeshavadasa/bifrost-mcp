@@ -625,3 +625,41 @@ def test_an_upload_reports_what_the_verification_cost() -> None:
     link = _link(_FakeClientWithSftp({}))
     out = link.put_file(b"netlist\n" * 100, "/proj/demo/x.scs")
     assert out["verify_seconds"] <= out["seconds"]
+
+
+def test_result_tools_read_over_ssh_when_it_is_up(monkeypatch) -> None:
+    """A simulation's log and table are read over the fastest channel that can
+    serve them, never typed through the pixel channel while SSH is up. Before
+    2026-12-09, bo_step, check_sim_log and the other result tools always read
+    over the pixel channel, whatever else the session had."""
+    import json
+
+    from bifrost_mcp import server as srv
+    from bifrost_mcp import transport as transport_mod
+
+    stack = transport_mod.Stack()
+    stack.replace(transport_mod.Probe("vnc", True, frozenset(transport_mod.CAPABILITIES),
+                                      rank=90))
+    stack.replace(transport_mod.Probe("ssh", True, frozenset(transport_mod.CAPABILITIES),
+                                      rank=10))
+    monkeypatch.setattr(srv.SESSION, "transports", stack)
+    files = {"/home/eda/.bifrost/sim/x.log": b"ocean ran\nAG_OCEAN_DONE\n",
+             "/home/eda/.bifrost/sim/x.txt": (
+                 b"AGRES v=1 bench=agent_scratch/x_tb tags=w\n"
+                 b"ROW run=a w=1e-06 status=ok dc_gain_db=41.5\nAGEND rows=1\n")}
+    read = []
+
+    def ssh_read(path, *, max_bytes=2_000_000):
+        read.append(path)
+        return files[path][:max_bytes]
+
+    def pixels(path, **_):
+        raise AssertionError(f"{path} was read over the pixel channel with SSH up")
+
+    monkeypatch.setattr(srv.SESSION.ssh, "read_file", ssh_read)
+    monkeypatch.setattr(srv.SESSION.pixel, "read_file", pixels)
+    log = json.loads(srv.check_sim_log("/home/eda/.bifrost/sim/x.log"))
+    assert log["finished"] is True
+    table = json.loads(srv.read_sim_table("/home/eda/.bifrost/sim/x.txt"))
+    assert table["rows"][0]["metrics"]["dc_gain_db"] == 41.5
+    assert read == list(files)

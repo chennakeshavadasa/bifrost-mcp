@@ -214,6 +214,18 @@ placed earlier that day).
 
 ### Fixed
 
+- Sixteen tools read their result files over the pixel channel whatever else
+  the session had: `bo_step`, `optimise_step`, `high_sigma_step`,
+  `check_sim_log`, `read_sim_table`, `summarise_corners`,
+  `summarise_monte_carlo`, `summarise_rejection`, `surrogate_learn`,
+  `compare_to_model`, `load_gmid_table`, `maestro_read`, `psf_summary`,
+  `measure_ac`, `check_operating_point` and `read_output`. So an agent
+  stepping a sizing by hand had each round's log and table typed and read
+  as pixels even with SSH up. They now read through `Session.read_remote`,
+  as missions and `read_remote_file` already did: the fastest channel that
+  can serve the file, the pixel channel last. `psf_summary` and
+  `read_output` say which channel read the file (`read_via`) instead of
+  the pixel frames it took (`tests/test_transport.py`).
 - The schematic mirror could answer a read from its copy just after a write
   made inside the same tool: `skill_selftest` reads the cell right after
   `set_param` to compare a copy, and over a fast link would have read the

@@ -191,7 +191,7 @@ def server(tmp_path, monkeypatch):
                           for c in cands])
         return SimpleNamespace(text=text.replace("gain_db=", "dc_gain_db="))
 
-    monkeypatch.setattr(srv.SESSION.pixel, "read_file", read)
+    monkeypatch.setattr(srv.SESSION, "read_remote", read)
     srv.plan_testbench("agent_scratch", "ota", ROLES,
                        pins=["VDD", "VSS", "inp", "inn", "out", "ibias"])
     srv.uploads = uploads

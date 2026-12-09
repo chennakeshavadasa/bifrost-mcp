@@ -317,14 +317,14 @@ def test_monte_carlo_script_tool(server) -> None:
 
 
 def test_the_summaries_read_the_table_exactly(server, monkeypatch) -> None:
-    monkeypatch.setattr(server.SESSION.pixel, "read_file",
+    monkeypatch.setattr(server.SESSION, "read_remote",
                         lambda path: SimpleNamespace(text=CORNERS))
     out = json.loads(server.summarise_corners("~/.bifrost/sim/x/pvt.txt", SPEC))
     assert out["metrics"]["dc_gain_db"]["worst_run"] == "ss_125C_vlo"
     assert server.summarise_monte_carlo("x", SPEC).count("not written by a Monte") == 1
     assert server.summarise_corners("x", {"g": {}}).startswith("[bad_input]")
 
-    monkeypatch.setattr(server.SESSION.pixel, "read_file",
+    monkeypatch.setattr(server.SESSION, "read_remote",
                         lambda path: SimpleNamespace(text=mc_table([50.0] * 40)))
     assert server.summarise_corners("x", SPEC).startswith("[bad_input]")
     out = json.loads(server.summarise_monte_carlo("x", {"dc_gain_db": {"min": 49}}))

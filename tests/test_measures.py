@@ -226,7 +226,7 @@ def test_rejection_tools(server, monkeypatch) -> None:
     assert out["at_hz"] == 10 and set(out["runs"].values()) == {
         "dm", "cm", "supply_VS_VDD"}
     assert check(server.uploads[out["script"]].decode()).ok
-    monkeypatch.setattr(server.SESSION.pixel, "read_file",
+    monkeypatch.setattr(server.SESSION, "read_remote",
                         lambda path: SimpleNamespace(text=TABLE))
     got = json.loads(server.summarise_rejection(
         "x", {"psrr_db": {"min": 65}}, block="lib/ota"))

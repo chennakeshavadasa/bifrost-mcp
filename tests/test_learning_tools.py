@@ -71,7 +71,7 @@ def server(tmp_path, monkeypatch):
                                        "ugbw_hz": 1e8}))
         raise FileNotFoundError(path)
 
-    monkeypatch.setattr(srv.SESSION.pixel, "read_file", read)
+    monkeypatch.setattr(srv.SESSION, "read_remote", read)
     srv.plan_testbench("agent_scratch", "ota", ROLES,
                        pins=["VDD", "VSS", "inp", "inn", "out", "ibias"])
     srv.files = files
