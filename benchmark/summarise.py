@@ -2587,7 +2587,8 @@ def missions_table(m: dict, before: dict | None) -> str:
     return "\n".join(lines)
 
 
-def missions_section(m: dict, before: dict | None, n: int) -> str:
+def missions_section(m: dict, before: dict | None, n: int,
+                     race_n: int | None = None) -> str:
     cfg, env, ck = m["config"], m["environment"], m["checkpoint"]
     runs = _schedules(m, before)
     seeds = len(m["seeds"])
@@ -2646,6 +2647,8 @@ def missions_section(m: dict, before: dict | None, n: int) -> str:
     else:
         fail_text = (" or ".join(map(str, fails)) if len(fails) == 2
                      else f"{fails[0]} to {fails[-1]}")
+    timed_on = (f"; section {race_n} times the looks over SSH, through the stand-in"
+                if race_n else "; that was not timed on a channel")
     ended_text = ("ended with its `corners` question, not a proposal"
                   if ended == [("done", "question")]
                   else "ended " + ", ".join(f"{a} ({b})" for a, b in ended))
@@ -2714,7 +2717,7 @@ a round only asks whether its thread has finished; on Virtuoso a round is an
 OCEAN script and each look reads its log over a channel, which takes time.
 The timed schedule waits at least {tcfg['poll_cost_share']:g} times as long as its last look
 took, so looking takes at most a fifth of the channel's time (a unit test
-checks it); that was not timed on a channel. A round here simulates in about
+checks it){timed_on}. A round here simulates in about
 {_s(per_round(timed))}; with Spectre and a real PDK a round takes minutes, where a first look
 {first_look} would cost little, and neither schedule was timed on such rounds.
 The agent's turns are not timed: each call saved is a turn of its model,
@@ -3546,7 +3549,7 @@ own pages:
         out.append(transactions_section(tx, n, comp_n))
     if missions:
         n += 1
-        out.append(missions_section(missions, missions_before, n))
+        out.append(missions_section(missions, missions_before, n, n + 1 if race else None))
     if race:
         n += 1
         out.append(design_race_section(race, race_before, n, comp_n))

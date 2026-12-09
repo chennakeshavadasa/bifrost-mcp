@@ -919,7 +919,7 @@ a round only asks whether its thread has finished; on Virtuoso a round is an
 OCEAN script and each look reads its log over a channel, which takes time.
 The timed schedule waits at least 4 times as long as its last look
 took, so looking takes at most a fifth of the channel's time (a unit test
-checks it); that was not timed on a channel. A round here simulates in about
+checks it); section 10 times the looks over SSH, through the stand-in. A round here simulates in about
 0.12 s; with Spectre and a real PDK a round takes minutes, where a first look
 at 2 s would cost little, and neither schedule was timed on such rounds.
 The agent's turns are not timed: each call saved is a turn of its model,
