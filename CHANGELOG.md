@@ -28,7 +28,10 @@ placed earlier that day).
   A mission times its rounds and first looks at one when it should end
   (a first look 2 s after the start left rounds of a tenth of a second
   waiting). Measured on SKY130 with ngspice (`benchmark/tasks/missions.py`,
-  `benchmark/REPORT.md` section 9). `docs/missions.md`. 149 tools.
+  `benchmark/REPORT.md` section 9), and raced against stepping by hand and
+  against virtuoso-bridge-lite and skillbridge through the stand-in over
+  SSH (`benchmark/tasks/design_race.py`, section 10). `docs/missions.md`.
+  149 tools.
 - **Transactions commit in one call (agent.il 1.5.0; ROADMAP layer 2).**
   `tx_commit` sends the whole plan to Virtuoso as one SKILL call
   (`ag_txCommit`; a plan over 1,200 characters goes in parts, `ag_txPlan`,

@@ -78,7 +78,10 @@ run at every corner if asked. Two calls: the start, and one status call that
 waits. Measured on SKY130 with ngspice (`benchmark/REPORT.md`, section 9):
 over five seeds a mission chose the same points as the rounds stepped by
 hand, took a median 11.1 s against 9.7 s, and needed 2 tool calls against
-62. Not yet: high-sigma missions, rounds on the farm, a real Virtuoso.
+62. Raced through the stand-in over SSH (section 10): over a 20 ms round
+trip a mission took 17.4 s, stepping by hand 15.8 s with a perfect wait,
+and an agent on virtuoso-bridge-lite or skillbridge would make 76 tool
+calls. Not yet: high-sigma missions, rounds on the farm, a real Virtuoso.
 
 **4. A simulation economy (removes simulations and waiting).** Surrogates,
 warm starts, high-sigma sampling and the farm, joined up, plus running the
@@ -151,9 +154,18 @@ and no NDA material: everything runs against the stand-in Virtuoso
    Bifrost pipelined; and task 5 where SSH is closed but the network open
    (Bifrost's TCP relay against virtuoso-bridge-lite's daemon on the
    network; skillbridge cannot connect). Round trips and wall time are in
-   `benchmark/REPORT.md` section 6. Left: tasks 3 and 4, task 5 with nothing
-   but the VNC desktop (Bifrost typing into the CIW: the rig needs a CIW),
-   and the live mode.
+   `benchmark/REPORT.md` section 6. Task 3 raced 2026-12-09
+   (`benchmark/tasks/design_race.py`, section 10): the SKY130 5T OTA sized
+   through Bifrost as a mission and by hand and through both competitors,
+   each round's script, OCEAN start, log and table through each tool's own
+   means, OCEAN played with ngspice behind the stand-in. All 40 runs right;
+   over a 20 ms round trip skillbridge was fastest (12.0 s, each step one
+   SKILL call to a procedure the agent would have to write), Bifrost 15.8 s
+   by hand and 17.4 s as a mission, virtuoso-bridge-lite 22.6 s; tool calls
+   2 as a mission against 58 by hand and 76 through either competitor. It
+   found and fixed a mission's round timing and a five-round-trip SFTP
+   read. Left: task 4, task 5 with nothing but the VNC desktop (Bifrost
+   typing into the CIW: the rig needs a CIW), and the live mode.
 2. **Pipelining in the relay client** (`server/src/bifrost_mcp/relay.py`).
    `SkillRelay.call_many` is built (2026-12-06): it sends independent calls
    together and matches each answer to its call by token. In the race,
