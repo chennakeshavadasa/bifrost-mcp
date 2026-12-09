@@ -18,6 +18,7 @@ from bifrost_mcp import selftest as st
 from bifrost_mcp import shell, skillcheck
 from bifrost_mcp.ciw import MAX_EXPR_CHARS, SkillResult
 from bifrost_mcp.config import Config
+from bifrost_mcp.errors import SkillError
 from bifrost_mcp.guard import Guard
 from fake_ciw import (
     TX_COMMITTED_FMT,
@@ -365,8 +366,14 @@ def test_records_survive_a_restart(tmp_path) -> None:
 class FakeLab:
     """The session's calls, answering as a Virtuoso of RELEASE would."""
 
-    def __init__(self, deps, *, copy_works=True, defined=None, stamp="works", tx="works"):
+    def __init__(self, deps, *, copy_works=True, defined=None, stamp="works", tx="works",
+                 agent="1.6.0", batch="works"):
         self.deps, self.copy_works = deps, copy_works
+        #: The agent.il loaded, and how its batches (ag_rqMany) behave: "works";
+        #: "blind" (runs a batch whose checksum is wrong); "spill" (one call's
+        #: error is given to every call after it).
+        self.agent, self.batch = agent, batch
+        self.vars: dict[str, str] = {}
         #: One-call transactions on this Virtuoso: "works"; "blind" (reads every
         #: value as unlike every other); "stuck" (a value will not go back).
         self.tx = tx
@@ -385,7 +392,12 @@ class FakeLab:
     def run(self, expr, *, gated=True, **_):
         self.calls.append(expr)
         if expr == "ag_version_info()":
-            return SkillResult("t", "OK", lines=[f'VERSION "{RELEASE}"', "AGENT 1.2.0"])
+            return SkillResult("t", "OK", lines=[f'VERSION "{RELEASE}"', f"AGENT {self.agent}"])
+        if m := re.match(r'(\w+) = (nil|"\w*")$', expr):
+            self.vars[m.group(1)] = m.group(2)
+            return SkillResult("t", "OK", lines=[m.group(2)])
+        if re.match(r"\w+$", expr) and expr in self.vars:
+            return SkillResult("t", "OK", lines=[self.vars[expr]])
         if expr.startswith("buildString("):
             names = re.search(r'parseString\("([^"]*)"\)', expr).group(1).split()
             return SkillResult("t", "OK", lines=['"' + "".join(
@@ -421,6 +433,26 @@ class FakeLab:
                 "STAMPTEST", "set t", f"unsaved_modified {'nil' if blind else 't'}",
                 f"unsaved_stamp {'t' if blind else 'nil'}", "saved t", "saved_modified nil"])
         raise AssertionError(f"unexpected SKILL: {expr}")
+
+    # SESSION.ciw.run_batch
+    def run_batch(self, exprs, *, corrupt=False, **_):
+        """agent.il's ag_rqMany, as this lab's agent.il runs it."""
+        self.calls.append(f"ag_rqMany {exprs}{' corrupt' if corrupt else ''}")
+        if corrupt and self.batch != "blind":
+            return [SkillError("Virtuoso received a corrupted expression and refused to "
+                               "evaluate it (checksum mismatch). Nothing was changed.")
+                    for _ in exprs]
+        out, failed = [], False
+        for k, expr in enumerate(exprs, 1):
+            if expr == "car(1)" or failed:
+                failed = failed or self.batch == "spill"
+                out.append(SkillResult(f"t.{k}", "ERR", lines=[
+                    "SKILL error:", "*Error* car: argument #1 should be a list"]))
+                continue
+            answer = {"1+2": ["3"], 'strcat("a" "b")': ['"ab"']}.get(expr)
+            out.append(SkillResult(f"t.{k}", "OK", lines=answer) if answer is not None
+                       else self.run(expr))
+        return out
 
     def _value(self, lib, cell, inst, param):
         line = next(x for x in self.cells[f"{lib}/{cell}"] if x.startswith(f"I {inst} "))
@@ -501,7 +533,7 @@ class FakeSkill:
         return SkillResult("t", status, lines=list(lines))
 
     def version_info(self):
-        return self._r(f'VERSION "{RELEASE}"', "AGENT 1.2.0")
+        return self._r(f'VERSION "{RELEASE}"', f"AGENT {self.lab.agent}")
 
     def list_libs(self, pattern=None):
         return self._r("LIBS 3", "agent_scratch", "analogLib", "demo_lib")
@@ -594,6 +626,8 @@ def lab(tmp_path, monkeypatch, deps):
         monkeypatch.setattr(srv.SESSION, "skill", FakeSkill(fake))
         monkeypatch.setattr(srv.SESSION.ciw, "cfg", cfg)
         monkeypatch.setattr(srv.SESSION.ciw, "run", fake.run)
+        monkeypatch.setattr(srv.SESSION.ciw, "run_batch", fake.run_batch)
+        monkeypatch.setattr(srv.SESSION.ciw, "agent_version", None)
         monkeypatch.setattr(srv.SESSION.ciw, "read_all_pages", lambda r: r)
         monkeypatch.setattr(srv.SESSION.ciw, "gate", None)
         monkeypatch.setattr(srv.SESSION.ciw, "release", None)
@@ -770,3 +804,32 @@ def test_the_command_says_when_it_could_not_run(lab, monkeypatch, capsys) -> Non
     monkeypatch.setattr(srv.SESSION.link, "close", lambda: None)
     assert cli.main(["selftest"]) == 2
     assert "could not run" in capsys.readouterr().out
+
+
+def test_a_batch_that_runs_with_a_wrong_checksum_is_refused(lab) -> None:
+    """Batches stop: run_many types its calls one at a time again."""
+    srv = lab(batch="blind")
+    srv.SESSION.ciw.agent_version = "1.6.0"
+    out = json.loads(srv.skill_selftest(behaviour=True, confirm=True))
+    (batch,) = [p for p in out["behaviour"] if p["name"] == "batch"]
+    assert batch["ok"] is False and "not refused whole" in batch["detail"]
+    assert "'\"ran\"'" in batch["detail"]
+    assert "ag_rqMany" in out["broken"] and "one at a time" in out["broken"]["ag_rqMany"]["instead"]
+    assert not srv.SESSION.ciw._types_batches()
+
+
+def test_a_batch_whose_error_spills_into_the_next_call_is_refused(lab) -> None:
+    srv = lab(batch="spill")
+    out = json.loads(srv.skill_selftest(behaviour=True, confirm=True))
+    (batch,) = [p for p in out["behaviour"] if p["name"] == "batch"]
+    assert batch["ok"] is False and "['OK', 'ERR', 'ERR']" in batch["detail"]
+    assert "ag_join" in out["broken"]
+
+
+def test_an_agent_il_before_batches_gives_the_batch_check_no_verdict(lab) -> None:
+    srv = lab(agent="1.5.0")
+    out = json.loads(srv.skill_selftest(behaviour=True, confirm=True))
+    (batch,) = [p for p in out["behaviour"] if p["name"] == "batch"]
+    assert batch["ok"] is None and "agent.il 1.5.0 is loaded" in batch["detail"]
+    assert not any("ag_rqMany" in c for c in srv.fake.calls)
+    assert "ag_rqMany" not in out["broken"]

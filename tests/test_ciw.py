@@ -8,7 +8,20 @@ import pytest
 from fake_ciw import AG_RQ, FakePixelChannel, FakeVirtuoso, unescape_skill_string
 from fakes import FakeLink, FakeShell
 
-from bifrost_mcp.ciw import Ciw, SkillApi, UnsafeName, adler_pair, safe_name, skill_string
+from bifrost_mcp.ciw import (
+    BATCH_SINCE,
+    MAX_EXPR_CHARS,
+    TYPED_BATCH,
+    TYPED_BATCH_CHARS,
+    Ciw,
+    SkillApi,
+    UnsafeName,
+    adler_pair,
+    agent_version,
+    safe_name,
+    skill_string,
+    split_batch,
+)
 from bifrost_mcp.config import Config
 from bifrost_mcp.errors import (
     PolicyViolation,
@@ -284,3 +297,159 @@ def test_a_timeout_says_what_it_saw_on_screen(tmp_path) -> None:
     virtuoso.busy_calls = 1
     with pytest.raises(SkillTimeout, match="dialog looks to be open"):
         ciw.run("ag_ping()", timeout_s=1.0)
+
+
+# -- several calls in one typed call (agent.il 1.6.0, ag_rqMany) --------------
+def _batching(tmp_path, **safety):
+    """A CIW on an agent.il with ag_rqMany, its version learned; typed lines kept."""
+    ciw, virtuoso, _, cfg = build(tmp_path, **safety)
+    virtuoso.version = "1.6.0"
+    assert ciw.run("ag_ping()").agent == "1.6.0" and ciw.agent_version == "1.6.0"
+    typed: list[str] = []
+    original = ciw.link.type_line
+    ciw.link.type_line = lambda text, **kw: (typed.append(text), original(text, **kw))[1]
+    virtuoso.calls.clear()
+    return ciw, virtuoso, typed, cfg
+
+
+def _journal(tmp_path) -> list[dict]:
+    import json
+    return [json.loads(line) for line in (tmp_path / "j.jsonl").read_text().splitlines()]
+
+
+def test_the_first_call_goes_alone_and_its_answer_says_which_agent_il_is_loaded(tmp_path):
+    ciw, virtuoso, _, _ = build(tmp_path)
+    virtuoso.version = "1.6.0"
+    first, libs, version = ciw.run_many(["ag_ping()", "ag_listLibs()", "ag_version_info()"])
+    assert virtuoso.batches == [["ag_listLibs()", "ag_version_info()"]]
+    assert first.agent == "1.6.0" and first.source.startswith("pixel")
+    assert libs.token.endswith(".1") and version.token == libs.token[:-1] + "2"
+    assert libs.source.endswith("batch of 2") and libs.exact and libs.status == "OK"
+    assert len(libs.lines) == 96 and libs.lines[0] == "LIBS 95"      # past a page break
+    assert version.lines[1] == "AGENT 1.6.0"
+    ciw.forget_release()
+    assert ciw.agent_version is None
+
+
+def test_calls_typed_together_go_as_one_line_and_one_read(tmp_path) -> None:
+    """One at a time this is 5 typed lines (ag_listLibs alone is 3 pages);
+    batched, one line and the two pages the joint answer fills."""
+    ciw, virtuoso, typed, _ = _batching(tmp_path)
+    ping, libs, version = ciw.run_many(["ag_ping()", "ag_listLibs()", "ag_version_info()"])
+    assert typed[0].startswith('ag_rqMany("') and len(typed) == 3
+    assert [AG_RQ.match(t).group("expr") for t in typed[1:]] == ["ag_page(2)", "ag_page(3)"]
+    assert ping.lines[0].startswith("pong version=1.6.0") and len(libs.lines) == 96
+    assert version.lines[0].startswith("VERSION")
+    assert virtuoso.calls == ["ag_ping()", "ag_listLibs()", "ag_version_info()",
+                              "ag_page(2)", "ag_page(3)"]
+    rows = [e for e in _journal(tmp_path) if e["kind"] == "skill" and e.get("batch")]
+    assert [r["expr"] for r in rows] == ["ag_ping()", "ag_listLibs()", "ag_version_info()"]
+    assert {r["via"] for r in rows} == {"typed"} and {r["batch"] for r in rows} == {
+        ping.token.split(".")[0]}
+
+
+def test_an_error_in_a_batch_stays_with_its_call(tmp_path) -> None:
+    ciw, virtuoso, typed, _ = _batching(tmp_path)
+    virtuoso.undefined = {"bfNoSuch"}
+    a, b, c = ciw.run_many(["ag_ping()", "bfNoSuch(1)", "ag_version_info()"])
+    assert [a.status, b.status, c.status] == ["OK", "ERR", "OK"]
+    assert "undefined function - bfNoSuch" in b.text and c.lines[0].startswith("VERSION")
+    assert len(typed) == 1 and virtuoso.calls == ["ag_ping()", "bfNoSuch(1)",
+                                                  "ag_version_info()"]
+
+
+def test_a_batch_with_a_wrong_checksum_runs_none_of_it(tmp_path) -> None:
+    ciw, virtuoso, typed, _ = _batching(tmp_path)
+    items = ciw.run_batch(["ag_ping()", "ag_listLibs()"], corrupt=True)
+    assert all(isinstance(i, SkillError) and "checksum" in str(i) for i in items)
+    assert "NONE of it was evaluated" in str(items[0])
+    assert virtuoso.calls == [] and len(typed) == 1
+    later = ciw.run_many(["ag_ping()", "ag_ping()", "ag_ping()"])
+    assert all(r.ok for r in later)                    # the next batch is sent as usual
+
+
+def test_batches_are_cut_by_count_and_by_length(tmp_path) -> None:
+    ciw, virtuoso, typed, _ = _batching(tmp_path)
+    items = ciw.run_many(["ag_ping()"] * 45)
+    assert [len(b) for b in virtuoso.batches] == [TYPED_BATCH, TYPED_BATCH, 5]
+    # Three lines, and the second page of each full batch's answer (60 lines).
+    assert len(typed) == 5 and all(i.ok for i in items)
+    virtuoso.batches.clear()
+    typed.clear()
+    long = 'strlen("' + "x" * (MAX_EXPR_CHARS // 2 - 20) + '")'
+    items = ciw.run_many([long] * 5)
+    assert [len(b) for b in virtuoso.batches] == [2, 2] and len(typed) == 3   # and 1 alone
+    assert all(len(line) <= TYPED_BATCH_CHARS for line in typed) and all(i.ok for i in items)
+    assert unescape_skill_string(AG_RQ.match(typed[-1]).group("expr")) == long
+
+
+def test_no_batches_before_agent_il_1_6_or_with_batches_turned_off(tmp_path) -> None:
+    ciw, virtuoso, _, _ = build(tmp_path)
+    virtuoso.version = "1.5.0"
+    assert all(r.ok for r in ciw.run_many(["ag_ping()"] * 3))
+    assert virtuoso.batches == [] and ciw.agent_version == "1.5.0"
+    with pytest.raises(VVError, match="at most 20"):
+        ciw.run_batch(["ag_ping()"] * 21)
+    ciw, virtuoso, typed, cfg = _batching(tmp_path)
+    cfg.typing.batch = False
+    assert all(r.ok for r in ciw.run_many(["ag_ping()"] * 3))
+    assert virtuoso.batches == [] and len(typed) == 3
+
+
+def test_what_reads_another_calls_answer_cannot_go_in_a_batch(tmp_path) -> None:
+    ciw, virtuoso, typed, _ = _batching(tmp_path)
+    with pytest.raises(VVError, match="expression 2 of 2 .nothing in the batch was sent.: "
+                                      "ag_page cannot go in a batch"):
+        ciw.run_many(["ag_ping()", "ag_page(2)"])
+    with pytest.raises(VVError, match="ag_rqMany cannot go in a batch"):
+        ciw.run_batch(['ag_rqMany("t" 1 1 list("1"))'])
+    assert typed == [] and virtuoso.calls == []
+
+
+def test_a_batch_that_gets_no_answer_says_which_calls_may_have_run(tmp_path) -> None:
+    ciw, virtuoso, typed, cfg = _batching(tmp_path)
+    cfg.set_region("output", 0, 0, 400, 200)          # so the OCR fallback is reachable
+    ciw.diagnose = lambda: "Virtuoso is busy"
+    virtuoso.busy_calls = 1                           # the batch never answers
+    items = ciw.run_many(["ag_ping()"] * (TYPED_BATCH + 3), timeout_s=1.0)
+    assert items[0].code == "skill_timeout" and "Virtuoso is busy" in str(items[0])
+    assert {i.code for i in items[1:TYPED_BATCH]} == {"batch_answer_lost"}
+    assert "may have run" in str(items[1])
+    assert {i.code for i in items[TYPED_BATCH:]} == {"not_run"}
+    assert "call 1 of the batch failed" in str(items[TYPED_BATCH])
+    assert len(typed) == 1 and len(virtuoso.batches) == 1 and virtuoso.calls == []
+
+
+def test_a_batch_answer_that_cannot_be_split_loses_its_calls(tmp_path, monkeypatch) -> None:
+    import fake_ciw
+    ciw, _, _, _ = _batching(tmp_path)
+    monkeypatch.setattr(fake_ciw, "CALL_FMT", "<<CALL %d of %d st=%s lines=%d>>")
+    items = ciw.run_many(["ag_ping()", "ag_ping()", "ag_ping()"])
+    assert [i.code for i in items] == ["batch_answer_lost"] * 3
+    assert "could not be told apart" in str(items[0])
+
+
+def test_empty_lines_are_kept_when_the_page_counts_them(tmp_path) -> None:
+    ciw, virtuoso, _, _ = _batching(tmp_path)
+    virtuoso.token, virtuoso.lines = "ab12", ["", "x", "", "y", ""]
+    virtuoso._write_page(1, "OK")
+    assert ciw._parse(virtuoso.out, "ab12", None).lines == ["", "x", "", "y", ""]
+    assert ciw._parse(virtuoso.out, "ab12", None, lenient=True).lines == ["x", "", "y"]
+    real = virtuoso._evaluate
+    virtuoso._evaluate = lambda expr: (virtuoso._emit(["", "gap", ""]) if expr == "bfGaps()"
+                                       else real(expr))
+    a, b, c = ciw.run_many(["bfGaps()", "ag_ping()", "bfGaps()"])
+    assert a.lines == c.lines == ["", "gap", ""] and b.lines[0].startswith("pong")
+
+
+def test_split_batch_takes_each_call_whole_and_stops_at_one_that_is_not() -> None:
+    lines = ["<<CALL 1/3 st=OK lines=1>>", "3",
+             "<<CALL 2/3 st=ERR lines=2>>", "SKILL error:", "boom",
+             "<<CALL 3/3 st=OK lines=0>>"]
+    assert split_batch(lines, 3) == [("OK", ["3"]), ("ERR", ["SKILL error:", "boom"]),
+                                     ("OK", [])]
+    assert split_batch(lines[:4], 3) == [("OK", ["3"])]           # call 2 cut short
+    assert split_batch(lines[2:], 3) == []                        # not call 1 first
+    assert split_batch(lines, 4) == []                            # another batch's count
+    assert agent_version("1.6.0") == (1, 6, 0) >= BATCH_SINCE > agent_version("1.5.9")
+    assert agent_version(None) == agent_version("x.y") == ()

@@ -67,11 +67,12 @@ class StandIn:
             self.requests.append(line)
             if self.silent:
                 continue
-            if line.startswith("ag_rq("):
+            if line.startswith(("ag_rq(", "ag_rqMany(")):
                 self.virtuoso.feed(line)
                 lines, status = self.virtuoso.lines, self.virtuoso.status
             else:
-                lines, status = ["relay: refused a line that is not an ag_rq call"], "ERR"
+                lines, status = ["relay: refused a line that is not an ag_rq or ag_rqMany "
+                                 "call"], "ERR"
             tok = self.virtuoso.token
             reply = f"AGRS {tok} {status} {len(lines)}\n" + "".join(f"{x}\n" for x in lines)
             reply += f"AGEND {tok}\n"
@@ -243,10 +244,12 @@ def test_agent_il_answers_in_the_format_the_client_reads() -> None:
 
 
 def test_agent_il_evaluates_only_ag_rq_lines_and_through_ag_rq() -> None:
+    """ag_rq or ag_rqMany (agent.il 1.6.0), both checksummed; nothing else."""
     body = AGENT_IL[AGENT_IL.index("procedure( ag_relayServe("):]
     body = body[:body.index("\nprocedure(", 1)]
     assert 'substring(line 1 6) == "ag_rq("' in body and "evalstring(line)" in body
-    assert "refused a line that is not an ag_rq call" in body
+    assert 'substring(line 1 10) == "ag_rqMany("' in body
+    assert "refused a line that is not an ag_rq or ag_rqMany call" in body
     emit = AGENT_IL[AGENT_IL.index("procedure( ag_emit("):]
     assert "ag_status = status" in emit[:emit.index("\nprocedure(", 1)]
 
@@ -654,6 +657,25 @@ def test_typing_a_batch_stops_at_the_first_call_that_fails(tmp_path) -> None:
     assert [i.code for i in items[1:]] == ["not_run", "not_run"]
     assert "call 1 of the batch failed" in str(items[1])
     assert virtuoso.calls == ["ag_ping()"]            # the other two were never typed
+
+
+def test_calls_in_one_ag_rqmany_go_over_the_relay_as_one_line(stand_in, tmp_path) -> None:
+    """run_batch (the self-test's check of ag_rqMany) uses the relay when it is
+    up: one line on the wire, one answer with each call's inside it."""
+    ciw, virtuoso, typed = _relayed_ciw(stand_in, tmp_path)
+    virtuoso.version = "1.6.0"
+    virtuoso.undefined = {"bfNoSuch"}
+    exprs = ["ag_ping()", "bfNoSuch(1)", "ag_listLibs()"]
+    ping, err, libs = ciw.run_batch(exprs)
+    assert [ping.status, err.status, libs.status] == ["OK", "ERR", "OK"]
+    assert len(libs.lines) == 96 and {r.source for r in (ping, err, libs)} == {
+        "relay(test), batch of 3"}
+    assert len(stand_in.requests) == 1 and stand_in.requests[0].startswith("ag_rqMany(")
+    assert virtuoso.calls == exprs and typed == []
+    bad = ciw.run_batch(["ag_ping()", "ag_ping()"], corrupt=True)
+    assert all(isinstance(i, SkillError) and "checksum" in str(i) for i in bad)
+    assert virtuoso.calls == exprs and len(stand_in.requests) == 2
+    ciw.relay.close()
 
 
 def test_skill_batch_reports_every_call_in_order(stand_in, tmp_path, monkeypatch) -> None:

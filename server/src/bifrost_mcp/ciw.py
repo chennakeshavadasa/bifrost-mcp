@@ -8,6 +8,10 @@ Every action is a single typed call to ``ag_rq``, which carries four things:
 * the expression itself, as a SKILL string;
 * nothing else -- no clicking, no menu navigation, no GUI state to get wrong.
 
+Several calls that do not depend on each other can go as one typed call,
+``ag_rqMany`` (agent.il 1.6.0): one checksum over them all, one answer with
+each call's inside it, so a batch costs one typed line and one read.
+
 Reading the answer prefers the pixel channel, which is byte-exact.  OCR is the
 fallback and is clearly labelled as such in the result, because the difference
 matters: an OCR read is fine for deciding what to do next and is not fine as
@@ -60,6 +64,18 @@ class UnsafeName(VVError):
 MAX_BATCH = 100
 #: The most pages of one typed answer run_many reads, as read_all_pages does.
 BATCH_PAGES = 20
+#: The most calls one typed batch (ag_rqMany) carries: their answers come
+#: back together, BATCH_PAGES pages at most.
+TYPED_BATCH = 20
+#: The longest typed batch: as long as the longest single typed call.
+TYPED_BATCH_CHARS = MAX_EXPR_CHARS + 40
+#: The first agent.il with ag_rqMany.
+BATCH_SINCE = (1, 6, 0)
+#: The line before each call's answer inside a batch's answer.
+CALL_RE = re.compile(r"^<<CALL (?P<i>\d+)/(?P<n>\d+) st=(?P<st>\S+) lines=(?P<lines>\d+)>>$")
+#: What cannot go in a batch: ag_page re-reads the last answer, which inside
+#: a batch is another call's; ag_rq and ag_rqMany carry calls of their own.
+NOT_BATCHED = frozenset({"ag_page", "ag_rq", "ag_rqMany"})
 
 
 class NotRun(VVError):
@@ -68,6 +84,41 @@ class NotRun(VVError):
     code = "not_run"
     hint = ("Nothing of this call was sent, so it did not run. Send it again once the "
             "failure before it is dealt with.")
+
+
+class BatchAnswerLost(VVError):
+    """A call of a typed batch that may have run, but whose answer was not read."""
+
+    code = "batch_answer_lost"
+    hint = ("This call went in one typed call with others and may have run; its answer "
+            "was not read. A call that only reads can be sent again on its own; check "
+            "what a call that writes did before sending it again.")
+
+
+def agent_version(text: str | None) -> tuple[int, ...]:
+    """An agent.il version as numbers, () if it is not one."""
+    try:
+        return tuple(int(part) for part in (text or "").split(".")[:3])
+    except ValueError:
+        return ()
+
+
+def split_batch(lines: list[str], n: int) -> list[tuple[str, list[str]]]:
+    """The calls' answers in a batch's answer (ag_rqMany): (status, lines)
+    for each call, in order, as far as they come whole."""
+    out: list[tuple[str, list[str]]] = []
+    at = 0
+    for k in range(1, n + 1):
+        match = CALL_RE.match(lines[at]) if at < len(lines) else None
+        if not match or int(match.group("i")) != k or int(match.group("n")) != n:
+            break
+        count = int(match.group("lines"))
+        body = lines[at + 1: at + 1 + count]
+        if len(body) < count:
+            break
+        out.append((match.group("st"), body))
+        at += 1 + count
+    return out
 
 
 @dataclass
@@ -87,6 +138,8 @@ class SkillResult:
     #: For a read through the schematic mirror (mirror.py): how it was
     #: answered, the copy's version and how long ago it was checked.
     mirror: dict | None = None
+    #: The agent.il version the answer's header gave (typed calls).
+    agent: str = ""
 
     @property
     def ok(self) -> bool:
@@ -172,6 +225,9 @@ class Ciw:
         #: Told of each expression once it is vetted, before it is sent (the
         #: session's schematic mirror: a call that may write ends its trust).
         self.on_call: Callable[[str], None] | None = None
+        #: The agent.il version in the last answer read exactly (the pixel
+        #: channel's header); None until then. Typed batches need 1.6.0.
+        self.agent_version: str | None = None
 
     # -- plumbing ---------------------------------------------------------
     def _input_point(self) -> tuple[int, int]:
@@ -196,6 +252,23 @@ class Ciw:
             )
         a, b = adler_pair(expr)
         return f"ag_rq({skill_string(token)} {a} {b} {skill_string(expr)})"
+
+    def build_batch_call(self, exprs: list[str], token: str, *,
+                         corrupt: bool = False) -> str:
+        """The one call that runs EXPRS in order (ag_rqMany, agent.il 1.6.0).
+
+        Each expression is checked as build_call checks one; the checksum
+        covers them joined by newlines, which none holds, so a character lost
+        in one or between two refuses the batch. CORRUPT, for skill_selftest,
+        sends a checksum one off: Virtuoso must run none of it."""
+        items = [expr.strip() for expr in exprs]
+        for expr in items:
+            self.build_call(expr, token)
+        a, b = adler_pair("\n".join(items))
+        if corrupt:
+            a = (a + 1) & 0xFFFF
+        return (f"ag_rqMany({skill_string(token)} {a} {b} list("
+                + " ".join(skill_string(expr) for expr in items) + "))")
 
     #: Words that, seen together, mean a dialog is probably on screen.
     DIALOG_MARKERS = ("OK", "Cancel", "Apply", "Error", "Warning",
@@ -377,6 +450,7 @@ class Ciw:
                 self.guard.vet_text(expr)
                 if gated:
                     self._vet_compat(expr)
+                self._vet_batched(expr)
                 token = self.token()
                 while token in tokens:              # tokens within a batch are distinct
                     token = self.token()
@@ -421,8 +495,22 @@ class Ciw:
                     out.append(NotRun("not sent: the relay lost the answer to a call before "
                                       "it, and Virtuoso may still be busy with that one"))
                 return out
-        # Typed, one at a time: no relay, or it failed before these reached Virtuoso.
-        for i in range(len(out), len(calls)):
+        # Typed: no relay, or it failed before these reached Virtuoso. With
+        # agent.il 1.6.0 several go as one typed call (ag_rqMany), else one
+        # at a time; the first call of a session goes alone, and its answer
+        # says which agent.il is loaded.
+        i, failed = len(out), None
+        while i < len(calls) and failed is None:
+            end = self._batch_end(exprs, i) if self._types_batches() else i + 1
+            if end - i > 1:
+                self.guard.check_stop()
+                got = self._batch(exprs[i:end], timeout_s=timeout_s)
+                out.extend(got)
+                lost = [k for k, r in enumerate(got) if isinstance(r, VVError)]
+                if lost:
+                    failed = i + lost[0] + 1
+                i = end
+                continue
             try:
                 self.guard.check_stop()
                 started = time.monotonic()
@@ -434,10 +522,136 @@ class Ciw:
                 out.append(result)
             except VVError as exc:
                 out.append(exc)
-                break
-        failed = len(out)
+                failed = i + 1
+            i += 1
         while len(out) < len(calls):
             out.append(NotRun(f"not sent: call {failed} of the batch failed before it"))
+        return out
+
+    # -- several calls in one typed call (ag_rqMany) -------------------------
+    def _vet_batched(self, expr: str) -> None:
+        names = selftest.called_names(expr) & NOT_BATCHED
+        if names:
+            raise VVError(f"{', '.join(sorted(names))} cannot go in a batch: ag_page re-reads "
+                          "the last answer, which in a batch is another call's, and ag_rq "
+                          "and ag_rqMany carry calls of their own. Send it on its own.")
+
+    def _types_batches(self) -> bool:
+        """Whether calls typed together can go as one call: agent.il 1.6.0 is
+        loaded, batches are on, and the release's record does not refuse it."""
+        if not self.cfg.typing.batch:
+            return False
+        if agent_version(self.agent_version) < BATCH_SINCE:
+            return False
+        return self.gate is None or not ({"ag_rqMany", "ag_join", selftest.LOAD}
+                                         & set(self.gate.broken))
+
+    def _batch_end(self, exprs: list[str], start: int) -> int:
+        """Where the typed batch that starts at START ends: as many calls as fit
+        in one typed line, TYPED_BATCH at most."""
+        end = start
+        chars = len(self.build_batch_call([], "0000"))
+        while end < len(exprs) and end - start < TYPED_BATCH:
+            add = len(skill_string(exprs[end].strip())) + 1
+            if end > start and chars + add > TYPED_BATCH_CHARS:
+                break
+            chars += add
+            end += 1
+        return end
+
+    def run_batch(self, exprs: list[str], *, timeout_s: float = 90.0, gated: bool = True,
+                  corrupt: bool = False) -> list[SkillResult | VVError]:
+        """Run EXPRS in one call to ag_rqMany (agent.il 1.6.0), over the SKILL
+        relay when it is up, typed when not; one item back for each, its
+        SkillResult or the VVError that says why it has none, as run_many
+        gives. skill_selftest checks ag_rqMany with it; run_many types its
+        batches through the same path."""
+        if not exprs:
+            raise VVError("no SKILL expressions to run")
+        if len(exprs) > TYPED_BATCH:
+            raise VVError(f"{len(exprs)} expressions; one call carries at most {TYPED_BATCH}")
+        for n, expr in enumerate(exprs, 1):
+            try:
+                self.guard.vet_text(expr)
+                if gated:
+                    self._vet_compat(expr)
+                self._vet_batched(expr)
+            except VVError as exc:
+                exc.args = (f"expression {n} of {len(exprs)} (nothing in the batch was "
+                            f"sent): {exc}",)
+                raise
+        if self.on_call is not None:
+            for expr in exprs:
+                self.on_call(expr)
+        return self._batch(exprs, timeout_s=timeout_s, corrupt=corrupt)
+
+    def _batch(self, exprs: list[str], *, timeout_s: float,
+               corrupt: bool = False) -> list[SkillResult | VVError]:
+        """Send EXPRS as one ag_rqMany call (vetted already) and split its answer."""
+        from .relay import RelayDown
+        token = self.token()
+        call = self.build_batch_call(exprs, token, corrupt=corrupt)
+        tokens = [f"{token}.{k}" for k in range(1, len(exprs) + 1)]
+        started = time.monotonic()
+        relay, result = self.relay, None
+        if relay is not None and relay.ready:
+            try:
+                reply = relay.call(call, token, timeout_s=timeout_s)
+                result = SkillResult(token, reply.status, lines=reply.lines,
+                                     source=f"relay({relay.how})", seconds=reply.seconds)
+            except RelayDown as exc:
+                log.warning("%s", exc)
+                self.journal.record("relay_down", token=token, why=str(exc), sent=exc.sent)
+                if exc.sent:
+                    for tok, expr in zip(tokens, exprs):
+                        self.journal.record("skill", token=tok, expr=expr, batch=token,
+                                            via="relay", answered=False)
+                    return [BatchAnswerLost(
+                        f"{exc}. The batch reached Virtuoso and may have run, so it was not "
+                        "typed again.")] + [BatchAnswerLost(
+                            "in one call with the call before it, which reached Virtuoso and "
+                            "may have run; not typed again") for _ in exprs[1:]]
+        via = "relay" if result is not None else "typed"
+        for tok, expr in zip(tokens, exprs):
+            self.journal.record("skill", token=tok, expr=expr, batch=token, via=via)
+        if result is None:
+            self.link.type_line(call, focus_point=self._input_point())
+            try:
+                result = self._read(token, timeout_s=timeout_s)
+                if result.pages > result.page:
+                    result = self.read_all_pages(result, limit=BATCH_PAGES)
+            except VVError as exc:
+                if isinstance(exc, SkillTimeout):
+                    exc = SkillTimeout(f"{exc}\n\nDiagnosis: {self.diagnose()}")
+                return [exc] + [BatchAnswerLost(
+                    "typed in one call with the call before it, which got no answer; it may "
+                    "have run") for _ in exprs[1:]]
+        seconds = round(time.monotonic() - started, 1)
+        if result.status == "ERRCK":
+            return [_corrupted(result) for _ in exprs]
+        if result.status != "OK":
+            why = " / ".join(result.lines)[:300]
+            return [BatchAnswerLost(f"the batch answered {result.status}, not with its calls' "
+                                    f"answers ({why}); some may have run") for _ in exprs]
+        parts = split_batch(result.lines, len(exprs))
+        out: list[SkillResult | VVError] = []
+        for k, (tok, expr) in enumerate(zip(tokens, exprs)):
+            if k < len(parts):
+                status, lines = parts[k]
+                one = SkillResult(tok, status, lines=lines,
+                                  source=f"{result.source}, batch of {len(exprs)}",
+                                  seconds=seconds, exact=result.exact, agent=result.agent)
+                self.journal.record("skill_result", token=tok, status=status,
+                                    source=one.source, lines=len(lines))
+                out.append(one)
+                continue
+            cut = result.page < result.pages
+            self.journal.record("skill_result", token=tok, status="LOST", source=result.source,
+                                lines=0)
+            out.append(BatchAnswerLost(
+                f"call {k + 1} of a batch of {len(exprs)} ran, but its answer "
+                + (f"was past the {result.page} pages read" if cut else
+                   "could not be told apart in the batch's answer")))
         return out
 
     # -- the compatibility gate ------------------------------------------
@@ -469,6 +683,7 @@ class Ciw:
     def forget_release(self) -> None:
         """agent.il is being loaded again, perhaps into another Virtuoso."""
         self.release, self.gate, self._looked = None, None, False
+        self.agent_version = None
 
     def page(self, n: int, *, timeout_s: float = 60.0) -> SkillResult:
         """Fetch page *n* of the result already in Virtuoso's memory."""
@@ -494,7 +709,7 @@ class Ciw:
         merged = SkillResult(
             token=first.token, status=first.status, page=min(first.pages, limit),
             pages=first.pages, lines=lines, raw=first.raw, source=first.source,
-            exact=first.exact, seconds=seconds,
+            exact=first.exact, seconds=seconds, agent=first.agent,
         )
         return merged
 
@@ -522,6 +737,8 @@ class Ciw:
                 if parsed is not None:
                     parsed.source = f"pixel({read.bits}b,{read.frames}f)"
                     parsed.exact = True
+                    if parsed.agent:
+                        self.agent_version = parsed.agent
                     return parsed
                 log.warning("pixel read did not carry the expected token; falling back")
             except VVError as exc:
@@ -592,11 +809,18 @@ class Ciw:
         if end is None and not lenient:
             return None  # frame captured mid-write
         body = body[: end.start()] if end else body
-        lines = [line for line in body.split("\n")]
-        while lines and not lines[0].strip():
-            lines.pop(0)
-        while lines and not lines[-1].strip():
-            lines.pop()
+        # As written: the header's line, its count of lines, the footer. An
+        # empty line among them is part of the answer (a batch counts them).
+        written = body.split("\n")[1:-1] if end and body.startswith("\n") else None
+        if not lenient and written is not None and \
+                len(written) == int(match.group("lines")):
+            lines = written
+        else:
+            lines = list(body.split("\n"))
+            while lines and not lines[0].strip():
+                lines.pop(0)
+            while lines and not lines[-1].strip():
+                lines.pop()
         return SkillResult(
             token=match.group("tok"),
             status=match.group("st"),
@@ -604,6 +828,7 @@ class Ciw:
             pages=int(match.group("pages")),
             lines=lines,
             raw=text,
+            agent=match.group("v"),
         )
 
 

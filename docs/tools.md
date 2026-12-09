@@ -139,15 +139,20 @@ Evaluate several SKILL expressions that do not depend on each other's answers.
 > vets one, and Virtuoso runs them one after another in the order given.
 > Over the SKILL relay (skill_relay) they are sent together, so the batch
 > waits about one round trip instead of one per call, and every answer
-> comes back whole; without the relay they are typed one at a time. For
-> calls you can write before seeing any answer: six devices' parameters,
-> or four writes, then their read-backs in a second batch. At most 100
-> expressions; timeout_s is the wait for each answer.
+> comes back whole. Without the relay, once agent.il 1.6.0 is loaded, up
+> to 20 at a time are typed as one call (ag_rqMany) with one checksum over
+> them all and read in one answer; with an older agent.il they are typed
+> one at a time. For calls you can write before seeing any answer: six
+> devices' parameters, or four writes, then their read-backs in a second
+> batch. At most 100 expressions, and none of ag_page, ag_rq, ag_rqMany;
+> timeout_s is the wait for each answer.
 > >
 > Returns every call's result, in order. One refused expression stops the
 > batch before anything is sent. A call the relay delivered and lost the
-> answer to may have run, so it is not sent again ([relay_lost]); calls
-> after a failure are not sent ([not_run]): nothing of them ran.
+> answer to may have run, so it is not sent again ([relay_lost]); the same
+> holds for calls typed together whose answer was not read
+> ([batch_answer_lost]). Calls after a failure are not sent ([not_run]):
+> nothing of them ran.
 
 ### `skill_bootstrap(strip_comments?: bool, start_windows?: bool, reupload?: bool)`
 

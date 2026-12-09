@@ -59,10 +59,11 @@ ag_siUnits = list("Ohm" "ohm" "Hz" "F" "H" "V" "A" "W" "s" "m")
 ;; (why) if one was not, which keeps the stamp off until agent.il loads again.
 ag_openProof = nil
 
-ag_version = "1.5.0"
+ag_version = "1.6.0"
 ag_lines   = nil            ; every line of the last result
 ag_curTok  = "load"         ; token of the call in flight
 ag_emitted = nil            ; has a helper already produced output?
+ag_quiet   = nil            ; inside ag_rqMany: answers are kept, not written
 
 ag_outFile = sprintf(nil "/tmp/ag_out_%s.txt"
                      or(getShellEnvVar("USER") "agent"))
@@ -194,10 +195,17 @@ procedure( ag_writePage(n status)
     when( n < 1 n = 1)
     when( n > total n = total)
     body = ag_slice(ag_lines (n - 1) * ag_pageLines ag_pageLines)
-    port = ag_safe('outfile(ag_outFile "w"))
-    if( null(port) then
-        nil
-      else
+    port = and(!ag_quiet ag_safe('outfile(ag_outFile "w")))
+    cond(
+      (ag_quiet
+        ;; Inside ag_rqMany: the batch writes every call's answer at its end.
+        ;; A page written now would carry the batch's token, and a reader
+        ;; waiting for it would take one call's answer for the batch's.
+        ag_emitted = t
+        t)
+      (null(port)
+        nil)
+      (t
         progn(
           fprintf(port "<<AG v=%s tok=%s st=%s page=%d/%d lines=%d of=%d>>\n"
                   ag_version ag_curTok status n total length(body) length(ag_lines))
@@ -209,7 +217,7 @@ procedure( ag_writePage(n status)
           ;; for and then ag_rq would immediately overwrite the file with the
           ;; return value of ag_page itself.
           ag_emitted = t
-          t))))
+          t)))))
 
 procedure( ag_emit(lines @optional (status "OK"))
   ;; Publish LINES as the result of the call in flight.
@@ -255,6 +263,7 @@ procedure( ag_rq(tok ck1 ck2 expr)
   ;; entirely.  Silently sizing the wrong transistor is the failure this prevents.
   ag_curTok = tok
   ag_emitted = nil
+  ag_quiet = nil
   let( (sum res)
     sum = ag_adler(expr)
     if( !(and(car(sum) == ck1 cadr(sum) == ck2)) then
@@ -273,6 +282,66 @@ procedure( ag_rq(tok ck1 ck2 expr)
              ag_emit(cons("SKILL error:" ag_wrap(ag_errText())) "ERR"))
             (ag_emitted t)
             (t ag_emit(ag_wrap(ag_str(car(res)))  "OK")))))
+    t))
+
+procedure( ag_join(strs sep)
+  ;; STRS, a list of strings, joined by SEP.
+  let( (out)
+    foreach( s strs
+      out = if( out then strcat(out sep s) else s))
+    if( out then out else "")))
+
+procedure( ag_rqMany(tok ck1 ck2 exprs)
+  ;; Evaluate each of EXPRS in order, as ag_rq evaluates one, and publish
+  ;; their answers as one result: each call's answer after a line
+  ;; "<<CALL i/n st=STATUS lines=k>>", its K lines after it.  This is how a
+  ;; batch goes over VNC: one typed call and one read for many expressions.
+  ;;
+  ;; CK1/CK2 are the Adler-32 halves of the expressions joined by newlines
+  ;; (none holds one), so a character lost anywhere, in an expression or
+  ;; between two, refuses the whole batch and none of it runs.  Each call is
+  ;; journalled and evaluated under its own token, TOK.i.  While they run,
+  ;; nothing is written to the output file (ag_quiet): a reader waiting for
+  ;; TOK must not take one call's answer for the batch's.
+  ag_curTok = tok
+  ag_emitted = nil
+  ag_quiet = nil
+  let( (joined sum out (i 0) n res)
+    when( and(listp(exprs) null(setof(e exprs !stringp(e))))
+      joined = ag_join(exprs "\n")
+      sum = ag_adler(joined))
+    if( !(and(sum car(sum) == ck1 cadr(sum) == ck2)) then
+        ag_emit(list(
+            if( sum then
+                sprintf(nil "checksum mismatch: computed %d %d, sender said %d %d"
+                        car(sum) cadr(sum) ck1 ck2)
+              else
+                "the batch did not arrive as a list of strings")
+            "the batch was corrupted in transit; NONE of it was evaluated")
+          "ERRCK")
+      else
+        progn(
+          n = length(exprs)
+          ag_quiet = t
+          foreach( expr exprs
+            i = i + 1
+            ag_curTok = sprintf(nil "%s.%d" tok i)
+            ag_emitted = nil
+            ag_log("eval" expr)
+            res = errset(evalstring(expr) t)
+            cond(
+              (null(res)
+               ag_lines = cons("SKILL error:" ag_wrap(ag_errText()))
+               ag_status = "ERR")
+              (ag_emitted t)
+              (t ag_lines = ag_wrap(ag_str(car(res)))
+                 ag_status = "OK"))
+            out = cons(sprintf(nil "<<CALL %d/%d st=%s lines=%d>>"
+                               i n ag_status length(ag_lines)) out)
+            foreach( line ag_lines out = cons(line out)))
+          ag_quiet = nil
+          ag_curTok = tok
+          ag_emit(reverse(out) "OK")))
     t))
 
 procedure( ag_ping(@optional (what "pong"))
@@ -1653,15 +1722,17 @@ procedure( ag_relayData(child data)
     t))
 
 procedure( ag_relayServe(child line)
-  ;; Only a checksummed call is evaluated, exactly as a typed one would be.
-  if( and(strlen(line) > 7 substring(line 1 6) == "ag_rq(") then
+  ;; Only a checksummed call is evaluated, exactly as a typed one would be:
+  ;; ag_rq, or a batch of them in one call, ag_rqMany.
+  if( or(and(strlen(line) > 7 substring(line 1 6) == "ag_rq(")
+         and(strlen(line) > 11 substring(line 1 10) == "ag_rqMany(")) then
       progn(
         ag_status = "ERR"
         ag_lines = list("relay: the call raised before it answered")
         errset(evalstring(line) nil))
     else
       progn(
-        ag_lines = list("relay: refused a line that is not an ag_rq call")
+        ag_lines = list("relay: refused a line that is not an ag_rq or ag_rqMany call")
         ag_status = "ERR"))
   ag_relayReply(child))
 

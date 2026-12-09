@@ -83,6 +83,9 @@ PROBES: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ("properties", ("ag_getProps",), "read the cellview's properties"),
     ("hierarchy", ("ag_getHier", "ag_hierWalk"), "walk the cell's hierarchy"),
     ("file", ("ag_cat",), "read agent.il's own first lines back"),
+    ("batch", ("ag_rqMany", "ag_join"),
+     "evaluate three expressions in one call, an answer each and an error kept to its "
+     "call; refuse a batch whose checksum is wrong, running none of it"),
     ("mirror", ("ag_schSync", "ag_instSync", "ag_mirrorCheck", "ag_instLines"),
      "check the cell and one instance against copies kept for a test session, reading each"),
     ("stamp", ("ag_viewStamp", "ag_viewFiles", "ag_cvOpenNow", "ag_markSaved", "ag_stampInfo",
@@ -110,6 +113,8 @@ WORKAROUNDS = {
     "ag_viewStamp": "nothing to do: every mirror check reads the cell instead",
     "ag_txCommit": "nothing to do: tx_commit sets and re-reads one change at a time instead",
     "ag_txPlan": "nothing to do: tx_commit sets and re-reads one change at a time instead",
+    "ag_rqMany": "nothing to do: skill_batch types its calls one at a time instead",
+    "ag_join": "nothing to do: skill_batch types its calls one at a time instead",
 }
 DEFAULT_WORKAROUND = ("do this step by hand in Virtuoso; after a Virtuoso or Bifrost update, "
                       "run skill_selftest again")

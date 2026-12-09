@@ -96,6 +96,11 @@ class TypingCfg:
     retries: int = 2
     #: Multiplier applied to key_delay_s on each retry.
     retry_slowdown: float = 2.5
+    #: Type calls that go together (skill_batch's; a long transaction plan's
+    #: parts, where they fit) as one call when agent.il 1.6.0 is loaded
+    #: (ag_rqMany): one typed line and one read for up to 20 expressions,
+    #: instead of a line and a read each.
+    batch: bool = True
 
 
 @dataclass

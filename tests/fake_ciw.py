@@ -21,6 +21,10 @@ AG_RQ = re.compile(
     r'^ag_rq\("(?P<tok>[^"]*)" (?P<a>\d+) (?P<b>\d+) "(?P<expr>.*)"\)$'
 )
 AG_PAGE = re.compile(r"^ag_page\((?P<n>\d+)\)$")
+AG_RQMANY = re.compile(
+    r'^ag_rqMany\("(?P<tok>[^"]*)" (?P<a>\d+) (?P<b>\d+) list\((?P<items>.*)\)\)$'
+)
+SKILL_STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')
 AG_SETPARAM = re.compile(
     r'^ag_setParam\("(?P<lib>[^"]*)" "(?P<cell>[^"]*)" "(?P<inst>[^"]*)" '
     r'"(?P<param>[^"]*)" "(?P<value>[^"]*)" "(?P<view>[^"]*)"\)$'
@@ -74,6 +78,7 @@ OLD_SAME_FMT = MIRROR_SAME_FMT.removesuffix(" %s")
 OLD_CHANGED_FMT = MIRROR_CHANGED_FMT.removesuffix(" %s")
 
 TXPLAN_FMT = _sprintf_from_skill("TXPLAN ")
+CALL_FMT = _sprintf_from_skill("<<CALL ")
 TX_COMMITTED_FMT = _sprintf_from_skill("TX COMMITTED ")
 TX_ROLLEDBACK_FMT = _sprintf_from_skill("TX ROLLEDBACK ")
 TX_REFUSED_FMT = _sprintf_from_skill("TX REFUSED ")
@@ -246,6 +251,11 @@ class FakeVirtuoso:
     dry_run: bool = False
     #: How many times a transaction saved the cell.
     saves: int = 0
+    #: The batches ag_rqMany was given (agent.il 1.6.0), each a list of
+    #: expressions, in order.
+    batches: list = field(default_factory=list)
+    #: Inside ag_rqMany: answers are kept, not written (ag_quiet).
+    quiet: bool = False
 
     def feed(self, line: str) -> None:
         line = line.strip()
@@ -253,6 +263,11 @@ class FakeVirtuoso:
             return
         if match := AG_PAGE.match(line):
             self._write_page(int(match.group("n")), self.status)
+            return
+        if match := AG_RQMANY.match(line):
+            if "ag_rqMany" in self.undefined:
+                return            # an older agent.il: the CIW prints an error, nothing more
+            self._rq_many(match)
             return
         match = AG_RQ.match(line)
         if not match:
@@ -487,10 +502,40 @@ class FakeVirtuoso:
         lines.append("NETS 6 n1 out tail inp inn vb")
         return lines
 
+    def _rq_many(self, match) -> None:
+        """agent.il's ag_rqMany: one checksum over the expressions joined by
+        newlines; each evaluated in turn with its answer kept; then all of
+        them in one answer, each after its <<CALL>> line."""
+        exprs = [unescape_skill_string(x) for x in SKILL_STRING.findall(match.group("items"))]
+        self.token = match.group("tok")
+        self.batches.append(exprs)
+        a, b = skill_adler("\n".join(exprs))
+        if (a, b) != (int(match.group("a")), int(match.group("b"))):
+            self._emit([f"checksum mismatch: computed {a} {b}, sender said "
+                        f"{match.group('a')} {match.group('b')}",
+                        "the batch was corrupted in transit; NONE of it was evaluated"],
+                       "ERRCK")
+            return
+        if self.busy_calls > 0:
+            self.busy_calls -= 1
+            return
+        out: list[str] = []
+        for k, expr in enumerate(exprs, 1):
+            self.calls.append(expr)
+            self.quiet = True
+            try:
+                self._evaluate(expr)
+            finally:
+                self.quiet = False
+            out.append(CALL_FMT % (k, len(exprs), self.status, len(self.lines)))
+            out.extend(self.lines)
+        self._emit(out, "OK")
+
     def _emit(self, lines: list[str], status: str = "OK") -> None:
         self.lines = lines
         self.status = status
-        self._write_page(1, status)
+        if not self.quiet:
+            self._write_page(1, status)
 
     def _page_count(self) -> int:
         n = len(self.lines)

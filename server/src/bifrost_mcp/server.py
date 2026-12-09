@@ -27,6 +27,7 @@ from . import sos as sos_mod
 from . import transport as transport_mod
 from . import licenses as licenses_mod
 from . import farm as farm_mod
+from . import ciw as ciw_mod
 from .ciw import SkillResult, skill_string
 from .errors import (CalibrationInvalid, CalibrationMissing, ConnectionLost, NotConnected,
                      PolicyViolation, RateLimited, SkillError, SkillTimeout, StoppedByUser,
@@ -519,15 +520,20 @@ def skill_batch(exprs: list[str], timeout_s: float = 90.0) -> str:
     vets one, and Virtuoso runs them one after another in the order given.
     Over the SKILL relay (skill_relay) they are sent together, so the batch
     waits about one round trip instead of one per call, and every answer
-    comes back whole; without the relay they are typed one at a time. For
-    calls you can write before seeing any answer: six devices' parameters,
-    or four writes, then their read-backs in a second batch. At most 100
-    expressions; timeout_s is the wait for each answer.
+    comes back whole. Without the relay, once agent.il 1.6.0 is loaded, up
+    to 20 at a time are typed as one call (ag_rqMany) with one checksum over
+    them all and read in one answer; with an older agent.il they are typed
+    one at a time. For calls you can write before seeing any answer: six
+    devices' parameters, or four writes, then their read-backs in a second
+    batch. At most 100 expressions, and none of ag_page, ag_rq, ag_rqMany;
+    timeout_s is the wait for each answer.
 
     Returns every call's result, in order. One refused expression stops the
     batch before anything is sent. A call the relay delivered and lost the
-    answer to may have run, so it is not sent again ([relay_lost]); calls
-    after a failure are not sent ([not_run]): nothing of them ran.
+    answer to may have run, so it is not sent again ([relay_lost]); the same
+    holds for calls typed together whose answer was not read
+    ([batch_answer_lost]). Calls after a failure are not sent ([not_run]):
+    nothing of them ran.
     """
     started = time.monotonic()
     items = SESSION.ciw.run_many(exprs, timeout_s=timeout_s)
@@ -787,9 +793,37 @@ def _selftest_probes(lib: str) -> tuple[list[dict], list[str]]:
     plan = manifest_mod.parse(selftest.probe_manifest(lib, cell))
     pins = [p.net for p in plan.pins]
 
+    agent = {"loaded": ""}
+
     def version():
         r = skill.version_info()
+        agent["loaded"] = next((ln.split(None, 1)[1].strip() for ln in r.lines
+                                if ln.startswith("AGENT ") and len(ln.split()) > 1), "")
         return bool(r.ok and selftest.release_from(r.lines)), r.text[:200]
+
+    def batch():
+        """Three calls in one (ag_rqMany): an answer each, the error kept to its
+        own call; then a batch one checksum off must run none of its calls."""
+        ciw = SESSION.ciw
+        got = ciw.run_batch(["1+2", "car(1)", 'strcat("a" "b")'], timeout_s=60.0,
+                            gated=False)
+        for r in got:
+            if isinstance(r, VVError):
+                raise r
+        status = [r.status for r in got]
+        if status != ["OK", "ERR", "OK"] or got[0].lines != ["3"] or got[2].lines != ['"ab"']:
+            return False, (f"three calls in one answered {status}, "
+                           f"{[r.lines for r in got]}; expected OK ['3'], ERR, OK ['\"ab\"']")
+        ciw.run("bfBatchProbe = nil", gated=False)
+        bad = ciw.run_batch(['bfBatchProbe = "ran"', "bfBatchProbe"], timeout_s=60.0,
+                            gated=False, corrupt=True)
+        refused = all(isinstance(r, SkillError) and "checksum" in str(r) for r in bad)
+        after = ciw.run("bfBatchProbe", gated=False)
+        if not refused or after.text.strip() != "nil":
+            return False, ("a batch sent one checksum off was not refused whole: "
+                           f"{[type(r).__name__ for r in bad]}, and bfBatchProbe is then "
+                           f"{after.text.strip()[:40]!r}, not nil")
+        return True, "three calls in one answered OK, ERR, OK; one checksum off ran none"
 
     def libraries():
         r = skill.list_libs()
@@ -803,6 +837,11 @@ def _selftest_probes(lib: str) -> tuple[list[dict], list[str]]:
 
     _probe(out, "version", version)
     _probe(out, "file", own_file)
+    if ciw_mod.agent_version(agent["loaded"]) < ciw_mod.BATCH_SINCE:
+        _skip(out, ["batch"], f"no verdict: agent.il {agent['loaded'] or '(version not read)'} "
+                              "is loaded and batches need 1.6.0; skill_load_agent loads it")
+    else:
+        _probe(out, "batch", batch)
     if not _probe(out, "libraries", libraries):
         _skip(out, ["build", "read", "instance", "set_param", "copy", "check", "save",
                     "symbol", "views", "cells", "properties", "hierarchy", "mirror", "stamp",

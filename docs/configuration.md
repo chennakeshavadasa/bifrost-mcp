@@ -36,6 +36,7 @@ How keystrokes are paced. Raise the delays on a slow link.
 | `focus_settle_s` | `0.15` | Pause after the focus click before the first keystroke. |
 | `retries` | `2` | How many times to retype a string whose verification failed. |
 | `retry_slowdown` | `2.5` | Multiplier applied to key_delay_s on each retry. |
+| `batch` | `True` | Type calls that go together (skill_batch's; a long transaction plan's parts, where they fit) as one call when agent.il 1.6.0 is loaded (ag_rqMany): one typed line and one read for up to 20 expressions, instead of a line and a read each. |
 
 ## `upload`
 
