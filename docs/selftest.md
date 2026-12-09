@@ -45,10 +45,21 @@ optional: the procedure copes without it, so its absence breaks nothing.
 |---|---|---|---|
 | 1. Defined | One SKILL call: for each function, `fboundp`, or an `autoload` property. | One CIW round trip | Not defined and not in this release's Finder: **missing**. Not defined but documented: it loads on demand. |
 | 2. Documented arguments | One read-only `grep` of the SKILL Finder for the 82 entries; each syntax line is read for the argument counts it allows (`[ ]` optional, `{ a \| b }` one argument, `...` and `@rest` any number, `?key`). | One shell command | A call site outside the documented range is a **warning**: the syntax lines are written for people and read here by a heuristic. |
-| 3. Behaviour (`behaviour=true`, `confirm=true`) | Builds `bf_selftest_<time>` in the scratch library from analogLib's `res` and `cap` with three pins and a symbol, reads it back, reads an instance, sets `r` and reads it back, copies the cell and compares the copy, checks, saves, reads the symbol, views, properties and hierarchy, reads `agent.il` back from disk, checks the cell and one instance against copies kept for a test session (`ag_schSync`, `ag_instSync`, each answer compared with a plain read), tests the change stamp, and commits in one call (below). 18 checks. | About three dozen CIW calls and up to about 20 s waiting for saved files to settle; two cells left in scratch | A check that **fails** marks the procedures it exercised as broken. One that ends in a link failure (a timeout, a dropped connection) has **no verdict** and marks nothing. |
+| 3. Behaviour (`behaviour=true`, `confirm=true`) | Builds `bf_selftest_<time>` in the scratch library from analogLib's `res` and `cap` with three pins and a symbol, reads it back, reads an instance, sets `r` and reads it back, copies the cell and compares the copy, checks, saves, reads the symbol, views, properties and hierarchy, reads `agent.il` back from disk, runs three calls in one (`ag_rqMany`, below), checks the cell and one instance against copies kept for a test session (`ag_schSync`, `ag_instSync`, each answer compared with a plain read), tests the change stamp, and commits in one call (below). 19 checks. | About three dozen CIW calls and up to about 20 s waiting for saved files to settle; two cells left in scratch | A check that **fails** marks the procedures it exercised as broken. One that ends in a link failure (a timeout, a dropped connection) has **no verdict** and marks nothing. |
 
 The behaviour checks run first, so contexts they load are seen as defined by
 the first check.
+
+### The batch check
+
+With agent.il 1.6.0 loaded, calls typed together go as one call
+(`ag_rqMany`, `docs/protocol.md`). The **batch** check sends `1+2`,
+`car(1)` and `strcat("a" "b")` in one: the answers must be `OK` with `3`,
+`ERR` (the error kept to its own call) and `OK` with `"ab"`. Then a batch
+that sets `bfBatchProbe` goes with its checksum one off: every call must come
+back refused as corrupted, and `bfBatchProbe` must still be `nil`. A failure
+marks `ag_rqMany` and `ag_join` broken, and calls are typed one at a time
+again on that release. With an older agent.il loaded the check has no verdict.
 
 ### The mirror and change stamp checks
 

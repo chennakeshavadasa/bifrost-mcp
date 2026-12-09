@@ -258,6 +258,8 @@ and no NDA material: everything runs against the stand-in Virtuoso
   cell with unsaved edits. Both are checked by `skill_selftest` on each
   release, and are still to be seen on a real Virtuoso (checklist 7v).
 - Over VNC a call costs about a second (typing). Batching there means one
-  typed call carrying many expressions, which needs agent.il support.
+  typed call carrying many expressions: built 2026-12-09 (`ag_rqMany`,
+  agent.il 1.6.0; BACKLOG 41). What it saves over a real VNC link is still
+  to be measured (race task 5, VNC only).
 - Model turn times and token counts depend on the model; the race fixes the
   model and reports it.

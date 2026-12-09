@@ -33,6 +33,57 @@ checks it against `zlib` over several hundred strings.
 Character codes come from `ag_ascii`, a constant string of ASCII 32–126, indexed
 with `index()` and `strlen()`. `charToInt` is not available in every release.
 
+### Several calls in one (agent.il 1.6.0)
+
+Calls that do not depend on each other's answers (`skill_batch`'s, and the
+parts of a long transaction plan where they fit) can go as one typed line:
+
+```
+ag_rqMany("<token>" <adler_a> <adler_b> list("<expression 1>" "<expression 2>" ...))
+```
+
+The checksum covers the expressions joined by newlines, which none of them
+holds, so a character lost in any expression, or between two, refuses the
+whole batch and **none of it runs** (`ERRCK`). Otherwise each expression is
+evaluated in order as `ag_rq` evaluates one, journalled under the token
+`<token>.1`, `<token>.2` and so on, and an error stays with its own call.
+While they run nothing is written to the result file, so a reader waiting for
+`<token>` cannot take one call's answer for the batch's. At the end one answer
+with status `OK` carries each call's lines, each call's after a line of its
+own:
+
+```
+<<AG v=1.6.0 tok=a1b2 st=OK page=1/1 lines=7 of=7>>
+<<CALL 1/3 st=OK lines=1>>
+3
+<<CALL 2/3 st=ERR lines=2>>
+SKILL error:
+*Error* car: argument #1 should be a list
+<<CALL 3/3 st=OK lines=1>>
+"ab"
+<<END tok=a1b2 page=1/1>>
+```
+
+- The client sends a batch only when an answer read exactly (the pixel
+  channel) said `v=1.6.0` or later in its header, `typing.batch` is on, and
+  `skill_selftest`'s **batch** check has not failed on this release. The
+  first call of a session therefore goes alone.
+- A batch carries at most 20 calls and is no longer than one typed call may
+  be (`MAX_EXPR_CHARS` and 40 characters); `run_many` cuts a longer list into
+  several, and a call that fits nowhere goes alone as `ag_rq`.
+- `ag_page`, `ag_rq` and `ag_rqMany` cannot go in a batch: `ag_page` re-reads
+  the last answer, which inside a batch is another call's.
+- If the batch gets no answer, its first call ends in a timeout and the others
+  in `[batch_answer_lost]`: they may have run, so nothing is typed again, and
+  the calls after the batch are `[not_run]`.
+- Over the SKILL relay the same line goes as one request (`docs/relay.md`).
+
+Counting lines is what lets one answer carry many: a page's lines are taken
+exactly as written, empty lines included, when their number matches the
+header's `lines=`; an OCR read, which cannot be trusted to count, still drops
+empty lines at the ends. How much a batch saves over a real VNC link has not
+been measured yet.
+
 ## 2. The result file
 
 `ag_emit` writes the current page to `/tmp/ag_out_$USER.txt`:

@@ -18,8 +18,9 @@ Bifrost ── SSH channel ── ag_relay.sh bridge ──> req pipe ──> ag
   Each SKILL call writes one line to the request pipe and reads the answer
   from the reply pipe: one round trip over a connection already open.
 - The line is exactly the `ag_rq(...)` call Bifrost would have typed, with
-  the expression's checksum; `ag_relayServe` evaluates nothing else, and
-  evaluates it through `ag_rq`, so the result is the same as typed. The
+  the expression's checksum, or an `ag_rqMany(...)` call carrying several
+  (agent.il 1.6.0, `docs/protocol.md`); `ag_relayServe` evaluates nothing
+  else, and evaluates it as typed, so the result is the same as typed. The
   answer is every line at once (`AGRS tok status n`, the lines, `AGEND tok`),
   so a long result needs no paging.
 - If the relay fails before a call reaches Virtuoso (the helper gone, the
@@ -38,7 +39,8 @@ Bifrost ── SSH channel ── ag_relay.sh bridge ──> req pipe ──> ag
   `[relay_lost]` and the rest `[not_run]`; none is typed again. In the task
   race (`benchmark/REPORT.md`, section 6), fifty short calls sent this way
   over a 20 ms round trip took 38.2 ms, against 1,162 ms one at a time
-  (stand-in Virtuoso).
+  (stand-in Virtuoso). Without the relay, with agent.il 1.6.0, up to 20 of
+  them are typed as one call (`ag_rqMany`) and read in one answer.
 - When Virtuoso exits, the helper removes the pipes and ends, unless a newer
   helper (another Virtuoso of this account) has made them since.
 

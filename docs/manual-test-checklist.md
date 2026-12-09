@@ -349,7 +349,7 @@ Two machines that share the simulation directory are enough.
 - [ ] `skill_selftest()`: the release string is the one Help, About shows;
       `summary.functions` is mostly `defined`; `documentation` is `read` when
       the SKILL Finder is installed. Record anything under `not_defined`.
-- [ ] `skill_selftest(behaviour=true, confirm=true)`: all 18 behaviour checks
+- [ ] `skill_selftest(behaviour=true, confirm=true)`: all 19 behaviour checks
       pass. Open `agent_scratch/bf_selftest_<time>` and its `_cp` copy: a
       resistor and a capacitor, pins in, out, vss, R0's r is 2k, and the
       symbol has the three pins.
@@ -478,6 +478,23 @@ not confirmed by the documentation we could read (`docs/mirror.md`).
 - [ ] Unplug the link after `tx_commit` is sent (or stop the relay helper):
       the error says committing again is safe; commit again once the link is
       back: "the earlier commit landed", `written: false`.
+
+### 7w. Several calls in one typed call (never run against a real Virtuoso)
+
+- [ ] With agent.il 1.6.0 loaded and the relay off,
+      `skill_selftest(behaviour=true, confirm=true)`: the `batch` check
+      passes. If it fails, keep its `detail`: calls are typed one at a time
+      on this release.
+- [ ] `skill_batch` with five reads (`ag_ping()`, `ag_version_info()`,
+      `ag_listLibs()` and two more): one `ag_rqMany(...)` line in the CIW,
+      not a line each, and each `source` ends in `batch of 5`. (The very
+      first call of a session goes alone as `ag_rq`: its answer says which
+      agent.il is loaded.) Time the same batch with `typing.batch` off.
+- [ ] A batch whose answer fills several pages (a library with many cells,
+      a large schematic): every call's answer whole and in order.
+- [ ] `car(1)` in the middle of a batch: that call `ERR`, the others `OK`.
+- [ ] Unplug the link while a batch is typed: the first call times out, the
+      others are `[batch_answer_lost]`, and nothing is typed again.
 
 ### 8. Simulation
 

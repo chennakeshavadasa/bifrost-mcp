@@ -11,6 +11,21 @@ placed earlier that day).
 
 ### Added
 
+- **Several SKILL calls in one typed call.** Over VNC, calls that go
+  together (`skill_batch`'s; a long transaction plan's parts, where they
+  fit) are typed as one call to
+  `ag_rqMany` (agent.il 1.6.0), up to 20 at a time: one checksum over them
+  all, so a character lost anywhere refuses the whole batch and none of it
+  runs; each call evaluated in turn under its own token, an error kept to
+  its own call; and one answer with each call's lines after a `<<CALL i/n
+  st=S lines=k>>` line, read once (`Ciw.run_batch`, `docs/protocol.md`). The
+  client batches only once an exact read has said agent.il 1.6.0 is loaded
+  (the first call of a session goes alone), with `typing.batch` on, and
+  unless `skill_selftest`'s new **batch** check failed on the release. A
+  batch that gets no answer ends in a timeout for its first call and
+  `[batch_answer_lost]` for the rest, none typed again. The SKILL relay
+  carries `ag_rqMany` lines too. Tested on the fake Virtuoso; neither run on
+  a real Virtuoso nor yet timed over a VNC link.
 - **High-sigma missions.** `high_sigma_mission` hands over a whole
   high-sigma estimate, with the arguments and fences of `high_sigma_start`
   plus a budget for the whole job and, if given, corners in
