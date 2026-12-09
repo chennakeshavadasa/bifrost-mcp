@@ -478,8 +478,9 @@ class SigmaRunner(FakeRunner):
         return SimTable(bench=BENCH, rows=rows, complete=True)
 
 
-def new_hs(runner, *, conditions=None, sims=None, target=0.1, seed=0) -> mission.Mission:
-    clock = Clock()
+def new_hs(runner, *, conditions=None, sims=None, target=0.1, seed=0,
+           clock=None) -> mission.Mission:
+    clock = clock or Clock()
     engine = mission.make_estimating(name="y", bench=BENCH, variations=HS_VARS,
                                      spec=HS_SPEC, conditions=conditions, target=target,
                                      seed=seed)
@@ -629,3 +630,27 @@ def test_a_high_sigma_budget_and_its_corners_are_vetted() -> None:
                                 conditions=["tt", "tt"])
     with pytest.raises(MissionError, match="nominal and sigma"):
         mission.make_estimating(name="y", bench=BENCH, variations={}, spec=HS_SPEC)
+
+
+class TimedSigma(SigmaRunner, TimedRunner):
+    """The plane, with each run taking RUN_S of the clock."""
+
+
+def test_a_small_round_read_at_once_does_not_slow_the_big_ones() -> None:
+    """Exploring rounds of 17 and 5 runs, then sampling rounds of 250. A round
+    found finished at its first look took at most that long: timed from it,
+    each of the 250 runs would seem to take as long as the 5-run round's
+    shortest wait over 5, and the next round was first looked at seconds
+    after it had ended."""
+    clock = Clock()
+    runner = TimedSigma(clock=clock, run_s=0.001, look_s=0.001)
+    m = new_hs(runner, clock=clock)
+    m.drive()
+    assert m.status()["outcome"] == "estimate"
+    floor = max(mission.POLL_MIN_S, mission.POLL_COST_SHARE * runner.look_s)
+    big = [h for h in runner.rounds if len(h["cands"]) == 250]
+    assert len(big) >= 5
+    for handle in big:
+        took = handle["ends"] - handle["start"]
+        found = [lk for lk in runner.looks if lk[0] == handle["n"] and lk[3]][0]
+        assert found[1] - handle["ends"] <= 0.5 * took + floor, (handle["n"], found)

@@ -37,9 +37,11 @@ budget is checked between rounds.
 
 A round in flight is looked at on a schedule timed by the rounds before it:
 the mission learns how long a simulation takes, looks first just before the
-round should end, then a little later each time. A look is never due sooner
-than four times what the last one took, so reading a log never takes more
-than a fifth of the channel's time.
+round should end, then a little later each time. A round found finished at
+its first look took at most that long, so it never raises the estimate, and
+the next round is first looked at no later than 1.5 times its time. A look
+is never due sooner than four times what the last one took, so reading a
+log never takes more than a fifth of the channel's time.
 
 A **high-sigma mission** (:class:`Estimating`) turns the loop of
 ``high_sigma_start`` and ``high_sigma_step`` instead: it explores, finds the
@@ -496,6 +498,9 @@ class Mission:
         #: is timed), and what the last look at a round cost.
         self.per_run_s: float | None = None
         self.poll_cost_s = 0.0
+        #: When the last timed round was found finished at its first look,
+        #: the time to that look: the round took at most this long.
+        self.bound_s: float | None = None
         self._created = clock()
         self._spent_s = 0.0
         self._since: float | None = None
@@ -693,6 +698,12 @@ class Mission:
         else:
             expected = self.per_run_s * runs
             first, gap = POLL_EARLY * expected, POLL_GAP * expected
+            if self.bound_s is not None:
+                # The estimate is only a bound: a round bigger than the one
+                # timed is not left alone for longer than POLL_GROWTH times
+                # that round's time before the looks start.
+                first = min(first, POLL_GROWTH * self.bound_s)
+                gap = min(gap, POLL_GROWTH * self.bound_s)
         return self._bounded(first), self._bounded(gap)
 
     def _bounded(self, wait: float) -> float:
@@ -740,7 +751,18 @@ class Mission:
             # through POLL_EARLY, and on rounds shorter than ten looks the
             # estimate climbed to about ten looks' time, so every round was
             # read late (the sizing race, at 20 ms a round trip).
-            self.per_run_s = (looked - f["started"]) / len(f["candidates"])
+            took = looked - f["started"]
+            per_run = took / len(f["candidates"])
+            if f["polls"] == 1:
+                # Found at its first look: it took at most this long, maybe
+                # far less, so this never raises the estimate. Raised, a round
+                # of 5 read at the shortest wait made each run of the next
+                # round of 250 seem as slow, and it was read seconds late.
+                if self.per_run_s is not None:
+                    per_run = min(per_run, self.per_run_s)
+                self.per_run_s, self.bound_s = per_run, took
+            else:
+                self.per_run_s, self.bound_s = per_run, None
         if f["kind"] == "size":
             return self._took(f, poll)
         return self._verified(f, poll)
