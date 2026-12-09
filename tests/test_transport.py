@@ -663,3 +663,36 @@ def test_result_tools_read_over_ssh_when_it_is_up(monkeypatch) -> None:
     table = json.loads(srv.read_sim_table("/home/eda/.bifrost/sim/x.txt"))
     assert table["rows"][0]["metrics"]["dc_gain_db"] == 41.5
     assert read == list(files)
+
+
+def test_scripts_go_up_over_ssh_when_it_is_up(monkeypatch) -> None:
+    """Every script a tool writes (bo_start and bo_step's rounds, benches,
+    corner and Monte Carlo scripts, DRC and LVS runs) goes over the fastest
+    channel that can write it. Before 2026-12-09 they were all typed into the
+    terminal over VNC, whatever else the session had."""
+    import json
+
+    from bifrost_mcp import server as srv
+    from bifrost_mcp import transport as transport_mod
+
+    stack = transport_mod.Stack()
+    stack.replace(transport_mod.Probe("vnc", True, frozenset(transport_mod.CAPABILITIES),
+                                      rank=90))
+    stack.replace(transport_mod.Probe("ssh", True, frozenset(transport_mod.CAPABILITIES),
+                                      rank=10))
+    monkeypatch.setattr(srv.SESSION, "transports", stack)
+    sent = {}
+
+    def ssh_put(data, path):
+        sent[path] = data
+        return {"verified": True, "transport": "ssh"}
+
+    def typed(*_, **__):
+        raise AssertionError("typed into the terminal with SSH up")
+
+    monkeypatch.setattr(srv.SESSION.ssh, "put_file", ssh_put)
+    monkeypatch.setattr(srv.SESSION.terminal, "upload", typed)
+    out = json.loads(srv._put_script("; ocean\n", "/home/eda/.bifrost/sim/r.ocn",
+                                     "/home/eda/.bifrost/sim/r.txt", []))
+    assert out["upload_verified"] is True
+    assert sent == {"/home/eda/.bifrost/sim/r.ocn": b"; ocean\n"}

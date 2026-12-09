@@ -2930,7 +2930,7 @@ def build_testbench(bench_cell: str, confirm: bool = False) -> str:
     SESSION.guard.vet_write_lib(bench.lib)
     SESSION.guard.vet_confirm(confirm, f"building testbench {bench.lib}/{bench.cell}")
     path = f"{SESSION.cfg.remote.home}/bench/{bench.cell}.txt"
-    upload = SESSION.terminal.upload(bench.file_text().encode("ascii"), path)
+    upload = SESSION.put_remote(bench.file_text().encode("ascii"), path)
     built = SESSION.ciw.read_all_pages(SESSION.skill.make_bench(path, bench.lib,
                                                                 confirm=True))
     payload = {"bench": f"{bench.lib}/{bench.cell}", "tier": bench.tier,
@@ -3000,7 +3000,7 @@ def _reference_pdk(paths, why: str, tool: str) -> None:
 
 
 def _put_script(script: str, path: str, table: str, built, **extra) -> str:
-    upload = SESSION.terminal.upload(script.encode("ascii"), path)
+    upload = SESSION.put_remote(script.encode("ascii"), path)
     return _dump({"script": path, "results_table": table,
                   "measures": [m.as_dict() for m in built], **extra,
                   "upload_verified": bool(upload.get("verified", True))})
@@ -3158,7 +3158,7 @@ def _pv_run(kind: str, lib: str, cell: str, rules: str, workdir: str | None,
                                workdir=workdir, run_dir=run_dir, **options)
     except physver.PvError as exc:
         return f"[bad_input] {exc}"
-    up = SESSION.terminal.upload(run.script.encode("ascii"), run.script_path)
+    up = SESSION.put_remote(run.script.encode("ascii"), run.script_path)
     SESSION.shell.capture(f"sh {remote_paths.sh_path(run.script_path)}", run.log,
                           confirm=True)
     SESSION.journal.record("pv_run", check=kind, lib=lib, cell=cell,
@@ -3309,7 +3309,7 @@ def maestro_read(lib: str, cell: str, view: str = "maestro") -> str:
                                      out_path=f"{base}.txt")
     except maestro.MaestroError as exc:
         return f"[bad_input] {exc}"
-    SESSION.terminal.upload(script.encode("ascii"), f"{base}_read.il")
+    SESSION.put_remote(script.encode("ascii"), f"{base}_read.il")
     SESSION.ciw.run(f'load(simplifyFilename("{base}_read.il"))', timeout_s=120.0)
     text = SESSION.read_remote(f"{base}.txt").text
     return _dump({"view": f"{lib}/{cell}/{view}", **maestro.parse_read(text)})
@@ -3343,7 +3343,7 @@ def maestro_run(lib: str, cell: str, view: str = "maestro",
                                run_dir=f"{SESSION.cfg.remote.home}/mae/{label}")
     except maestro.MaestroError as exc:
         return f"[bad_input] {exc}"
-    up = SESSION.terminal.upload(run.script.encode("ascii"), run.script_path)
+    up = SESSION.put_remote(run.script.encode("ascii"), run.script_path)
     SESSION.shell.capture(run.command(workdir), run.log, confirm=True)
     SESSION.journal.record("maestro_run", lib=lib, cell=cell, view=view,
                            run_dir=run.run_dir)
@@ -4317,9 +4317,9 @@ def gmid_characterise(model: str, polarity: str, lengths: list[float], vdd: floa
             temp=temp, op_path=op_path, op_names=op_names)
     except OceanError as exc:
         return f"[bad_input] {exc}"
-    net_up = SESSION.terminal.upload(text.encode("ascii"), net_path)
+    net_up = SESSION.put_remote(text.encode("ascii"), net_path)
     path = f"{base}.ocn"
-    up = SESSION.terminal.upload(script.encode("ascii"), path)
+    up = SESSION.put_remote(script.encode("ascii"), path)
     return _dump({
         "netlist": net_path, "script": path, "results_table": table,
         "sweeps": len(sweep.runs()), "points_per_sweep": sweep.points,

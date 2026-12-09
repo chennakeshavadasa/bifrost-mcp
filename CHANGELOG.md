@@ -214,6 +214,14 @@ placed earlier that day).
 
 ### Fixed
 
+- Every script a tool wrote went up typed into the terminal over VNC, even
+  with SSH up: `bo_start` and `bo_step`'s rounds, `optimise_*` and
+  `high_sigma_*` rounds, `testbench_script`, the corner and Monte Carlo
+  scripts (all through `_put_script`), and `build_testbench`, the DRC and
+  LVS runs, `maestro_read`, `maestro_run` and `gmid_characterise`. They now
+  go through `Session.put_remote`, as missions already did: the fastest
+  channel that can write the file, checked by reading it back, typing
+  last (`tests/test_transport.py`).
 - Sixteen tools read their result files over the pixel channel whatever else
   the session had: `bo_step`, `optimise_step`, `high_sigma_step`,
   `check_sim_log`, `read_sim_table`, `summarise_corners`,
