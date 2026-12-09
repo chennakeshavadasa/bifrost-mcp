@@ -157,9 +157,13 @@ class Candidate:
     metrics: dict[str, float | None] = field(default_factory=dict)
     score: tuple[float, float, float] | None = None
     status: str = "pending"
+    #: The condition (a corner's label) it is run at; "" for the bench as drawn.
+    corner: str = ""
 
     def as_dict(self) -> dict:
         out = {"label": self.label, "values": self.values, "status": self.status}
+        if self.corner:
+            out["corner"] = self.corner
         if self.metrics:
             out["metrics"] = self.metrics
         if self.score is not None:

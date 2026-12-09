@@ -40,6 +40,9 @@ What it is and what it is not:
   so it is missing from the estimate. The result lists the regions sampled.
 - A simulation that failed, or returned no value for a spec metric, is
   counted as a circuit failure (the pessimistic reading) and reported.
+- A round none of whose runs produced a number says the bench or the
+  simulator is broken, not the circuit: a mission drops it (:meth:`drop`)
+  rather than count every run in it as a failure, and reports it.
 """
 
 from __future__ import annotations
@@ -152,6 +155,9 @@ class HighSigma:
     batch: int = 250
     target: float = 0.1
     seed: int = 0
+    #: Put before every run label, so the estimates of several conditions
+    #: (a mission's corners) can share one script.
+    prefix: str = ""
     stage: str = "explore"
     round: int = 0
     done: bool = False
@@ -183,6 +189,9 @@ class HighSigma:
         self._logw: list[float] = []
         self._fail: list[bool] = []
         self.failed_runs = 0
+        self.dropped_runs = 0
+        #: True once the interval is within the target (the end it aims for).
+        self.reached = False
         self.nominal: Candidate | None = None
 
     # -- bookkeeping --------------------------------------------------------
@@ -195,6 +204,7 @@ class HighSigma:
         return len(self.explored) + len(self._logw)
 
     def _point(self, label: str, xi: np.ndarray) -> Candidate:
+        label = self.prefix + label
         values = {v.name: v.value(float(x)) for v, x in zip(self.variations, xi)}
         # The weight must belong to the point actually simulated, after rounding.
         self._xi[label] = np.array([v.xi(values[v.name]) for v in self.variations])
@@ -407,12 +417,37 @@ class HighSigma:
             if (n >= MIN_SAMPLES and est["failing_samples"] >= MIN_FAILS
                     and est["relative_half_width"] is not None
                     and est["relative_half_width"] <= self.target):
-                self.done = True
+                self.done = self.reached = True
                 self.reason = (f"reached the target: the 95 % interval is within "
                                f"{self.target:.0%} of the estimate")
         if not self.done and self.sims >= self.max_sims:
             self.done, self.reason = True, f"used its {self.max_sims} simulations"
         return entry
+
+    def drop(self, why: str) -> dict:
+        """Forget the round in flight, unscored: none of it is in the estimate.
+
+        For a round none of whose runs produced a number (a log that reports
+        trouble, a corner whose models will not load). Scored, every run in
+        it would count as a failure with its weight, and one such round
+        would swamp the estimate. Dropping a whole round leaves the samples
+        that are kept independent draws, so the estimate stays unbiased as
+        long as the trouble did not depend on where the runs were."""
+        if not self.pending:
+            raise HighSigmaError("no round is waiting for results")
+        for cand in self.pending:
+            self._xi.pop(cand.label, None)
+            cand.status = "dropped"
+        n = len(self.pending)
+        self.dropped_runs += n
+        last = self.history[-1] if self.history else {}
+        if self.stage == "explore" and "nearest_failure_sigma" in last and self.nearest:
+            # Its search was never checked by a simulation: the next search,
+            # on the same model, must not count as settled against it.
+            self.nearest.pop()
+        last.update(dropped=why)
+        self.pending = []
+        return {"round": self.round, "stage": self.stage, "runs": n, "dropped": why}
 
     def _log_weight(self, xi: np.ndarray) -> float:
         shifts = np.array([reg["xi"] for reg in self.regions])
@@ -464,6 +499,8 @@ class HighSigma:
                               for reg in self.regions]
         out.update(est)
         out["simulations_that_did_not_run"] = self.failed_runs
+        if self.dropped_runs:
+            out["simulations_dropped"] = self.dropped_runs
         p = est["failure_probability"]
         if p is not None and p > 0:
             lo, hi = est["ci95"]

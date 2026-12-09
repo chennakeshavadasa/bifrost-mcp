@@ -41,6 +41,16 @@ round should end, then a little later each time. A look is never due sooner
 than four times what the last one took, so reading a log never takes more
 than a fifth of the channel's time.
 
+A **high-sigma mission** (:class:`Estimating`) turns the loop of
+``high_sigma_start`` and ``high_sigma_step`` instead: it explores, finds the
+most probable failure points and samples around them until the 95 %
+interval is within its target, and ends in an **estimate** or a question,
+never a bound. Given corners, it makes one estimate per corner and runs
+them in the same rounds, one script a round, sharing one budget. A round in
+which none of a corner's runs produced a number is dropped, not scored
+(:meth:`highsigma.HighSigma.drop`); two such rounds in a row are the
+failing checkpoint. The other checkpoints are the sizing ones.
+
 Everything here is plain logic. The simulations go through the
 :class:`Runner` a mission is given, the only part that knows about OCEAN,
 Virtuoso or a channel; that is what lets the tests and the benchmark drive a
@@ -54,7 +64,7 @@ import threading
 import time
 from typing import Any, Callable, Protocol
 
-from . import bayesopt, optimiser
+from . import bayesopt, highsigma, optimiser
 from .corners import summarise_corners
 from .ocean import SimTable
 from .optimiser import EPS, Candidate, OptimiseError
@@ -82,6 +92,14 @@ POLL_GROWTH = 1.5
 POLL_MIN_S = 0.05
 POLL_MAX_S = 60.0
 POLL_COST_SHARE = 4.0
+#: A high-sigma mission's budget: at most HS_MAX_SIMS simulations in all, by
+#: default HS_SIMS_EACH for each condition, at most HS_MAX_CONDITIONS of them.
+HS_MAX_SIMS = 100_000
+HS_SIMS_EACH = 3000
+HS_MAX_CONDITIONS = 20
+#: A high-sigma engine inside a mission never stops on its own count: the
+#: mission's budget, shared between its conditions, does.
+_NO_LIMIT = 10**9
 #: Reads of a round's log that fail in a row before the mission gives up.
 LOG_FAILURES = 10
 EVENTS_KEPT = 200
@@ -95,10 +113,14 @@ class MissionError(ValueError):
 
 
 class Budget:
-    """Simulations and minutes of running time; a checkpoint when spent."""
+    """Simulations and minutes of running time; a checkpoint when spent.
 
-    def __init__(self, sims: int = 60, minutes: float = 120.0) -> None:
-        self.sims, self.minutes = sims, minutes
+    LIMIT is the most simulations this kind of mission may be given, more
+    budget included."""
+
+    def __init__(self, sims: int = 60, minutes: float = 120.0,
+                 limit: int = MAX_SIMS) -> None:
+        self.sims, self.minutes, self.limit = sims, minutes, limit
 
     def as_dict(self) -> dict:
         return {"sims": self.sims, "minutes": self.minutes}
@@ -112,13 +134,14 @@ def number(value: Any, what: str) -> float:
     return float(value)
 
 
-def make_budget(spec: dict | None) -> Budget:
+def make_budget(spec: dict | None, *, default: int = 60, least: int = MIN_SIMS,
+                limit: int = MAX_SIMS) -> Budget:
     """{"sims": 60, "minutes": 120}; either may be left out."""
     spec = dict(spec or {})
     unknown = sorted(set(spec) - {"sims", "minutes"})
     if unknown:
         raise MissionError(f"a budget is {{sims, minutes}}, not {', '.join(unknown)}")
-    budget = Budget()
+    budget = Budget(sims=default, limit=limit)
     if "sims" in spec:
         sims = number(spec["sims"], "budget sims")
         if sims != int(sims):
@@ -126,8 +149,8 @@ def make_budget(spec: dict | None) -> Budget:
         budget.sims = int(sims)
     if "minutes" in spec:
         budget.minutes = number(spec["minutes"], "budget minutes")
-    if not MIN_SIMS <= budget.sims <= MAX_SIMS:
-        raise MissionError(f"budget sims: from {MIN_SIMS} to {MAX_SIMS}")
+    if not least <= budget.sims <= limit:
+        raise MissionError(f"budget sims: from {least} to {limit}")
     if not 1 <= budget.minutes <= MAX_MINUTES:
         raise MissionError(f"budget minutes: from 1 to {MAX_MINUTES:.0f}")
     return budget
@@ -140,15 +163,38 @@ def meets(candidate: Candidate | None) -> bool:
 
 
 class Sizing:
-    """The engine a mission drives, behind one face."""
+    """A sizing engine behind the face a mission drives.
+
+    The face: ``next(left)`` (the next round, LEFT simulations of budget
+    left), ``take(table)``, ``done``, ``reason``, ``sims``, ``best``,
+    ``usable(candidates)``, ``trouble()``, ``progress()``, ``result()``,
+    ``allow(sims)`` and ``describe()``. :class:`Estimating` is the other."""
+
+    kind = "sizing"
 
     def __init__(self, method: str, job: Any) -> None:
         if method not in METHODS:
             raise MissionError(f"method is one of {METHODS}")
         self.method, self.job = method, job
 
-    def next(self) -> list[Candidate]:
+    def describe(self) -> str:
+        return f"{self.method} sizing"
+
+    def next(self, left: int = 0) -> list[Candidate]:
+        """The next round. The Bayesian engine's own limit is the budget."""
         return self.job.next_batch() if self.method == "bayes" else self.job.next_round()
+
+    @staticmethod
+    def usable(candidates: list[Candidate]) -> int:
+        return sum(c.score is not None for c in candidates)
+
+    @staticmethod
+    def trouble() -> str:
+        return ""
+
+    def progress(self) -> dict:
+        best = self.best
+        return {"best": dict(best.values) if best else None, "meets_spec": meets(best)}
 
     def take(self, table: SimTable) -> dict:
         return self.job.take(table)
@@ -187,6 +233,180 @@ class Sizing:
         self.job.max_sims = sims
         if self.job.done and self.job.sims >= before and sims > before:
             self.job.done, self.job.reason = False, ""
+
+
+class Estimating:
+    """High-sigma estimates behind the face a mission drives, one a condition.
+
+    A condition is a corner (its models, temperature and supplies), or with
+    no corners the bench as drawn (the key ""). Every round is one script
+    holding each unfinished condition's next batch: five corners cost one
+    script, one log and one table a round, not five. The mission's budget is
+    shared: what is left is split evenly between the conditions still
+    estimating, and a sampling batch is cut to its share (an exploring round,
+    a few dozen runs at most, is never cut). A condition none of whose runs
+    in a round produced a number has that round dropped, not scored."""
+
+    kind = "yield"
+    method = "high_sigma"
+
+    def __init__(self, jobs: dict[str, highsigma.HighSigma]) -> None:
+        if not jobs:
+            raise MissionError("no condition to estimate at")
+        self.jobs = jobs
+        #: The conditions whose runs in the last round were all dropped.
+        self.dropped: list[str] = []
+        for job in jobs.values():
+            job.max_sims = _NO_LIMIT
+
+    def describe(self) -> str:
+        n = len(self.jobs)
+        return ("a high-sigma estimate" if list(self.jobs) == [""]
+                else f"high-sigma estimates at {n} corner{'s' if n > 1 else ''}")
+
+    def next(self, left: int = 0) -> list[Candidate]:
+        active = [(cond, job) for cond, job in self.jobs.items() if not job.done]
+        if left <= 0 or not active:
+            return []
+        each, extra = divmod(left, len(active))
+        out: list[Candidate] = []
+        for i, (cond, job) in enumerate(active):
+            share = each + (1 if i < extra else 0)
+            if share <= 0:
+                continue
+            batch = job.batch
+            job.batch = min(batch, share)
+            try:
+                cands = job.next_batch()
+            finally:
+                job.batch = batch
+            for cand in cands:
+                cand.corner = cond
+            out += cands
+        return out
+
+    def take(self, table: SimTable) -> dict:
+        ok = {row.run for row in table.rows if row.ok}
+        self.dropped = []
+        out = {}
+        for cond, job in self.jobs.items():
+            if not job.pending:
+                continue
+            if any(c.label in ok for c in job.pending):
+                out[cond] = job.take(table)
+            else:
+                out[cond] = job.drop("no run of the round produced a number")
+                self.dropped.append(cond)
+        return out
+
+    @property
+    def done(self) -> bool:
+        return all(job.done for job in self.jobs.values())
+
+    @property
+    def reached(self) -> bool:
+        """Did every estimate reach its target?"""
+        return all(job.reached for job in self.jobs.values())
+
+    @property
+    def reason(self) -> str:
+        if list(self.jobs) == [""]:
+            return self.jobs[""].reason
+        return "; ".join(f"{cond}: {job.reason}" for cond, job in self.jobs.items()
+                         if job.reason)
+
+    @property
+    def sims(self) -> int:
+        return sum(job.sims for job in self.jobs.values())
+
+    @property
+    def best(self) -> None:
+        return None
+
+    def usable(self, candidates: list[Candidate]) -> int:
+        """Runs that produced numbers; none if a condition's round was dropped."""
+        if self.dropped:
+            return 0
+        return sum(c.status == "ok" for c in candidates)
+
+    def trouble(self) -> str:
+        if not self.dropped:
+            return ""
+        if self.dropped == [""]:
+            return "no run of the round produced a number; it was dropped, not scored"
+        return (f"no run at {', '.join(self.dropped)} produced a number; "
+                "those runs were dropped, not scored")
+
+    @staticmethod
+    def _brief(job: highsigma.HighSigma) -> dict:
+        est = job.estimate()
+        out = {"stage": job.stage, "simulations": job.sims,
+               "failure_probability": est["failure_probability"], "ci95": est["ci95"],
+               "samples": est["samples"], "failing_samples": est["failing_samples"]}
+        if job.nearest:
+            out["nearest_failure_sigma_model"] = job.nearest[-1]
+        if job.done:
+            out["reason"] = job.reason
+        return out
+
+    def progress(self) -> dict:
+        if list(self.jobs) == [""]:
+            return {"estimate": self._brief(self.jobs[""])}
+        return {"estimates": {cond: self._brief(job) for cond, job in self.jobs.items()}}
+
+    def result(self) -> dict:
+        if list(self.jobs) == [""]:
+            return self.jobs[""].result()
+        per = {cond: job.result() for cond, job in self.jobs.items()}
+        rated = [(cond, r) for cond, r in per.items() if r.get("failure_probability")]
+        out: dict = {"kind": "estimate", "conditions": per, "simulations": self.sims,
+                     "every_estimate_reached_its_target": self.reached}
+        if rated:
+            cond, worst = max(rated, key=lambda cr: cr[1]["failure_probability"])
+            out["worst"] = {"condition": cond, "headline": worst["headline"],
+                            "verdict": worst["verdict"]}
+            out["headline"] = f"worst at {cond}: {worst['headline']}"
+        else:
+            out["headline"] = "no estimate yet at any condition"
+        return out
+
+    def allow(self, sims: int) -> None:
+        """Nothing to undo: the mission's budget is the only count that stops."""
+
+
+def make_estimating(*, name: str, bench: str, variations: dict, spec: dict,
+                    conditions: list[str] | None = None, batch: int = 250,
+                    target: float = 0.1, seed: int = 0) -> Estimating:
+    """High-sigma engines, as high_sigma_start makes one, one a condition.
+
+    Condition i is seeded SEED + i: each its own draws, and with no corners
+    the mission draws what high_sigma_start with SEED does."""
+    conds = list(conditions or [""])
+    if len(conds) > HS_MAX_CONDITIONS:
+        raise MissionError(f"at most {HS_MAX_CONDITIONS} corners in one high-sigma "
+                           "mission")
+    if len(set(conds)) != len(conds):
+        raise MissionError("corner labels must be unique")
+    try:
+        variations_ = highsigma.make_variations(variations)
+        jobs = {cond: highsigma.HighSigma(
+                    name=name, bench=bench, variations=variations_, spec=dict(spec),
+                    max_sims=_NO_LIMIT, batch=int(batch), target=float(target),
+                    seed=int(seed) + i, prefix=f"{cond}_" if cond else "")
+                for i, cond in enumerate(conds)}
+    except (highsigma.HighSigmaError, ValueError) as exc:
+        raise MissionError(str(exc)) from exc
+    return Estimating(jobs)
+
+
+def estimate_budget(spec: dict | None, engine: Estimating) -> Budget:
+    """A high-sigma mission's budget: enough for every condition to sample."""
+    least = sum(job.explore_sims + highsigma.MIN_SAMPLES for job in engine.jobs.values())
+    if least > HS_MAX_SIMS:
+        raise MissionError(f"{len(engine.jobs)} corners need at least {least} "
+                           f"simulations, more than a mission's {HS_MAX_SIMS}")
+    default = min(HS_MAX_SIMS, max(least, HS_SIMS_EACH * len(engine.jobs)))
+    return make_budget(spec, default=default, least=least, limit=HS_MAX_SIMS)
 
 
 def make_sizing(method: str, *, name: str, bench: str, variables: dict, spec: dict,
@@ -245,13 +465,13 @@ class Mission:
     :meth:`stop`). The driving thread never holds the mission's lock while it
     waits on the runner."""
 
-    def __init__(self, name: str, sizing: Sizing, spec: dict, budget: Budget,
+    def __init__(self, name: str, engine: Sizing | Estimating, spec: dict, budget: Budget,
                  runner: Runner, *, verify: bool = False,
                  licence_wait_minutes: float = 10.0,
                  clock: Callable[[], float] = time.monotonic,
                  sleep: Callable[[float], Any] | None = None,
                  on_event: Callable[[dict], None] | None = None) -> None:
-        self.name, self.sizing, self.spec, self.budget = name, sizing, dict(spec), budget
+        self.name, self.engine, self.spec, self.budget = name, engine, dict(spec), budget
         self.runner, self.verify = runner, verify
         self.licence_wait_minutes = float(licence_wait_minutes)
         self.clock, self.on_event = clock, on_event
@@ -261,7 +481,7 @@ class Mission:
         self.sleep = sleep or self._stop.wait
         self._cond = threading.Condition()
         self.state = "ready"
-        self.stage = "sizing"
+        self.stage = "sizing" if engine.kind == "sizing" else "estimating"
         self.outcome = ""
         self.reason = ""
         self.question: dict | None = None
@@ -287,7 +507,7 @@ class Mission:
             if self.state != "ready":
                 raise MissionError(f"mission {self.name} is {self.state}")
             self.state, self._since = "running", self.clock()
-        self._event("started", f"{self.sizing.method} sizing within "
+        self._event("started", f"{self.engine.describe()} within "
                     f"{self.budget.sims} simulations and {self.budget.minutes:g} minutes"
                     + (", then the best point at every corner" if self.verify else ""))
 
@@ -304,18 +524,19 @@ class Mission:
                 raise MissionError(f"mission {self.name} is {self.state}, not waiting "
                                    "at a checkpoint")
             sims, minutes = self.budget.sims + add, self.budget.minutes + more_minutes
-            if sims > MAX_SIMS or minutes > MAX_MINUTES:
-                raise MissionError(f"a mission's budget is at most {MAX_SIMS} "
-                                   f"simulations and {MAX_MINUTES:.0f} minutes")
+            if sims > self.budget.limit or minutes > MAX_MINUTES:
+                raise MissionError(f"this mission's budget is at most "
+                                   f"{self.budget.limit} simulations and "
+                                   f"{MAX_MINUTES:.0f} minutes")
             why = (self.question or {}).get("why")
-            if why == "budget" and (self.sizing.sims >= sims
+            if why == "budget" and (self.engine.sims >= sims
                                     or self._minutes() >= minutes):
                 raise MissionError(
-                    f"still spent: {self.sizing.sims} of {sims} simulations, "
+                    f"still spent: {self.engine.sims} of {sims} simulations, "
                     f"{self._minutes():.1f} of {minutes:g} minutes; give more_sims "
                     "or more_minutes")
             self.budget.sims, self.budget.minutes = sims, minutes
-            self.sizing.allow(sims)
+            self.engine.allow(sims)
             if why == "failing":
                 self.failed_in_a_row = 0
             self.question = None
@@ -357,23 +578,27 @@ class Mission:
             return False
         if self.inflight is not None:
             return self._follow()
-        if self.stage == "sizing":
-            return self._size()
+        if self.stage in ("sizing", "estimating"):
+            return self._next_round()
         if self.stage == "verifying":
             return self._start_verify()
         return False
 
     def _spent(self) -> bool:
-        return (self.sizing.sims >= self.budget.sims
+        return (self.engine.sims >= self.budget.sims
                 or self._minutes() >= self.budget.minutes)
 
-    def _size(self) -> bool:
-        if self.sizing.done or self._spent():
-            return self._sized()
+    def _next_round(self) -> bool:
+        e = self.engine
+        if e.done or self._spent():
+            return self._sized() if e.kind == "sizing" else self._estimated()
         with self._cond:
-            cands = self.sizing.next()
+            cands = e.next(self.budget.sims - e.sims)
         if not cands:
-            return True                     # the engine finished; next step sees it
+            if not (e.done or self._spent()):
+                raise MissionError("the engine gave no round although it has not "
+                                   "finished and its budget is not spent")
+            return True                     # the next step sees why
         self.rounds += 1
         label = f"m_{self.name}_{self.rounds}"
         handle = self.runner.submit(label, cands)
@@ -384,7 +609,7 @@ class Mission:
 
     def _sized(self) -> bool:
         """Sizing has ended (or its budget has): verify, ask or propose."""
-        best, s = self.sizing.best, self.sizing
+        best, s = self.engine.best, self.engine
         if best is None or best.score is None:
             said = f" (the last log: {self.last_trouble})" if self.last_trouble else ""
             self._end("failed", "question",
@@ -414,8 +639,27 @@ class Mission:
         self._end("done", "proposal", self._why_sizing_ended())
         return False
 
+    def _estimated(self) -> bool:
+        """The estimates have ended, or the budget has: answer or ask."""
+        e = self.engine
+        if not e.done:
+            self._pause("budget", (
+                f"not every estimate has reached its target after {e.sims} "
+                f"simulations and {self._minutes():.1f} minutes. mission_continue "
+                "with more_sims or more_minutes to sample on, or mission_stop to "
+                "keep the estimates as they stand (each with its verdict)"),
+                **e.progress())
+            return False
+        if e.reached:
+            self._end("done", "estimate", e.reason)
+            return False
+        self._end("done", "question", e.reason, question={"why": "no_estimate", "text": (
+            f"no estimate to quote ({e.reason}): each verdict in the result says "
+            "why. The bench, the spec or the variations need the designer")})
+        return False
+
     def _why_sizing_ended(self) -> str:
-        s = self.sizing
+        s = self.engine
         # The Bayesian engine's own limit is the budget, so its "used its N
         # simulations" is this; a pattern search that converged says so itself.
         if s.sims >= self.budget.sims and not (s.method == "pattern" and s.done):
@@ -427,7 +671,7 @@ class Mission:
         return s.reason
 
     def _start_verify(self) -> bool:
-        best = self.sizing.best
+        best = self.engine.best
         label = f"m_{self.name}_verify"
         handle = self.runner.submit_verify(label, dict(best.values))
         self.inflight = self._flight("verify", label, handle, [])
@@ -506,25 +750,26 @@ class Mission:
         table = self.runner.collect(f["handle"]) if poll.usable else SimTable()
         if not poll.usable and poll.detail:
             self.last_trouble = poll.detail
+        e = self.engine
         with self._cond:
-            self.sizing.take(table)
+            e.take(table)
             self.inflight = None
-        scored = [c for c in f["candidates"] if c.score is not None]
-        best = self.sizing.best
+        usable, trouble = e.usable(f["candidates"]), e.trouble()
         self._event("round_done", (
-            f"round {self.rounds}: {len(scored)} of {len(f['candidates'])} usable; "
-            f"{self.sizing.sims} simulations so far"
-            + (f"; {poll.detail}" if not poll.usable and poll.detail else "")),
-            round=self.rounds, sims=self.sizing.sims, usable=len(scored),
-            best=dict(best.values) if best else None, meets_spec=meets(best),
+            f"round {self.rounds}: {usable} of {len(f['candidates'])} usable; "
+            f"{e.sims} simulations so far"
+            + (f"; {poll.detail}" if not poll.usable and poll.detail else "")
+            + (f"; {trouble}" if trouble else "")),
+            round=self.rounds, sims=e.sims, usable=usable, **e.progress(),
             seconds=round(self.clock() - f["started"], 1))
-        if scored:
+        if usable:
             self.failed_in_a_row = 0
             return True
         self.failed_in_a_row += 1
-        if self.failed_in_a_row >= FAILED_ROUNDS and not self.sizing.done:
+        if self.failed_in_a_row >= FAILED_ROUNDS and not e.done:
             self._pause("failing", (
                 f"{FAILED_ROUNDS} rounds in a row gave no usable number"
+                + (f" ({trouble})" if trouble else "")
                 + (f" (the last log: {poll.detail})" if poll.detail else "")
                 + ". Read the last round's log with check_sim_log, then "
                 "mission_continue or mission_stop"), label=f["label"])
@@ -599,8 +844,9 @@ class Mission:
     def status(self, events: int = 10) -> dict:
         """Where it stands; at the end, the engine's own result too."""
         with self._cond:
-            s = self.sizing
-            out: dict = {"name": self.name, "method": s.method, "state": self.state,
+            s = self.engine
+            out: dict = {"name": self.name, "kind": s.kind, "method": s.method,
+                         "state": self.state,
                          "stage": self.stage, "budget": self.budget.as_dict(),
                          "spent": {"sims": s.sims, "rounds": self.rounds,
                                    "minutes": round(self._minutes(), 2)}}
@@ -616,6 +862,8 @@ class Mission:
             best = s.best
             if best is not None:
                 out["best_so_far"] = _best_dict(best)
+            if s.kind == "yield":           # estimate_so_far, or estimates_so_far
+                out.update({f"{k}_so_far": v for k, v in s.progress().items()})
             if self.question:
                 out["question"] = dict(self.question)
             if self.state in ENDED:

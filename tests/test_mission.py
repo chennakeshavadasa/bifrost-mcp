@@ -1,7 +1,8 @@
 """Missions: the loop a mission turns, its budget, its checkpoints, its stop.
 
 The runner is a fake and so is the clock: the "circuit" is the optimiser
-tests' invented smooth plant, every round ends at once or after the polls a
+tests' invented smooth plant (for a high-sigma mission, a plane whose
+failure rate is known exactly), every round ends at once or after the polls a
 test asks for, and minutes pass only when a test says so. What a mission
 proposes is compared with the same engine stepped by hand, as the tools
 step it.
@@ -11,11 +12,14 @@ from __future__ import annotations
 
 import threading
 
+import numpy as np
 import pytest
-
 from bifrost_mcp import mission
 from bifrost_mcp.mission import Budget, MissionError, Poll
 from bifrost_mcp.ocean import SimRow, SimTable
+from test_highsigma import VARS as HS_VARS
+from test_highsigma import A, phi_tail, plane
+from test_highsigma import run as hs_by_hand
 from test_optimiser import POWER, SPEC, VARS, plant
 
 BENCH = "agent_scratch/ota_tb_ideal"
@@ -443,3 +447,185 @@ def test_status_says_where_it_stands() -> None:
     assert out["state"] == "running" and out["stage"] == "sizing"
     assert out["in_flight"]["label"] == "m_m_1" and out["in_flight"]["runs"] >= 5
     assert len(out["events"]) == 1 and "result" not in out
+
+
+# ------------------------------------------------------- high-sigma missions
+# The "circuit" is a plane in the variation space, offset = scale * a.xi +
+# shift, per corner, failing above 5: the failure rate at a corner is exactly
+# Phi(-(5 - shift) / scale), as in the high-sigma tests.
+HS_SPEC = {"offset": {"max": 5.0}}
+
+
+class SigmaRunner(FakeRunner):
+    """Every run answered from the plane at its candidate's corner; the runs
+    at a BROKEN corner never produce a number."""
+
+    def __init__(self, *, scale: dict | None = None, shift: dict | None = None,
+                 broken: tuple = (), **kw) -> None:
+        super().__init__(**kw)
+        self.scale, self.shift, self.broken = scale or {}, shift or {}, set(broken)
+
+    def collect(self, handle):
+        self.collected.append(handle["label"])
+        rows = []
+        for c in handle["cands"]:
+            if c.corner in self.broken:
+                rows.append(SimRow(c.label, "error"))
+                continue
+            xi = np.array([c.values[f"x{i}"] for i in range(3)])
+            off = self.scale.get(c.corner, 1.0) * float(A @ xi) + self.shift.get(c.corner, 0.0)
+            rows.append(SimRow(c.label, "ok", metrics={"offset": off}))
+        return SimTable(bench=BENCH, rows=rows, complete=True)
+
+
+def new_hs(runner, *, conditions=None, sims=None, target=0.1, seed=0) -> mission.Mission:
+    clock = Clock()
+    engine = mission.make_estimating(name="y", bench=BENCH, variations=HS_VARS,
+                                     spec=HS_SPEC, conditions=conditions, target=target,
+                                     seed=seed)
+    budget = mission.estimate_budget(None if sims is None else {"sims": sims}, engine)
+    m = mission.Mission("y", engine, HS_SPEC, budget, runner, clock=clock,
+                        sleep=clock.sleep)
+    m.start()
+    return m
+
+
+def truth(scale: float = 1.0, shift: float = 0.0) -> float:
+    return phi_tail((5.0 - shift) / scale)
+
+
+def test_a_high_sigma_mission_estimates_what_the_steps_by_hand_do() -> None:
+    """The same seed, the same draws: the calls are what changes."""
+    m = new_hs(SigmaRunner())
+    m.drive()
+    out = m.status()
+    _, hand = hs_by_hand(plane, HS_SPEC)
+    assert out["state"] == "done" and out["outcome"] == "estimate"
+    assert out["kind"] == "yield" and out["method"] == "high_sigma"
+    assert out["result"]["failure_probability"] == hand["failure_probability"]
+    assert out["result"]["simulations"] == hand["simulations"] == out["spent"]["sims"]
+    lo, hi = out["result"]["ci95"]
+    assert lo <= truth() <= hi
+    assert out["estimate_so_far"]["failure_probability"] == hand["failure_probability"]
+    assert len(m.runner.rounds) == m.rounds == hand["rounds"]
+
+
+def test_estimates_at_corners_share_one_script_a_round() -> None:
+    scale = {"tt": 1.0, "ss": 1.1, "ff": 0.9}
+    runner = SigmaRunner(scale=scale)
+    m = new_hs(runner, conditions=list(scale))
+    m.drive()
+    out = m.status()
+    assert out["outcome"] == "estimate", out["reason"]
+    per = out["result"]["conditions"]
+    for corner, s in scale.items():
+        lo, hi = per[corner]["ci95"]
+        assert lo <= truth(s) <= hi, corner
+        assert per[corner]["failure_probability"] == pytest.approx(truth(s), rel=0.2)
+    assert out["result"]["worst"]["condition"] == "ss"
+    assert out["result"]["headline"].startswith("worst at ss: estimated failure rate")
+    # One script a round, holding a batch of every corner still estimating.
+    first = runner.rounds[0]["cands"]
+    assert {c.corner for c in first} == set(scale)
+    labels = [c.label for h in runner.rounds for c in h["cands"]]
+    assert len(labels) == len(set(labels))
+    assert all(c.label.startswith(f"{c.corner}_h") for h in runner.rounds
+               for c in h["cands"])
+    assert out["spent"]["sims"] == sum(r["simulations"] for r in per.values())
+    assert out["spent"]["sims"] <= out["budget"]["sims"]
+
+
+def test_the_budget_is_shared_and_a_spent_one_asks_then_goes_on() -> None:
+    """A target out of reach: the budget runs out exactly, and more goes on."""
+    runner = SigmaRunner(scale={"tt": 1.0, "ss": 1.1})
+    m = new_hs(runner, conditions=["tt", "ss"], sims=1120, target=0.01)
+    assert m.budget.sims == 1120 == 2 * (60 + 500)
+    m.drive()
+    out = m.status()
+    assert out["state"] == "checkpoint" and out["question"]["why"] == "budget"
+    assert out["spent"]["sims"] == 1120
+    assert set(out["question"]["estimates"]) == {"tt", "ss"}
+    assert out["estimates_so_far"]["tt"]["samples"] > 0
+    with pytest.raises(MissionError, match="still spent"):
+        m.resume()
+    m.resume(more_sims=500)
+    m.drive()
+    out = m.status()
+    assert out["state"] == "checkpoint" and out["spent"]["sims"] == 1620
+    m.stop()
+    out = m.status()
+    assert out["state"] == "stopped" and out["result"]["conditions"]["tt"]["verdict"]
+
+
+def test_a_round_whose_log_reports_trouble_is_dropped_not_counted() -> None:
+    """Scored, its 250 runs would all count as failures and swamp the estimate."""
+    runner = SigmaRunner(usable=lambda h: h["n"] != 4)
+    m = new_hs(runner)
+    m.drive()
+    out = m.status()
+    assert out["outcome"] == "estimate", out["reason"]
+    dropped = len(runner.rounds[3]["cands"])
+    assert out["result"]["simulations_dropped"] == dropped > 0
+    lo, hi = out["result"]["ci95"]
+    assert lo <= truth() <= hi
+    assert runner.rounds[3]["label"] not in runner.collected     # trouble is not read
+    done = [e for e in m.events if e["kind"] == "round_done"]
+    assert "dropped, not scored" in done[3]["text"] and done[3]["usable"] == 0
+
+
+def test_a_dropped_search_is_simulated_again_before_sampling() -> None:
+    """Round 2 simulates the most probable failure point the model found. If
+    it is dropped, the next search, on the same model, finds the same point:
+    that must not count as settled, since it was never simulated."""
+    runner = SigmaRunner(usable=lambda h: h["n"] != 2)
+    m = new_hs(runner)
+    m.drive()
+    stages = [(h["round"], h["stage"], h.get("why", "")) for h in m.engine.jobs[""].history]
+    assert stages[1][:2] == (2, "explore") and stages[2][:2] == (3, "explore")
+    assert "most probable failure points" in stages[2][2]
+    out = m.status()
+    assert out["outcome"] == "estimate"
+    lo, hi = out["result"]["ci95"]
+    assert lo <= truth() <= hi
+
+
+def test_a_corner_whose_runs_never_give_a_number_asks_about_it() -> None:
+    runner = SigmaRunner(broken=("ss",))
+    m = new_hs(runner, conditions=["tt", "ss"])
+    m.drive()
+    out = m.status()
+    assert out["state"] == "checkpoint" and out["question"]["why"] == "failing"
+    assert "no run at ss produced a number" in out["question"]["text"]
+    assert m.rounds == 2 and out["estimates_so_far"]["ss"]["simulations"] == 0
+    runner.broken = set()
+    m.resume()
+    m.drive()
+    assert m.status()["outcome"] == "estimate"
+
+
+def test_a_corner_whose_nominal_point_fails_ends_in_a_question() -> None:
+    m = new_hs(SigmaRunner(shift={"ss": 6.0}), conditions=["tt", "ss"])
+    m.drive()
+    out = m.status()
+    assert out["state"] == "done" and out["outcome"] == "question"
+    assert out["question"]["why"] == "no_estimate"
+    assert "ss: the nominal point does not meet the spec" in out["reason"]
+    assert out["result"]["conditions"]["tt"]["verdict"].startswith("estimate with")
+    assert out["result"]["every_estimate_reached_its_target"] is False
+
+
+def test_a_high_sigma_budget_and_its_corners_are_vetted() -> None:
+    engine = mission.make_estimating(name="y", bench=BENCH, variations=HS_VARS,
+                                     spec=HS_SPEC, conditions=["tt", "ss", "ff"])
+    assert mission.estimate_budget(None, engine).as_dict() == {"sims": 9000,
+                                                               "minutes": 120.0}
+    with pytest.raises(MissionError, match="from 1680 to 100000"):
+        mission.estimate_budget({"sims": 1000}, engine)
+    with pytest.raises(MissionError, match="at most 20 corners"):
+        mission.make_estimating(name="y", bench=BENCH, variations=HS_VARS, spec=HS_SPEC,
+                                conditions=[f"c{i}" for i in range(21)])
+    with pytest.raises(MissionError, match="unique"):
+        mission.make_estimating(name="y", bench=BENCH, variations=HS_VARS, spec=HS_SPEC,
+                                conditions=["tt", "tt"])
+    with pytest.raises(MissionError, match="nominal and sigma"):
+        mission.make_estimating(name="y", bench=BENCH, variations={}, spec=HS_SPEC)
