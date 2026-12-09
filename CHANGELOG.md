@@ -232,6 +232,19 @@ placed earlier that day).
 
 ### Fixed
 
+- A mission scaled a timed round's time to the next round's runs, as if
+  all of it were the runs'. Part of a round's time is fixed (OCEAN
+  starting, the netlist, the models loading), so after a small round a big
+  one seemed to need far longer than it did: in race task 4 a 10-run
+  search round of about 0.2 s made a 1,250-run round of 0.67 s seem to need
+  25 s, each sampling round waited up to 23 s to be read, and the mission
+  took 158 s against about 10 s for every other lane. With OCEAN's start-up
+  on Virtuoso it would have waited an hour. A round is now expected to
+  take the shorter of the last timed round's time and that time scaled to
+  its runs (a bigger round takes at least as long, a smaller one at least
+  its share), and the looks back off from there; the bound on a round
+  found at its first look is kept (`Mission._expected`,
+  `tests/test_mission.py`).
 - A round a mission found finished at its first look took at most that
   long, maybe far less, yet it was taken as the round's time. When rounds
   change size, as a high-sigma mission's do (17 and 5 exploring runs, then
@@ -240,7 +253,8 @@ placed earlier that day).
   round was first looked at up to 2.7 s after it ended. Such a time now
   only lowers the estimate, and the next round is first looked at no later
   than 1.5 times it; rounds of one size are timed as before
-  (`tests/test_mission.py`).
+  (`tests/test_mission.py`). (Superseded by the fix above, which keeps its
+  bound.)
 - A mission timed each round up to the end of the look that found it
   finished, so the look's own time counted as the round's. On rounds
   shorter than about ten looks (short simulations, a slow channel) the

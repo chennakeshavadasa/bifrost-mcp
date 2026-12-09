@@ -203,20 +203,24 @@ def test_minutes_count_only_while_running() -> None:
 
 
 class TimedRunner(FakeRunner):
-    """Each run takes RUN_S of the clock, after the round starts and after any
+    """Each round takes FIXED_S of the clock (OCEAN starting, the models
+    loading) and each run RUN_S more, after the round starts and after any
     licence queue (QUEUE_S, by round number); a look at a round costs LOOK_S."""
 
     def __init__(self, clock: Clock, run_s: float, look_s: float = 0.0,
-                 queue_s: dict[int, float] | None = None, **kw) -> None:
+                 queue_s: dict[int, float] | None = None, fixed_s: float = 0.0,
+                 **kw) -> None:
         super().__init__(clock=clock, **kw)
         self.run_s, self.look_s, self.queue_s = run_s, look_s, queue_s or {}
+        self.fixed_s = fixed_s
         self.looks: list[tuple[int, float, float, bool]] = []
 
     def submit(self, label, candidates):
         handle = super().submit(label, candidates)
         handle["start"] = self.clock.t
         handle["queued_until"] = self.clock.t + self.queue_s.get(handle["n"], 0.0)
-        handle["ends"] = handle["queued_until"] + self.run_s * len(handle["cands"])
+        handle["ends"] = (handle["queued_until"] + self.fixed_s
+                          + self.run_s * len(handle["cands"]))
         return handle
 
     def poll(self, handle):
@@ -644,6 +648,26 @@ def test_a_small_round_read_at_once_does_not_slow_the_big_ones() -> None:
     after it had ended."""
     clock = Clock()
     runner = TimedSigma(clock=clock, run_s=0.001, look_s=0.001)
+    m = new_hs(runner, clock=clock)
+    m.drive()
+    assert m.status()["outcome"] == "estimate"
+    floor = max(mission.POLL_MIN_S, mission.POLL_COST_SHARE * runner.look_s)
+    big = [h for h in runner.rounds if len(h["cands"]) == 250]
+    assert len(big) >= 5
+    for handle in big:
+        took = handle["ends"] - handle["start"]
+        found = [lk for lk in runner.looks if lk[0] == handle["n"] and lk[3]][0]
+        assert found[1] - handle["ends"] <= 0.5 * took + floor, (handle["n"], found)
+
+
+def test_a_big_round_after_a_small_one_is_not_left_waiting() -> None:
+    """Each round has a fixed part as well as its runs (0.2 s, then 0.4 ms a
+    run, as ngspice in race task 4): exploring rounds of 17 and 5 runs, then
+    sampling rounds of 250. Scaled up from a small round, the fixed part
+    counted as the runs', and a 250-run round of 0.3 s was first looked at
+    about 9 s after it had ended (race task 4: 23 s after a 0.67 s round)."""
+    clock = Clock()
+    runner = TimedSigma(clock=clock, run_s=0.0004, look_s=0.001, fixed_s=0.2)
     m = new_hs(runner, clock=clock)
     m.drive()
     assert m.status()["outcome"] == "estimate"

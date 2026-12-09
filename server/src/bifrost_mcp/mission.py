@@ -84,8 +84,8 @@ FAILED_ROUNDS = 2
 PATTERN_ROUNDS = 400
 #: Following a round in flight. With nothing timed yet, the first look comes
 #: POLL_FIRST_S after the start; once a round has been timed, at POLL_EARLY of
-#: the time the round should take, then every POLL_GAP of it, each gap
-#: POLL_GROWTH times the last. No wait is longer than POLL_MAX_S, and none
+#: the time the round should take at the short end (``Mission._expected``),
+#: then every POLL_GAP of it, each gap POLL_GROWTH times the last. No wait is longer than POLL_MAX_S, and none
 #: shorter than POLL_MIN_S or POLL_COST_SHARE times what the last look cost.
 POLL_FIRST_S = 0.25
 POLL_EARLY = 0.9
@@ -494,13 +494,11 @@ class Mission:
         self.inflight: dict | None = None
         #: What the last log that reported trouble said, for the question.
         self.last_trouble = ""
-        #: Seconds a simulation took in the last sizing round (None until one
-        #: is timed), and what the last look at a round cost.
+        #: The last timed round: how long it took (None until one is timed)
+        #: and that time over its runs; and what the last look at a round cost.
+        self.timed_s: float | None = None
         self.per_run_s: float | None = None
         self.poll_cost_s = 0.0
-        #: When the last timed round was found finished at its first look,
-        #: the time to that look: the round took at most this long.
-        self.bound_s: float | None = None
         self._created = clock()
         self._spent_s = 0.0
         self._since: float | None = None
@@ -689,21 +687,32 @@ class Mission:
         now = self.clock()
         return {"kind": kind, "label": label, "handle": handle, "candidates": cands,
                 "started": now, "due": now + first, "interval": gap, "polls": 0,
+                "expected": self._expected(len(cands)),
                 "licence_since": None, "queued": False, "read_failures": 0}
 
+    def _expected(self, runs: int) -> float | None:
+        """How long a round of RUNS simulations should take, at the short end.
+
+        A round's time grows with its runs, but not in proportion: part of it
+        is fixed (OCEAN starting, the netlist, the models loading). So a round
+        bigger than the last one timed takes at least as long as that one and
+        at most its time scaled up, and a smaller one at most as long and at
+        least its time scaled down: the shorter of the two. Scaled up from a
+        small round, a fixed part counted as the runs' made a 1,250-run round
+        of 0.67 s seem to need 25 s, and it waited 23 s to be read (race task
+        4); with OCEAN's start-up on Virtuoso it would have waited an hour."""
+        if self.timed_s is None or self.per_run_s is None or not runs:
+            return None
+        return min(self.timed_s, self.per_run_s * runs)
+
     def _schedule(self, runs: int) -> tuple[float, float]:
-        """The first look at a round of RUNS simulations, and the gap after it."""
-        if self.per_run_s is None or not runs:
+        """The first look at a round of RUNS simulations, and the gap after it:
+        when the round runs longer than expected, the looks back off."""
+        expected = self._expected(runs)
+        if expected is None:
             first = gap = POLL_FIRST_S
         else:
-            expected = self.per_run_s * runs
             first, gap = POLL_EARLY * expected, POLL_GAP * expected
-            if self.bound_s is not None:
-                # The estimate is only a bound: a round bigger than the one
-                # timed is not left alone for longer than POLL_GROWTH times
-                # that round's time before the looks start.
-                first = min(first, POLL_GROWTH * self.bound_s)
-                gap = min(gap, POLL_GROWTH * self.bound_s)
         return self._bounded(first), self._bounded(gap)
 
     def _bounded(self, wait: float) -> float:
@@ -752,17 +761,13 @@ class Mission:
             # estimate climbed to about ten looks' time, so every round was
             # read late (the sizing race, at 20 ms a round trip).
             took = looked - f["started"]
-            per_run = took / len(f["candidates"])
-            if f["polls"] == 1:
+            if f["polls"] == 1 and f["expected"] is not None:
                 # Found at its first look: it took at most this long, maybe
                 # far less, so this never raises the estimate. Raised, a round
                 # of 5 read at the shortest wait made each run of the next
                 # round of 250 seem as slow, and it was read seconds late.
-                if self.per_run_s is not None:
-                    per_run = min(per_run, self.per_run_s)
-                self.per_run_s, self.bound_s = per_run, took
-            else:
-                self.per_run_s, self.bound_s = per_run, None
+                took = min(took, f["expected"])
+            self.timed_s, self.per_run_s = took, took / len(f["candidates"])
         if f["kind"] == "size":
             return self._took(f, poll)
         return self._verified(f, poll)
