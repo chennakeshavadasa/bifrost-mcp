@@ -729,9 +729,11 @@ def summary(rows: list[dict], ref_power: float | None) -> list[dict]:
                 continue
 
             def med(f, good=good):
+                # Six significant figures: rounding to places of a unit made
+                # a power of 1.03e-4 W read 1e-4, and its gap -2.7% for +0.7%.
                 vals = [f(r) for r in good]
                 vals = [v for v in vals if v is not None]
-                return round(statistics.median(vals), 4) if vals else None
+                return float(f"{statistics.median(vals):.6g}") if vals else None
 
             def bridge(r):
                 return sum(v["s"] for v in (r.get("ops") or {}).values())
@@ -789,6 +791,9 @@ def main() -> None:
         root.removeHandler(handler)
     root.setLevel(logging.WARNING)
 
+    # What ran is what was imported: read before the race, so an edit made
+    # while it runs does not mark the run as made with uncommitted changes.
+    versions = bench.tool_versions(args)
     pdk = sk.pdk_dir()
     keys = [k for k in args.lanes.split(",") if k]
     entry = prepare(srv)
@@ -820,7 +825,7 @@ def main() -> None:
                                      f"one per core on cores {cores or [0, 1]}, played "
                                      "by the harness for every start the stand-in passes "
                                      "on (EdaSim)"},
-        "tools": bench.tool_versions(args),
+        "tools": versions,
         "config": {"circuit": CIRCUIT, "budget": BUDGET, "batch": BATCH,
                    "seeds": args.seeds, "spec": sk.CIRCUITS[CIRCUIT]["spec"],
                    "objective": sk.CIRCUITS[CIRCUIT]["objective"],
