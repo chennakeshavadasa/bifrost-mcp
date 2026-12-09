@@ -15,6 +15,7 @@ table says what each part is.
 | The task race, scripted: whole tasks through each tool | measured, loopback and a 20 ms round trip | the same SKILL calls through each tool, with no model, over SSH and (the review) with SSH closed; against a stand-in Virtuoso, not a real one |
 | The schematic mirror: one cell read again and again over a review | measured, loopback and a 20 ms round trip | a scripted review through Bifrost with the mirror on (the change stamp confirmed and not), every read checked and off, the same for one instance, and through the other two tools; Virtuoso's own reads counted; against a stand-in Virtuoso, not a real one |
 | One-trip transactions: many edits committed in one round trip | measured, loopback and a 20 ms round trip | one transaction of 4, 50 and 200 changes through Bifrost in one call and a change at a time, and the same edits through the other two tools; Virtuoso's saves counted; against a stand-in Virtuoso, not a real one |
+| Missions: a sizing job handed over in one call | measured, SKY130 with ngspice | the class the mission tools run, against the same rounds stepped by hand, for each seed, under the old and the timed look schedule; ngspice called directly, not through Virtuoso and OCEAN |
 
 ## 1. Design tasks on SKY130: from a spec to a verified design
 
@@ -841,11 +842,98 @@ its answer's pages; the rig has no CIW, so that case is not timed. Nothing
 here has run against a real Virtuoso (`docs/manual-test-checklist.md`,
 section 7v).
 
+## 9. Missions: a sizing job handed over in one call
+
+**Question.** An agent that sizes a circuit with `bo_start` and `bo_step`
+makes three tool calls a round, and each is a turn of its model. A mission
+(`mission_start`, `docs/missions.md`, the ROADMAP's layer 3) hands the spec,
+the knobs and the budget to the server once, and the server runs the rounds.
+Does it choose the same designs as the rounds stepped by hand, how much longer
+does it take, how many tool calls does it save, and does it stop to ask when
+it should?
+
+**Setup.** The SKY130 5T OTA of section 1 (its spec, least power), sized by
+Bayesian optimisation from the designer's start with a budget of
+200 simulations in rounds of 4, for seeds 0 to 4; then the
+proposal at 15 corners: tt, ss, ff, sf and fs at -40, 27 and 125 °C. Each seed went both ways,
+with the same engine (`bayesopt.BayesOpt`, as the `bo_*` tools and a mission
+make it) and ngspice called by the harness, 4 simulations at a time, one
+per core. **Stepped by hand**: the rounds driven as an agent drives `bo_start`
+and `bo_step`, then the corners as one more run. **As a mission**:
+`mission.Mission`, the class the mission tools run, on a thread of its own,
+with a runner that runs each round's simulations on a thread while the
+mission looks at the round on its own schedule, as it reads a round's OCEAN
+log on Virtuoso; then the same corners. Two look schedules, each run for every
+seed: the **old schedule** (Bifrost at commit 7df16e0), the first look at a round 2 s after it started, then gaps growing 1.5 times; and the **timed schedule** (Bifrost at commit 16eefa1), which times the rounds
+it has run and first looks at one when it should end (0.9 of the expected
+time), then every 0.1 of it, growing 1.5 times. Tool calls are counted as an
+agent would make them: by hand, `bo_start`, then each round `run_ocean`,
+`check_sim_log` and `bo_step`, then `pvt_script`, `run_ocean`,
+`check_sim_log` and `summarise_corners`; as a mission, `mission_start` and
+one `mission_status` that waits. No model is in the loop, so its turns are
+counted, not timed. 2026-12-09.
+
+![Sizing the 5T OTA, stepped by hand and as a mission](figures/missions.svg)
+
+*Top: median time from the first round to the corners' answer over 5 seeds,
+stepped by hand and as a mission, under each look schedule, with the time the
+mission's rounds waited to be read. Bottom: the tool calls an agent makes for
+the same job. ngspice called directly, not through Virtuoso.*
+
+**Reading.** Both ways chose the same points in the same order in every
+seed and run (49 to 121 simulations), and so the same proposal;
+every proposal met the spec at the typical corner and 27 °C. Under the old schedule a mission took 47.8 s against 10.7 s stepped by hand (medians of 5 seeds), and 37.4 s of it was waiting: a round's 4 simulations took about 0.12 s, and the mission first looked 2 s after the round started. Under the timed schedule it took 11.1 s against 9.7 s, 0.81 s of it waiting, with 1.3 looks
+a round. Of the 9.7 s stepped by hand, 2.2 s was simulation (19
+rounds) and most of the rest the optimiser's own work, fitting its model and
+choosing each round, the same both ways. An agent stepping the job by hand
+makes 62 tool calls (42 if it never reads a log); a mission takes
+2. A `mission_status` waits at most ten minutes, so a longer mission takes
+one more call per ten minutes. Every proposal missed the spec at 7 or 8 of
+the 15 corners, as a design of least power sized at one corner does,
+and every mission ended with its `corners` question, not a proposal.
+
+| Seed | Schedule | Rounds | Simulations | Same points and proposal | Stepped by hand | As a mission | Waiting to be read | Looks per round | Corners failing the spec |
+|---|---|---|---|---|---|---|---|---|---|
+| 0 | old schedule | 19 | 85 | yes | 10.7 s | 47.8 s | 37.4 s | 2 | 8 of 15 |
+| 1 | old schedule | 17 | 77 | yes | 7.6 s | 41.7 s | 33.7 s | 2 | 8 of 15 |
+| 2 | old schedule | 20 | 89 | yes | 11.3 s | 50.7 s | 39.3 s | 2 | 7 of 15 |
+| 3 | old schedule | 10 | 49 | yes | 3.6 s | 23.9 s | 20.4 s | 2 | 8 of 15 |
+| 4 | old schedule | 28 | 121 | yes | 23.1 s | 76.6 s | 54.2 s | 2 | 8 of 15 |
+| 0 | timed schedule | 19 | 85 | yes | 9.7 s | 11.1 s | 0.79 s | 1.3 | 8 of 15 |
+| 1 | timed schedule | 17 | 77 | yes | 7.4 s | 8.7 s | 0.84 s | 1.28 | 8 of 15 |
+| 2 | timed schedule | 20 | 89 | yes | 11.3 s | 12.2 s | 0.81 s | 1.29 | 7 of 15 |
+| 3 | timed schedule | 10 | 49 | yes | 3.8 s | 4.0 s | 0.55 s | 1.36 | 8 of 15 |
+| 4 | timed schedule | 28 | 121 | yes | 21.8 s | 23.3 s | 1.0 s | 1.34 | 8 of 15 |
+
+**Stopping to ask.** With the gain spec raised to at least 70 dB, far
+above any design the mission found (the best: 43.1 dB), and a budget of
+24 simulations, the mission stopped at its budget checkpoint after
+24 simulations (4 rounds), went on with 24 more when told
+to and stopped at the checkpoint again after 48, and ended
+`stopped` when told to, with nothing proposed: 5 tool calls
+(start, status, continue, status, stop).
+
+**What this does not show.** The harness calls ngspice itself, so a look at
+a round only asks whether its thread has finished; on Virtuoso a round is an
+OCEAN script and each look reads its log over a channel, which takes time.
+The timed schedule waits at least 4 times as long as its last look
+took, so looking takes at most a fifth of the channel's time (a unit test
+checks it); that was not timed on a channel. A round here simulates in about
+0.12 s; with Spectre and a real PDK a round takes minutes, where a first look
+at 2 s would cost little, and neither schedule was timed on such rounds.
+The agent's turns are not timed: each call saved is a turn of its model,
+which takes seconds, but no model ran. One circuit and one optimiser (the
+pattern search runs as a mission the same way), on one machine: no licence
+queue and no farm. Nothing here has run against a real Virtuoso:
+`ag_runOcean`, which starts a mission's rounds there, has run only against
+the stand-in.
+
 ## Reproduce
 
 ```
 export SKY130_PDK=<dir>/sky130A    # see benchmark/design/sky130.py
 python3 benchmark/design/sky130_compare.py 10 4
+python3 benchmark/tasks/missions.py 5 4
 PYTHONPATH=server/src:benchmark/design python3 benchmark/design/compare.py 10
 PYTHONPATH=server/src python3 benchmark/yield/coverage.py 30
 tests/integration/rig.sh start

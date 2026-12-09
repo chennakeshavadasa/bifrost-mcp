@@ -2224,9 +2224,11 @@ def transactions_rows(t: dict) -> list[dict]:
 
 
 def _tx_bars(body: list[str], desc: list[str], bars: list[tuple], y: float,
-             prefix: str) -> float:
-    """A panel of bars: (first label, second label, colour, ms, extra) each,
-    the first label shown once for a run of equal ones; returns the y below."""
+             prefix: str, fmt=None) -> float:
+    """A panel of bars: (first label, second label, colour, value, extra) each,
+    the first label shown once for a run of equal ones; returns the y below.
+    The value is shown by ``fmt`` (milliseconds unless given)."""
+    fmt = fmt or (lambda v: f"{_ms(v)} ms")
     left, way_x, base, bar_max = 16, 168, 300, 200
     top_v = max(b[3] for b in bars)
     body.append(f"<line x1='{base}' x2='{base}' y1='{y + 8}' y2='{y + 8 + 24 * len(bars)}' "
@@ -2239,11 +2241,11 @@ def _tx_bars(body: list[str], desc: list[str], bars: list[tuple], y: float,
             shown = first
         body.append(f"<text x='{way_x}' y='{cy + 4.5:.1f}' fill='{INK_2}'>{_esc(second)}</text>")
         length = max(3.0, bar_max * v / top_v)
-        tip = f"{prefix}, {first}, {second}: {_ms(v)} ms{extra}"
+        tip = f"{prefix}, {first}, {second}: {fmt(v)}{extra}"
         body.append(f"<path d='{_rounded_bar(base, cy - 7, length)}' "
                     f"fill='{colour}'><title>{_esc(tip)}</title></path>")
         body.append(f"<text x='{base + length + 8:.1f}' y='{cy + 4.5:.1f}' fill='{INK}'>"
-                    f"{_ms(v)} ms<tspan fill='{INK_2}'>{_esc(extra)}</tspan></text>")
+                    f"{_esc(fmt(v))}<tspan fill='{INK_2}'>{_esc(extra)}</tspan></text>")
         desc.append(tip)
     return y + 8 + 24 * len(bars) + 34
 
@@ -2450,6 +2452,279 @@ here has run against a real Virtuoso (`docs/manual-test-checklist.md`,
 section 7v)."""
 
 
+# ---------------------------------------------------------------- missions
+#: The SKY130 circuits' names in the missions section.
+MISSION_CIRCUITS = {"ota_5t": "5T OTA", "two_stage": "two-stage OTA"}
+
+
+def _timed(d: dict) -> bool:
+    """Whether a missions run had the timed look schedule (2db70b5 on)."""
+    return "poll_early" in d["config"]
+
+
+def _schedules(m: dict, before: dict | None) -> list[tuple[str, dict]]:
+    """The runs to show, old schedule first, each named by what it ran."""
+    runs = [d for d in (before, m) if d]
+    return [("timed schedule" if _timed(d) else "old schedule", d)
+            for d in sorted(runs, key=_timed)]
+
+
+def _failing(headline: str | None) -> str:
+    """'8 of 15' from summarise_corners' headline, or the headline itself."""
+    got = re.match(r"(\d+ of \d+) corners fail", headline or "")
+    return got.group(1) if got else (headline or "not run")
+
+
+def _failing_count(headline: str | None) -> int | None:
+    got = re.match(r"(\d+) of \d+ corners fail", headline or "")
+    return int(got.group(1)) if got else None
+
+
+def _s(x: float) -> str:
+    return f"{x:.1f} s" if x >= 1 else f"{x:.2f} s"
+
+
+def missions_rows(m: dict, before: dict | None) -> list[dict]:
+    rows = []
+    for name, d in _schedules(m, before):
+        for r in d["seeds"]:
+            h, x = r["by_hand"], r["mission"]
+            rows.append({"schedule": name, "commit": d["environment"]["commit"],
+                         "seed": r["seed"], "rounds": h["rounds"],
+                         "simulations": h["simulations"], "same_points": r["same_points"],
+                         "same_proposal": r["same_proposal"],
+                         "by_hand_s": h["seconds_wall"],
+                         "by_hand_simulation_s": h["seconds_simulation"],
+                         "by_hand_corners_s": h["seconds_corners"],
+                         "mission_s": x["seconds_wall"],
+                         "mission_simulation_s": x["seconds_simulation"],
+                         "mission_corners_s": x["seconds_corners"],
+                         "mission_waiting_s": x["seconds_waiting_to_be_read"],
+                         "mission_looks": x["polls"], "looks_per_round": x["polls_per_round"],
+                         "meets_spec": x["meets_spec"] and h["meets_spec"],
+                         "corners_pass": x["corners_pass"],
+                         "corners": x["corners_headline"], "mission_state": x["state"],
+                         "mission_outcome": x["outcome"],
+                         "by_hand_tool_calls": h["tool_calls"],
+                         "by_hand_tool_calls_least": h["tool_calls_least"],
+                         "mission_tool_calls": x["tool_calls"]})
+    return rows
+
+
+def _med_of(d: dict, way: str, key: str) -> float:
+    return st.median(r[way][key] for r in d["seeds"])
+
+
+def missions_figure(m: dict, before: dict | None, path: Path) -> None:
+    """Time to a checked proposal by hand and as a mission, per schedule;
+    then the tool calls an agent makes for the job."""
+    left, blue = 16, TOOL_COLOURS["Bifrost"]
+    cfg, env = m["config"], m["environment"]
+    seeds = len(m["seeds"])
+    circuit = MISSION_CIRCUITS.get(cfg["circuit"], cfg["circuit"])
+    title = f"Sizing the {circuit} with Bifrost: stepped by hand and as a mission"
+    body = [f"<text x='{left}' y='30' font-size='17' font-weight='bold' fill='{INK}'>"
+            f"{_esc(title)}</text>",
+            f"<text x='{left}' y='52' fill='{INK_2}'>SKY130 with ngspice on "
+            f"{env['cores_used']} cores: Bayesian optimisation, then "
+            f"{len(cfg['corners']) * len(cfg['temps'])} corners. Median of {seeds} seeds.</text>",
+            f"<text x='{left}' y='70' fill='{INK}'>Shorter is faster. The simulator is called "
+            "directly, not through Virtuoso.</text>"]
+    desc: list[str] = []
+    y = 108
+    body.append(f"<text x='{left}' y='{y}' font-weight='bold' fill='{INK}'>Time to a checked "
+                f"proposal<tspan font-weight='normal' fill='{INK_2}'>: from the first round to "
+                "the corners' answer</tspan></text>")
+    bars = []
+    for name, d in _schedules(m, before):
+        label = name[0].upper() + name[1:]
+        bars.append((label, "stepped by hand", blue, _med_of(d, "by_hand", "seconds_wall"), ""))
+        wait = _med_of(d, "mission", "seconds_waiting_to_be_read")
+        bars.append((label, "as a mission", blue, _med_of(d, "mission", "seconds_wall"),
+                     f", {_s(wait)} waiting"))
+    y = _tx_bars(body, desc, bars, y, "Time to a checked proposal", _s)
+    body.append(f"<text x='{left}' y='{y}' font-weight='bold' fill='{INK}'>Tool calls the "
+                f"agent makes<tspan font-weight='normal' fill='{INK_2}'>: for the same job"
+                "</tspan></text>")
+    bars = [("Stepped by hand", "reading each log", blue,
+             _med_of(m, "by_hand", "tool_calls"), ""),
+            ("Stepped by hand", "reading no log", blue,
+             _med_of(m, "by_hand", "tool_calls_least"), ""),
+            ("As a mission", "start, then status", blue,
+             _med_of(m, "mission", "tool_calls"), "")]
+    y = _tx_bars(body, desc, bars, y, "Tool calls",
+                 lambda v: f"{v:.0f} call{'s' * (round(v) != 1)}")
+    old = next((d for _, d in _schedules(m, before) if not _timed(d)), None)
+    notes = [(INK_2, f"Old schedule: the first look at a round {old['config']['poll_first_s']:g} "
+                     f"s after it started, then gaps growing {old['config']['poll_growth']:g} "
+                     "times.")] if old else []
+    notes += [(INK_2, "Timed schedule: the first look when the round should end, from the "
+                      "rounds timed so far."),
+              (INK_2, "Waiting: from a round's last simulation ending to the mission reading "
+                      "it.\nHere a look only asks whether ngspice has finished; on Virtuoso "
+                      "it reads the round's log."),
+              (INK_2, "No model is in the loop: an agent's calls are counted, not timed.\nA "
+                      "status call waits at most 10 minutes, so a longer mission takes one "
+                      "more per 10 minutes.")]
+    y = _notes(body, left, y + 4, notes)
+    out = _svg(FIG_W, y - 8, "fig-missions", title, ". ".join(desc) + ".")
+    path.write_text("\n".join(out + body + ["</svg>"]) + "\n")
+
+
+def missions_table(m: dict, before: dict | None) -> str:
+    lines = ["| Seed | Schedule | Rounds | Simulations | Same points and proposal | "
+             "Stepped by hand | As a mission | Waiting to be read | Looks per round | "
+             "Corners failing the spec |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
+    for name, d in _schedules(m, before):
+        for r in d["seeds"]:
+            h, x = r["by_hand"], r["mission"]
+            same = "yes" if r["same_points"] and r["same_proposal"] else "**no**"
+            lines.append(f"| {r['seed']} | {name} | {h['rounds']} | {h['simulations']} | "
+                         f"{same} | {_s(h['seconds_wall'])} | {_s(x['seconds_wall'])} | "
+                         f"{_s(x['seconds_waiting_to_be_read'])} | {x['polls_per_round']:g} | "
+                         f"{_failing(x['corners_headline'])} |")
+    return "\n".join(lines)
+
+
+def missions_section(m: dict, before: dict | None, n: int) -> str:
+    cfg, env, ck = m["config"], m["environment"], m["checkpoint"]
+    runs = _schedules(m, before)
+    seeds = len(m["seeds"])
+    corners = len(cfg["corners"]) * len(cfg["temps"])
+    temps = ", ".join(f"{t:g}" for t in cfg["temps"][:-1]) + f" and {cfg['temps'][-1]:g}"
+    procs = ", ".join(cfg["corners"][:-1]) + f" and {cfg['corners'][-1]}"
+    circuit = MISSION_CIRCUITS.get(cfg["circuit"], cfg["circuit"])
+    old = next((d for _, d in runs if not _timed(d)), None)
+    timed = next(d for _, d in runs if _timed(d))
+    tcfg = timed["config"]
+    every = [r for _, d in runs for r in d["seeds"]]
+    same = all(r["same_points"] and r["same_proposal"] for r in every)
+    met = all(r["by_hand"]["meets_spec"] and r["mission"]["meets_spec"] for r in every)
+    sims = sorted({r["by_hand"]["simulations"] for r in every})
+    fails = sorted({_failing_count(r["mission"]["corners_headline"]) for r in every},
+                   key=lambda k: -1 if k is None else k)
+    ended = sorted({(r["mission"]["state"], r["mission"]["outcome"]) for r in every})
+    hand = _med_of(timed, "by_hand", "seconds_wall")
+    miss = _med_of(timed, "mission", "seconds_wall")
+    wait = _med_of(timed, "mission", "seconds_waiting_to_be_read")
+    looks = _med_of(timed, "mission", "polls_per_round")
+    simulating = _med_of(timed, "by_hand", "seconds_simulation")
+    rounds = _med_of(timed, "by_hand", "rounds")
+    def per_round(d: dict) -> float:
+        return st.median(r["by_hand"]["seconds_simulation"] / r["by_hand"]["rounds"]
+                         for r in d["seeds"])
+    calls = _med_of(timed, "by_hand", "tool_calls")
+    least = _med_of(timed, "by_hand", "tool_calls_least")
+    mcalls = _med_of(timed, "mission", "tool_calls")
+    stops = ck["stops"]
+    gain = max(s["best_gain_db"] for s in stops)
+    need = ck["spec"]["dc_gain_db"]["min"]
+    if old:
+        ocfg = old["config"]
+        o_hand = _med_of(old, "by_hand", "seconds_wall")
+        o_miss = _med_of(old, "mission", "seconds_wall")
+        o_wait = _med_of(old, "mission", "seconds_waiting_to_be_read")
+        old_setup = (f"the **old schedule** (Bifrost at commit {old['environment']['commit']}), the first look at "
+                     f"a round {ocfg['poll_first_s']:g} s after it started, then gaps growing "
+                     f"{ocfg['poll_growth']:g} times; and ")
+        old_reading = (f"Under the old schedule a mission took {_s(o_miss)} against "
+                       f"{_s(o_hand)} stepped by hand (medians of {seeds} seeds), and "
+                       f"{_s(o_wait)} of it was waiting: a round's {cfg['batch']} simulations took "
+                       f"about {_s(per_round(old))}, and the mission first looked "
+                       f"{ocfg['poll_first_s']:g} s after the round started. Under the timed "
+                       "schedule it took ")
+        first_look = f"at {ocfg['poll_first_s']:g} s"
+    else:
+        old_setup, old_reading = "", "A mission took "
+        first_look = "a second late"
+    sims_text = f"{sims[0]}" if len(sims) == 1 else f"{sims[0]} to {sims[-1]}"
+    if None in fails:
+        fail_text = "some"
+    elif len(fails) == 1:
+        fail_text = f"{fails[0]}"
+    else:
+        fail_text = (" or ".join(map(str, fails)) if len(fails) == 2
+                     else f"{fails[0]} to {fails[-1]}")
+    ended_text = ("ended with its `corners` question, not a proposal"
+                  if ended == [("done", "question")]
+                  else "ended " + ", ".join(f"{a} ({b})" for a, b in ended))
+    return f"""## {n}. Missions: a sizing job handed over in one call
+
+**Question.** An agent that sizes a circuit with `bo_start` and `bo_step`
+makes three tool calls a round, and each is a turn of its model. A mission
+(`mission_start`, `docs/missions.md`, the ROADMAP's layer 3) hands the spec,
+the knobs and the budget to the server once, and the server runs the rounds.
+Does it choose the same designs as the rounds stepped by hand, how much longer
+does it take, how many tool calls does it save, and does it stop to ask when
+it should?
+
+**Setup.** The SKY130 {circuit} of section 1 (its spec, least power), sized by
+Bayesian optimisation from the designer's start with a budget of
+{cfg['budget']} simulations in rounds of {cfg['batch']}, for seeds 0 to {seeds - 1}; then the
+proposal at {corners} corners: {procs} at {temps} °C. Each seed went both ways,
+with the same engine (`bayesopt.BayesOpt`, as the `bo_*` tools and a mission
+make it) and ngspice called by the harness, {env['cores_used']} simulations at a time, one
+per core. **Stepped by hand**: the rounds driven as an agent drives `bo_start`
+and `bo_step`, then the corners as one more run. **As a mission**:
+`mission.Mission`, the class the mission tools run, on a thread of its own,
+with a runner that runs each round's simulations on a thread while the
+mission looks at the round on its own schedule, as it reads a round's OCEAN
+log on Virtuoso; then the same corners. Two look schedules, each run for every
+seed: {old_setup}the **timed schedule** (Bifrost at commit {timed['environment']['commit']}), which times the rounds
+it has run and first looks at one when it should end ({tcfg['poll_early']:g} of the expected
+time), then every {tcfg['poll_gap']:g} of it, growing {tcfg['poll_growth']:g} times. Tool calls are counted as an
+agent would make them: by hand, `bo_start`, then each round `run_ocean`,
+`check_sim_log` and `bo_step`, then `pvt_script`, `run_ocean`,
+`check_sim_log` and `summarise_corners`; as a mission, `mission_start` and
+one `mission_status` that waits. No model is in the loop, so its turns are
+counted, not timed. {env['when'][:10]}.
+
+![Sizing the {circuit}, stepped by hand and as a mission](figures/missions.svg)
+
+*Top: median time from the first round to the corners' answer over {seeds} seeds,
+stepped by hand and as a mission, under each look schedule, with the time the
+mission's rounds waited to be read. Bottom: the tool calls an agent makes for
+the same job. ngspice called directly, not through Virtuoso.*
+
+**Reading.** {'Both ways chose the same' if same else '**The two ways did not always choose the same**'} points in the same order in every
+seed and run ({sims_text} simulations), and so the same proposal;
+{'every proposal met the spec' if met else '**not every proposal met the spec**'} at the typical corner and 27 °C. {old_reading}{_s(miss)} against {_s(hand)}, {_s(wait)} of it waiting, with {looks:g} looks
+a round. Of the {_s(hand)} stepped by hand, {_s(simulating)} was simulation ({rounds:g}
+rounds) and most of the rest the optimiser's own work, fitting its model and
+choosing each round, the same both ways. An agent stepping the job by hand
+makes {calls:g} tool calls ({least:g} if it never reads a log); a mission takes
+{mcalls:g}. A `mission_status` waits at most ten minutes, so a longer mission takes
+one more call per ten minutes. Every proposal missed the spec at {fail_text} of
+the {corners} corners, as a design of least power sized at one corner does,
+and every mission {ended_text}.
+
+{missions_table(m, before)}
+
+**Stopping to ask.** With the gain spec raised to at least {need:g} dB, far
+above any design the mission found (the best: {gain:.1f} dB), and a budget of
+{ck['budget']} simulations, the mission stopped at its {stops[0]['why']} checkpoint after
+{stops[0]['simulations']} simulations ({stops[0]['rounds']} rounds), went on with {ck['budget']} more when told
+to and stopped at the checkpoint again after {stops[1]['simulations']}, and ended
+`{ck['ended']}` when told to, with nothing proposed: {ck['tool_calls']} tool calls
+({ck['tool_calls_note']}).
+
+**What this does not show.** The harness calls ngspice itself, so a look at
+a round only asks whether its thread has finished; on Virtuoso a round is an
+OCEAN script and each look reads its log over a channel, which takes time.
+The timed schedule waits at least {tcfg['poll_cost_share']:g} times as long as its last look
+took, so looking takes at most a fifth of the channel's time (a unit test
+checks it); that was not timed on a channel. A round here simulates in about
+{_s(per_round(timed))}; with Spectre and a real PDK a round takes minutes, where a first look
+{first_look} would cost little, and neither schedule was timed on such rounds.
+The agent's turns are not timed: each call saved is a turn of its model,
+which takes seconds, but no model ran. One circuit and one optimiser (the
+pattern search runs as a mission the same way), on one machine: no licence
+queue and no farm. Nothing here has run against a real Virtuoso:
+`ag_runOcean`, which starts a mission's rounds there, has run only against
+the stand-in."""
+
+
 # ------------------------------------------------------------------ report
 def write_csv(path: Path, rows: list[dict]) -> None:
     with path.open("w", newline="") as fh:
@@ -2506,7 +2781,8 @@ def _sky_reading(sky: dict) -> str:
 
 def report(opt: dict, hs: dict, sky: dict | None, before: dict | None,
            ch: dict | None, comp: dict | None = None, tasks: dict | None = None,
-           mirror: dict | None = None, tx: dict | None = None) -> str:
+           mirror: dict | None = None, tx: dict | None = None,
+           missions: dict | None = None, missions_before: dict | None = None) -> str:
     opt_table, f = optimiser_table(opt)
     hs_table, _ = highsigma_table(hs)
     o5, b5 = f[("ota_5t", "pattern_search")], f[("ota_5t", "bayesian")]
@@ -2555,6 +2831,11 @@ def report(opt: dict, hs: dict, sky: dict | None, before: dict | None,
             "through the other two tools; Virtuoso's saves counted; against a stand-in "
             "Virtuoso, not a real one |"
             if tx else "not measured yet | |")),
+        ("| Missions: a sizing job handed over in one call | "
+         + ("measured, SKY130 with ngspice | the class the mission tools run, against the "
+            "same rounds stepped by hand, for each seed, under the old and the timed look "
+            "schedule; ngspice called directly, not through Virtuoso and OCEAN |"
+            if missions else "not measured yet | |")),
     ]
     out = ["""# Bifrost benchmark: what is measured so far
 
@@ -2890,12 +3171,16 @@ own pages:
     if tx:
         n += 1
         out.append(transactions_section(tx, n, comp_n))
+    if missions:
+        n += 1
+        out.append(missions_section(missions, missions_before, n))
 
     out.append("""## Reproduce
 
 ```
 export SKY130_PDK=<dir>/sky130A    # see benchmark/design/sky130.py
 python3 benchmark/design/sky130_compare.py 10 4
+python3 benchmark/tasks/missions.py 5 4
 PYTHONPATH=server/src:benchmark/design python3 benchmark/design/compare.py 10
 PYTHONPATH=server/src python3 benchmark/yield/coverage.py 30
 tests/integration/rig.sh start
@@ -2977,6 +3262,14 @@ def web_page(report_text: str) -> str:
                       rest, count=1, flags=re.M | re.S)
     if "One-trip transactions" in rest and not n:
         raise SystemExit("the transactions' table was not found for the site page")
+    # The missions' table too: the figure carries the medians.
+    rest, n = re.subn(r"^(\| Seed \| Schedule \|.*?\n)(?=\n\*\*)",
+                      lambda m: ('<details style="margin: 0 0 1rem"><summary>Every seed, '
+                                 "under each look schedule</summary>\n\n" + m.group(1)
+                                 + "\n</details>\n"),
+                      rest, count=1, flags=re.M | re.S)
+    if "Missions: a sizing job" in rest and not n:
+        raise SystemExit("the missions' table was not found for the site page")
     rest = re.sub(r"^\[(\d)\] (https://\S+?)(  )?$", r"[\1] [\2](\2)\3", rest, flags=re.M)
     rest = rest.replace("`ROADMAP.md`", f"[`ROADMAP.md`]({REPO}/blob/main/ROADMAP.md)")
     rest = rest.replace("## Reproduce\n", f"## Reproduce\n\nThe harness, the result files and "
@@ -2989,7 +3282,7 @@ def web_page(report_text: str) -> str:
     return f"""---
 layout: ../../layouts/BifrostLayout.astro
 title: "Benchmark - Bifrost"
-description: "Measured, not claimed: the optimisers on SKY130 circuits with ngspice, sizing on formulas with a known optimum, high-sigma yield against exact answers, and Bifrost against virtuoso-bridge-lite and skillbridge, call by call and on whole tasks."
+description: "Measured, not claimed: the optimisers and missions on SKY130 circuits with ngspice, sizing on formulas with a known optimum, high-sigma yield against exact answers, and Bifrost against virtuoso-bridge-lite and skillbridge, call by call and on whole tasks."
 sidebar: true
 sidebarTitle: "Benchmark"
 ---
@@ -3016,6 +3309,7 @@ def main() -> None:
     tasks = _load("tasks.json")
     mirror = _load("mirror.json")
     tx = _load("transactions.json")
+    missions, missions_before = _load("missions.json"), _load("missions_before_poll.json")
     write_csv(RESULTS / "optimisers.csv", optimiser_rows(opt))
     write_csv(RESULTS / "highsigma.csv", highsigma_table(hs)[1])
     optimiser_figure(opt, FIGURES / "optimisers.svg")
@@ -3043,7 +3337,10 @@ def main() -> None:
     if tx:
         write_csv(RESULTS / "transactions.csv", transactions_rows(tx))
         transactions_figure(tx, FIGURES / "transactions.svg")
-    text = report(opt, hs, sky, before, ch, comp, tasks, mirror, tx)
+    if missions:
+        write_csv(RESULTS / "missions.csv", missions_rows(missions, missions_before))
+        missions_figure(missions, missions_before, FIGURES / "missions.svg")
+    text = report(opt, hs, sky, before, ch, comp, tasks, mirror, tx, missions, missions_before)
     (HERE / "REPORT.md").write_text(text)
     print("wrote REPORT.md, results/*.csv, figures/*.svg")
     if len(sys.argv) == 3 and sys.argv[1] == "--web":

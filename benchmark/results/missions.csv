@@ -1,0 +1,11 @@
+schedule,commit,seed,rounds,simulations,same_points,same_proposal,by_hand_s,by_hand_simulation_s,by_hand_corners_s,mission_s,mission_simulation_s,mission_corners_s,mission_waiting_s,mission_looks,looks_per_round,meets_spec,corners_pass,corners,mission_state,mission_outcome,by_hand_tool_calls,by_hand_tool_calls_least,mission_tool_calls
+old schedule,7df16e0,0,19,85,True,True,10.657,2.243,0.372,47.791,2.201,0.388,37.416,40,2.0,True,False,8 of 15 corners fail the spec; see each metric's worst corner,done,question,62,42,2
+old schedule,7df16e0,1,17,77,True,True,7.573,1.924,0.316,41.684,1.923,0.347,33.736,36,2.0,True,False,8 of 15 corners fail the spec; see each metric's worst corner,done,question,56,38,2
+old schedule,7df16e0,2,20,89,True,True,11.269,2.458,0.377,50.721,2.342,0.381,39.282,42,2.0,True,False,7 of 15 corners fail the spec; see each metric's worst corner,done,question,65,44,2
+old schedule,7df16e0,3,10,49,True,True,3.608,1.285,0.379,23.852,1.234,0.414,20.354,22,2.0,True,False,8 of 15 corners fail the spec; see each metric's worst corner,done,question,35,24,2
+old schedule,7df16e0,4,28,121,True,True,23.069,3.486,0.346,76.602,3.431,0.377,54.198,58,2.0,True,False,8 of 15 corners fail the spec; see each metric's worst corner,done,question,89,60,2
+timed schedule,16eefa1,0,19,85,True,True,9.663,2.229,0.315,11.071,2.265,0.361,0.785,26,1.3,True,False,8 of 15 corners fail the spec; see each metric's worst corner,done,question,62,42,2
+timed schedule,16eefa1,1,17,77,True,True,7.379,1.982,0.394,8.662,1.908,0.311,0.839,23,1.28,True,False,8 of 15 corners fail the spec; see each metric's worst corner,done,question,56,38,2
+timed schedule,16eefa1,2,20,89,True,True,11.287,2.364,0.393,12.19,2.357,0.358,0.812,27,1.29,True,False,7 of 15 corners fail the spec; see each metric's worst corner,done,question,65,44,2
+timed schedule,16eefa1,3,10,49,True,True,3.824,1.331,0.412,4.017,1.253,0.341,0.547,15,1.36,True,False,8 of 15 corners fail the spec; see each metric's worst corner,done,question,35,24,2
+timed schedule,16eefa1,4,28,121,True,True,21.788,3.316,0.342,23.305,3.379,0.393,1.035,39,1.34,True,False,8 of 15 corners fail the spec; see each metric's worst corner,done,question,89,60,2

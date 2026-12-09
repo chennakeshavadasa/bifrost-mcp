@@ -1,0 +1,603 @@
+{
+ "what": "Missions, timed on SKY130 with ngspice: a sizing job handed over in one\ncall, against the same job stepped by hand.",
+ "environment": {
+  "when": "2026-12-09T08:35:37+0000",
+  "commit": "7df16e0",
+  "python": "3.13.18",
+  "numpy": "2.5.5",
+  "machine": "x86_64",
+  "cpus": 4,
+  "cores_used": 4,
+  "cores": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "simulator": "ngspice-42 : Circuit level simulation program",
+  "pdk": "SKY130 (sky130A), open_pdks 1689ac3f2dc763876eaf967227c7dfe831b031ae",
+  "devices": [
+   "sky130_fd_pr__nfet_01v8",
+   "sky130_fd_pr__pfet_01v8"
+  ],
+  "corner": "tt",
+  "temperature_c": 27,
+  "supply_v": 1.8,
+  "note": "before: mission.py at 7df16e0 (first look 2 s after a round starts); benchmark/tasks/missions.py from 2db70b5"
+ },
+ "config": {
+  "circuit": "ota_5t",
+  "budget": 200,
+  "batch": 4,
+  "corners": [
+   "tt",
+   "ss",
+   "ff",
+   "sf",
+   "fs"
+  ],
+  "temps": [
+   -40.0,
+   27.0,
+   125.0
+  ],
+  "poll_first_s": 2.0,
+  "poll_growth": 1.5,
+  "poll_max_s": 60.0
+ },
+ "summary": {
+  "seeds": 5,
+  "all_same_points": true,
+  "all_same_proposal": true,
+  "all_meet_spec": true,
+  "corners_pass": 0,
+  "median": {
+   "rounds": 19,
+   "simulations": 85,
+   "by_hand_seconds": 10.657,
+   "mission_seconds": 47.791,
+   "mission_waiting_s": 37.416,
+   "mission_polls_per_round": 2.0,
+   "by_hand_tool_calls": 62,
+   "by_hand_tool_calls_least": 42,
+   "mission_tool_calls": 2
+  }
+ },
+ "seeds": [
+  {
+   "seed": 0,
+   "same_points": true,
+   "same_proposal": true,
+   "by_hand": {
+    "rounds": 19,
+    "simulations": 85,
+    "stopped": "converged: no point is expected to improve on the best by a useful amount",
+    "best": {
+     "label": "b19_0",
+     "values": {
+      "w_in": 9e-05,
+      "l_in": 6.70003e-07,
+      "w_ld": 1.25461e-05,
+      "l_ld": 6.16681e-07,
+      "w_tail": 6.6851e-06,
+      "i_tail": 2.94363e-05
+     },
+     "status": "scored",
+     "metrics": {
+      "dc_gain_db": 40.0163,
+      "ugbw_hz": 50094300.0,
+      "phase_margin_deg": 78.87065732822919,
+      "power_w": 0.00010346670000000001,
+      "vout_v": 0.897773
+     },
+     "violation": 0.0,
+     "cost": 0.00010346670000000001
+    },
+    "meets_spec": true,
+    "corners_pass": false,
+    "corners_headline": "8 of 15 corners fail the spec; see each metric's worst corner",
+    "seconds_wall": 10.657,
+    "seconds_sizing": 10.285,
+    "seconds_simulation": 2.243,
+    "seconds_corners": 0.372,
+    "tool_calls": 62,
+    "tool_calls_least": 42
+   },
+   "mission": {
+    "state": "done",
+    "outcome": "question",
+    "reason": "converged: no point is expected to improve on the best by a useful amount; at the corners: 8 of 15 corners fail the spec; see each metric's worst corner",
+    "rounds": 19,
+    "simulations": 85,
+    "best": {
+     "label": "b19_0",
+     "values": {
+      "w_in": 9e-05,
+      "l_in": 6.70003e-07,
+      "w_ld": 1.25461e-05,
+      "l_ld": 6.16681e-07,
+      "w_tail": 6.6851e-06,
+      "i_tail": 2.94363e-05
+     },
+     "status": "scored",
+     "metrics": {
+      "dc_gain_db": 40.0163,
+      "ugbw_hz": 50094300.0,
+      "phase_margin_deg": 78.87065732822919,
+      "power_w": 0.00010346670000000001,
+      "vout_v": 0.897773
+     },
+     "violation": 0.0,
+     "cost": 0.00010346670000000001
+    },
+    "meets_spec": true,
+    "corners_pass": false,
+    "corners_headline": "8 of 15 corners fail the spec; see each metric's worst corner",
+    "seconds_wall": 47.791,
+    "seconds_simulation": 2.201,
+    "seconds_corners": 0.388,
+    "polls": 40,
+    "polls_per_round": 2.0,
+    "seconds_waiting_to_be_read": 37.416,
+    "waiting_per_round_s": [
+     1.723,
+     1.891,
+     1.893,
+     1.891,
+     1.877,
+     1.895,
+     1.889,
+     1.902,
+     1.886,
+     1.889,
+     1.902,
+     1.886,
+     1.873,
+     1.901,
+     1.914,
+     1.918,
+     1.895,
+     1.888,
+     1.892,
+     1.613
+    ],
+    "tool_calls": 2
+   }
+  },
+  {
+   "seed": 1,
+   "same_points": true,
+   "same_proposal": true,
+   "by_hand": {
+    "rounds": 17,
+    "simulations": 77,
+    "stopped": "converged: no point is expected to improve on the best by a useful amount",
+    "best": {
+     "label": "b14_0",
+     "values": {
+      "w_in": 8.17499e-05,
+      "l_in": 6.53059e-07,
+      "w_ld": 1.27175e-05,
+      "l_ld": 6.32489e-07,
+      "w_tail": 7.07975e-06,
+      "i_tail": 2.94416e-05
+     },
+     "status": "scored",
+     "metrics": {
+      "dc_gain_db": 40.0294,
+      "ugbw_hz": 50030400.0,
+      "phase_margin_deg": 79.4401773765892,
+      "power_w": 0.00010348506,
+      "vout_v": 0.897744
+     },
+     "violation": 0.0,
+     "cost": 0.00010348506
+    },
+    "meets_spec": true,
+    "corners_pass": false,
+    "corners_headline": "8 of 15 corners fail the spec; see each metric's worst corner",
+    "seconds_wall": 7.573,
+    "seconds_sizing": 7.257,
+    "seconds_simulation": 1.924,
+    "seconds_corners": 0.316,
+    "tool_calls": 56,
+    "tool_calls_least": 38
+   },
+   "mission": {
+    "state": "done",
+    "outcome": "question",
+    "reason": "converged: no point is expected to improve on the best by a useful amount; at the corners: 8 of 15 corners fail the spec; see each metric's worst corner",
+    "rounds": 17,
+    "simulations": 77,
+    "best": {
+     "label": "b14_0",
+     "values": {
+      "w_in": 8.17499e-05,
+      "l_in": 6.53059e-07,
+      "w_ld": 1.27175e-05,
+      "l_ld": 6.32489e-07,
+      "w_tail": 7.07975e-06,
+      "i_tail": 2.94416e-05
+     },
+     "status": "scored",
+     "metrics": {
+      "dc_gain_db": 40.0294,
+      "ugbw_hz": 50030400.0,
+      "phase_margin_deg": 79.4401773765892,
+      "power_w": 0.00010348506,
+      "vout_v": 0.897744
+     },
+     "violation": 0.0,
+     "cost": 0.00010348506
+    },
+    "meets_spec": true,
+    "corners_pass": false,
+    "corners_headline": "8 of 15 corners fail the spec; see each metric's worst corner",
+    "seconds_wall": 41.684,
+    "seconds_simulation": 1.923,
+    "seconds_corners": 0.347,
+    "polls": 36,
+    "polls_per_round": 2.0,
+    "seconds_waiting_to_be_read": 33.736,
+    "waiting_per_round_s": [
+     1.694,
+     1.893,
+     1.924,
+     1.894,
+     1.903,
+     1.887,
+     1.925,
+     1.893,
+     1.925,
+     1.874,
+     1.901,
+     1.888,
+     1.897,
+     1.888,
+     1.911,
+     1.889,
+     1.896,
+     1.654
+    ],
+    "tool_calls": 2
+   }
+  },
+  {
+   "seed": 2,
+   "same_points": true,
+   "same_proposal": true,
+   "by_hand": {
+    "rounds": 20,
+    "simulations": 89,
+    "stopped": "converged: no point is expected to improve on the best by a useful amount",
+    "best": {
+     "label": "b18_0",
+     "values": {
+      "w_in": 9e-05,
+      "l_in": 6.34495e-07,
+      "w_ld": 1.39346e-05,
+      "l_ld": 6.87244e-07,
+      "w_tail": 7.48697e-06,
+      "i_tail": 2.94389e-05
+     },
+     "status": "scored",
+     "metrics": {
+      "dc_gain_db": 40.1375,
+      "ugbw_hz": 50038400.0,
+      "phase_margin_deg": 78.23467417563396,
+      "power_w": 0.0001035459,
+      "vout_v": 0.897709
+     },
+     "violation": 0.0,
+     "cost": 0.0001035459
+    },
+    "meets_spec": true,
+    "corners_pass": false,
+    "corners_headline": "7 of 15 corners fail the spec; see each metric's worst corner",
+    "seconds_wall": 11.269,
+    "seconds_sizing": 10.892,
+    "seconds_simulation": 2.458,
+    "seconds_corners": 0.377,
+    "tool_calls": 65,
+    "tool_calls_least": 44
+   },
+   "mission": {
+    "state": "done",
+    "outcome": "question",
+    "reason": "converged: no point is expected to improve on the best by a useful amount; at the corners: 7 of 15 corners fail the spec; see each metric's worst corner",
+    "rounds": 20,
+    "simulations": 89,
+    "best": {
+     "label": "b18_0",
+     "values": {
+      "w_in": 9e-05,
+      "l_in": 6.34495e-07,
+      "w_ld": 1.39346e-05,
+      "l_ld": 6.87244e-07,
+      "w_tail": 7.48697e-06,
+      "i_tail": 2.94389e-05
+     },
+     "status": "scored",
+     "metrics": {
+      "dc_gain_db": 40.1375,
+      "ugbw_hz": 50038400.0,
+      "phase_margin_deg": 78.23467417563396,
+      "power_w": 0.0001035459,
+      "vout_v": 0.897709
+     },
+     "violation": 0.0,
+     "cost": 0.0001035459
+    },
+    "meets_spec": true,
+    "corners_pass": false,
+    "corners_headline": "7 of 15 corners fail the spec; see each metric's worst corner",
+    "seconds_wall": 50.721,
+    "seconds_simulation": 2.342,
+    "seconds_corners": 0.381,
+    "polls": 42,
+    "polls_per_round": 2.0,
+    "seconds_waiting_to_be_read": 39.282,
+    "waiting_per_round_s": [
+     1.654,
+     1.908,
+     1.892,
+     1.899,
+     1.927,
+     1.887,
+     1.884,
+     1.902,
+     1.909,
+     1.891,
+     1.889,
+     1.892,
+     1.889,
+     1.89,
+     1.899,
+     1.89,
+     1.892,
+     1.89,
+     1.888,
+     1.89,
+     1.619
+    ],
+    "tool_calls": 2
+   }
+  },
+  {
+   "seed": 3,
+   "same_points": true,
+   "same_proposal": true,
+   "by_hand": {
+    "rounds": 10,
+    "simulations": 49,
+    "stopped": "converged: no point is expected to improve on the best by a useful amount",
+    "best": {
+     "label": "b10_0",
+     "values": {
+      "w_in": 8.90577e-05,
+      "l_in": 6.60124e-07,
+      "w_ld": 8.31286e-06,
+      "l_ld": 6.29342e-07,
+      "w_tail": 2.53375e-05,
+      "i_tail": 2.91802e-05
+     },
+     "status": "scored",
+     "metrics": {
+      "dc_gain_db": 40.0941,
+      "ugbw_hz": 50040600.0,
+      "phase_margin_deg": 79.47856554886299,
+      "power_w": 0.00010288476,
+      "vout_v": 0.897366
+     },
+     "violation": 0.0,
+     "cost": 0.00010288476
+    },
+    "meets_spec": true,
+    "corners_pass": false,
+    "corners_headline": "8 of 15 corners fail the spec; see each metric's worst corner",
+    "seconds_wall": 3.608,
+    "seconds_sizing": 3.228,
+    "seconds_simulation": 1.285,
+    "seconds_corners": 0.379,
+    "tool_calls": 35,
+    "tool_calls_least": 24
+   },
+   "mission": {
+    "state": "done",
+    "outcome": "question",
+    "reason": "converged: no point is expected to improve on the best by a useful amount; at the corners: 8 of 15 corners fail the spec; see each metric's worst corner",
+    "rounds": 10,
+    "simulations": 49,
+    "best": {
+     "label": "b10_0",
+     "values": {
+      "w_in": 8.90577e-05,
+      "l_in": 6.60124e-07,
+      "w_ld": 8.31286e-06,
+      "l_ld": 6.29342e-07,
+      "w_tail": 2.53375e-05,
+      "i_tail": 2.91802e-05
+     },
+     "status": "scored",
+     "metrics": {
+      "dc_gain_db": 40.0941,
+      "ugbw_hz": 50040600.0,
+      "phase_margin_deg": 79.47856554886299,
+      "power_w": 0.00010288476,
+      "vout_v": 0.897366
+     },
+     "violation": 0.0,
+     "cost": 0.00010288476
+    },
+    "meets_spec": true,
+    "corners_pass": false,
+    "corners_headline": "8 of 15 corners fail the spec; see each metric's worst corner",
+    "seconds_wall": 23.852,
+    "seconds_simulation": 1.234,
+    "seconds_corners": 0.414,
+    "polls": 22,
+    "polls_per_round": 2.0,
+    "seconds_waiting_to_be_read": 20.354,
+    "waiting_per_round_s": [
+     1.701,
+     1.893,
+     1.898,
+     1.887,
+     1.87,
+     1.89,
+     1.907,
+     1.91,
+     1.902,
+     1.909,
+     1.586
+    ],
+    "tool_calls": 2
+   }
+  },
+  {
+   "seed": 4,
+   "same_points": true,
+   "same_proposal": true,
+   "by_hand": {
+    "rounds": 28,
+    "simulations": 121,
+    "stopped": "converged: no point is expected to improve on the best by a useful amount",
+    "best": {
+     "label": "b25_0",
+     "values": {
+      "w_in": 8.80792e-05,
+      "l_in": 6.26205e-07,
+      "w_ld": 1.59346e-05,
+      "l_ld": 6.83388e-07,
+      "w_tail": 9.9807e-06,
+      "i_tail": 2.94017e-05
+     },
+     "status": "scored",
+     "metrics": {
+      "dc_gain_db": 40.0419,
+      "ugbw_hz": 50002800.0,
+      "phase_margin_deg": 78.14758459077407,
+      "power_w": 0.00010350486000000001,
+      "vout_v": 0.89781
+     },
+     "violation": 0.0,
+     "cost": 0.00010350486000000001
+    },
+    "meets_spec": true,
+    "corners_pass": false,
+    "corners_headline": "8 of 15 corners fail the spec; see each metric's worst corner",
+    "seconds_wall": 23.069,
+    "seconds_sizing": 22.723,
+    "seconds_simulation": 3.486,
+    "seconds_corners": 0.346,
+    "tool_calls": 89,
+    "tool_calls_least": 60
+   },
+   "mission": {
+    "state": "done",
+    "outcome": "question",
+    "reason": "converged: no point is expected to improve on the best by a useful amount; at the corners: 8 of 15 corners fail the spec; see each metric's worst corner",
+    "rounds": 28,
+    "simulations": 121,
+    "best": {
+     "label": "b25_0",
+     "values": {
+      "w_in": 8.80792e-05,
+      "l_in": 6.26205e-07,
+      "w_ld": 1.59346e-05,
+      "l_ld": 6.83388e-07,
+      "w_tail": 9.9807e-06,
+      "i_tail": 2.94017e-05
+     },
+     "status": "scored",
+     "metrics": {
+      "dc_gain_db": 40.0419,
+      "ugbw_hz": 50002800.0,
+      "phase_margin_deg": 78.14758459077407,
+      "power_w": 0.00010350486000000001,
+      "vout_v": 0.89781
+     },
+     "violation": 0.0,
+     "cost": 0.00010350486000000001
+    },
+    "meets_spec": true,
+    "corners_pass": false,
+    "corners_headline": "8 of 15 corners fail the spec; see each metric's worst corner",
+    "seconds_wall": 76.602,
+    "seconds_simulation": 3.431,
+    "seconds_corners": 0.377,
+    "polls": 58,
+    "polls_per_round": 2.0,
+    "seconds_waiting_to_be_read": 54.198,
+    "waiting_per_round_s": [
+     1.639,
+     1.883,
+     1.908,
+     1.92,
+     1.883,
+     1.868,
+     1.895,
+     1.893,
+     1.891,
+     1.909,
+     1.897,
+     1.902,
+     1.893,
+     1.889,
+     1.928,
+     1.892,
+     1.892,
+     1.889,
+     1.914,
+     1.887,
+     1.849,
+     1.864,
+     1.875,
+     1.864,
+     1.844,
+     1.875,
+     1.865,
+     1.865,
+     1.625
+    ],
+    "tool_calls": 2
+   }
+  }
+ ],
+ "checkpoint": {
+  "spec": {
+   "dc_gain_db": {
+    "min": 70
+   },
+   "ugbw_hz": {
+    "min": 50000000.0
+   },
+   "phase_margin_deg": {
+    "min": 60
+   }
+  },
+  "budget": 24,
+  "stops": [
+   {
+    "state": "checkpoint",
+    "why": "budget",
+    "simulations": 24,
+    "rounds": 4,
+    "best_gain_db": 43.1295,
+    "best_meets_spec": false
+   },
+   {
+    "state": "checkpoint",
+    "why": "budget",
+    "simulations": 48,
+    "rounds": 10,
+    "best_gain_db": 43.1295,
+    "best_meets_spec": false
+   }
+  ],
+  "ended": "stopped",
+  "reason": "stopped by the designer",
+  "tool_calls": 5,
+  "tool_calls_note": "start, status, continue, status, stop"
+ }
+}
