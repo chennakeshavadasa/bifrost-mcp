@@ -249,8 +249,9 @@ GROUPS: list[tuple[str, str, list[str]]] = [
     ),
     (
         "Missions",
-        "A whole sizing job handed over in one call: the server runs its rounds in the background, stops at checkpoints to ask, and ends in a proposal.",
-        ["mission_start", "mission_status", "mission_continue", "mission_stop"],
+        "A whole sizing job or high-sigma estimate handed over in one call: the server runs its rounds in the background, stops at checkpoints to ask, and ends in a proposal or an estimate.",
+        ["mission_start", "high_sigma_mission", "mission_status", "mission_continue",
+         "mission_stop"],
     ),
     (
         "Regression and node migration",
