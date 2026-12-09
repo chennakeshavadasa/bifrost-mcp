@@ -4181,7 +4181,10 @@ async def mission_status(name: str = "", wait_s: float = 0.0, events: int = 10,
         left = wait - (time.monotonic() - started)
         if left <= 0:
             break
-        await asyncio.sleep(min(_MISSION_TICK_S, left))
+        # Woken the moment the mission leaves "running" (a checkpoint or its
+        # end), not at the next tick, which only paces the progress reports;
+        # off the event loop, so stop and mission_stop still get through.
+        await asyncio.to_thread(m.wait, min(_MISSION_TICK_S, left))
         if ctx is not None:
             # Keeps the call alive where the client counts progress as life.
             await ctx.report_progress(min(time.monotonic() - started, wait), wait)

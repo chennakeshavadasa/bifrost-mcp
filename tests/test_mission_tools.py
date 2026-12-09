@@ -373,3 +373,22 @@ def test_status_lists_waits_and_refuses(server) -> None:
         "[bad_input]")
     st = json.loads(asyncio.run(server.mission_status("m1", events=0)))
     assert st["events"] == []
+
+
+
+def test_a_waiting_status_answers_as_soon_as_the_mission_stops(server) -> None:
+    """mission_status(wait_s) answers when the mission leaves "running" (a
+    checkpoint, its end, a stop), not at its next one-second look: before
+    2026-12-09 every wait ended up to a second late."""
+    server.clear()
+    server.box.finish = False                 # the first round never ends by itself
+    start(server)
+    m = server.SESSION.missions["m1"]
+    timer = threading.Timer(0.3, m.stop)
+    timer.start()
+    began = time.monotonic()
+    out = wait(server, wait_s=30)
+    took = time.monotonic() - began
+    timer.join()
+    assert out["state"] == "stopped"
+    assert took < 0.8, f"answered {took:.2f} s after the call, 0.3 s after the stop"

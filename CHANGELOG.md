@@ -214,6 +214,11 @@ placed earlier that day).
 
 ### Fixed
 
+- `mission_status(wait_s)` looked at the mission once a second, so its
+  reply came up to a second after the mission reached a checkpoint, ended
+  or was stopped. It now waits on the mission itself (`Mission.wait`, off
+  the event loop) and answers at once; the second only paces the progress
+  reports (`tests/test_mission_tools.py`).
 - Every script a tool wrote went up typed into the terminal over VNC, even
   with SSH up: `bo_start` and `bo_step`'s rounds, `optimise_*` and
   `high_sigma_*` rounds, `testbench_script`, the corner and Monte Carlo
