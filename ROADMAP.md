@@ -81,7 +81,9 @@ hand, took a median 11.1 s against 9.7 s, and needed 2 tool calls against
 62. Raced through the stand-in over SSH (section 10): over a 20 ms round
 trip a mission took 17.4 s, stepping by hand 15.8 s with a perfect wait,
 and an agent on virtuoso-bridge-lite or skillbridge would make 76 tool
-calls. Not yet: high-sigma missions, rounds on the farm, a real Virtuoso.
+calls. High-sigma estimates go the same way (`high_sigma_mission`: one estimate
+per corner, all in the same rounds), tested on formulas with exact answers, not
+yet on a simulator. Not yet: rounds on the farm, a real Virtuoso.
 
 **4. A simulation economy (removes simulations and waiting).** Surrogates,
 warm starts, high-sigma sampling and the farm, joined up, plus running the

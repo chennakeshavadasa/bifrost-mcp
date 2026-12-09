@@ -11,6 +11,21 @@ placed earlier that day).
 
 ### Added
 
+- **High-sigma missions.** `high_sigma_mission` hands over a whole
+  high-sigma estimate, with the arguments and fences of `high_sigma_start`
+  plus a budget for the whole job and, if given, corners in
+  `mission_start`'s form. Each corner gets its own estimate, all in the same
+  rounds (one script, one log and one table a round), sharing the budget:
+  what is left is split between the corners still estimating, and a
+  sampling batch is cut to its share. A round in which none of a corner's
+  runs produced a number is dropped, not scored (`HighSigma.drop`): scored,
+  each run would count as a failure with its weight. It stops at the
+  sizing missions' checkpoints and ends in an estimate (every corner's
+  interval within target; the worst corner first) or a question; served by
+  `mission_status`, `mission_continue` and `mission_stop`. With the same
+  seed and no corners it estimates exactly what `high_sigma_start` stepped
+  by hand does (`tests/test_mission_tools.py`); tested on formulas with
+  exact answers, not yet on a simulator. `docs/missions.md`. 150 tools.
 - **Missions (ROADMAP layer 3).** `mission_start` hands over a whole sizing
   job, with the arguments and fences of `bo_start` (or `optimise_start`, as
   `method="pattern"`) plus a budget of simulations and minutes, and, if
@@ -217,6 +232,15 @@ placed earlier that day).
 
 ### Fixed
 
+- A round a mission found finished at its first look took at most that
+  long, maybe far less, yet it was taken as the round's time. When rounds
+  change size, as a high-sigma mission's do (17 and 5 exploring runs, then
+  250 samples), a round of 5 read at the shortest wait made each of the
+  next 250 runs seem that slow: with runs of a millisecond, each 250-run
+  round was first looked at up to 2.7 s after it ended. Such a time now
+  only lowers the estimate, and the next round is first looked at no later
+  than 1.5 times it; rounds of one size are timed as before
+  (`tests/test_mission.py`).
 - A mission timed each round up to the end of the look that found it
   finished, so the look's own time counted as the round's. On rounds
   shorter than about ten looks (short simulations, a slow channel) the
