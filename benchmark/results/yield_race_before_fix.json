@@ -1,0 +1,819 @@
+{
+ "what": "Race task 4, scripted mode: a 5-sigma failure rate at 5 corners, through Bifrost, virtuoso-bridge-lite and skillbridge.",
+ "environment": {
+  "date": "2026-12-09 14:45 UTC",
+  "machine": "x86_64, 4 cores; client on cores [0, 1]; SSH server on cores 2-3; delay proxy pinned to cores [2, 3]",
+  "python": "3.13.18",
+  "paramiko": "5.1.0",
+  "openssh": "OpenSSH_9.6p1 Ubuntu-3ubuntu13.20, OpenSSL 3.0.13 30 Jan 2024",
+  "ssh_server": "OpenSSH sshd on 127.0.0.1:2222, one account, an ed25519 key, the stock host keys",
+  "stand_in": "standin.py answers each SKILL request at once (no Virtuoso); for Bifrost it also checks each call's checksum and wraps the answer into 108-column lines, as agent.il does",
+  "tcp_relay": "ag_tcp.py on 127.0.0.1, TLS 1.2+ with its own certificate (pinned by fingerprint) and token; the same delay.py in front of it in the 20 ms condition",
+  "simulator": "ngspice, SKY130 (slim model library, reltol 1e-6), many operating points in one ngspice, one per core on cores [2, 3], played by the harness for every start the stand-in passes on (YieldSim)"
+ },
+ "tools": {
+  "Bifrost": {
+   "version": "3.1.0",
+   "commit": "94593ec5dc055db97b0e096ce61212597f01a3a3",
+   "uncommitted_changes": false
+  },
+  "virtuoso-bridge-lite": {
+   "source": "github.com/Arcadia-1/virtuoso-bridge-lite",
+   "commit": "78a616fb5d98053fa80d3da438485b38f8eb8ab4"
+  },
+  "skillbridge": {
+   "source": "github.com/unihd-cag/skillbridge",
+   "commit": "48f625c0a1d92ec76976c5f1fd26594e0579bf51"
+  }
+ },
+ "config": {
+  "design": {
+   "w_in": 9e-05,
+   "l_in": 6.70003e-07,
+   "w_ld": 1.25461e-05,
+   "l_ld": 6.16681e-07,
+   "w_tail": 6.6851e-06,
+   "i_tail": 2.94363e-05
+  },
+  "variations": {
+   "dvt_m1": {
+    "nominal": 0.0,
+    "sigma": 0.0004553
+   },
+   "dvt_m2": {
+    "nominal": 0.0,
+    "sigma": 0.0004553
+   },
+   "dvt_m3": {
+    "nominal": 0.0,
+    "sigma": 0.001271
+   },
+   "dvt_m4": {
+    "nominal": 0.0,
+    "sigma": 0.001271
+   }
+  },
+  "spec": {
+   "offset_v": {
+    "min": -0.008,
+    "max": 0.008
+   }
+  },
+  "expression": "VDC(\"/out\") - VDC(\"/inp\")",
+  "corners": [
+   "tt",
+   "ss",
+   "ff",
+   "sf",
+   "fs"
+  ],
+  "temp_c": 27.0,
+  "batch": 250,
+  "target": 0.1,
+  "mission_budget": 100000,
+  "hand_max_sims": 20000,
+  "tolerance": 0.2,
+  "seeds": 1,
+  "poll_first_s": 0.25,
+  "poll_early": 0.9,
+  "poll_gap": 0.1,
+  "poll_growth": 1.5,
+  "poll_min_s": 0.05,
+  "poll_max_s": 60.0,
+  "poll_cost_share": 4.0
+ },
+ "reference": {
+  "failure_probability": {
+   "tt": 6.594952960247318e-08,
+   "ss": 2.9595611022324817e-07,
+   "ff": 1.864900754382831e-08,
+   "sf": 2.4488209891439313e-07,
+   "fs": 2.640248081160972e-08
+  },
+  "sigma": {
+   "tt": 5.2761876065913516,
+   "ss": 4.993837449747325,
+   "ff": 5.503189966379413,
+   "sf": 5.030279949624051,
+   "fs": 5.441597219931607
+  },
+  "worst_corner": "ss",
+  "file": "yield_reference.json"
+ },
+ "plain_monte_carlo": {
+  "by_corner": {
+   "tt": 5830000000.0,
+   "ss": 1300000000.0,
+   "ff": 20600000000.0,
+   "sf": 1570000000.0,
+   "fs": 14600000000.0
+  },
+  "total": 43800000000.0
+ },
+ "lanes": {
+  "bifrost_mission": {
+   "tool": "Bifrost",
+   "way": "as a mission",
+   "how": "high_sigma_mission with five corners and mission_status; the mission's thread writes each round's script over SSH, starts OCEAN with ag_runOcean over the SKILL relay and reads the log and table over SSH"
+  },
+  "bifrost_hand": {
+   "tool": "Bifrost",
+   "way": "by hand",
+   "how": "high_sigma_start a corner, then run_ocean, check_sim_log and high_sigma_step a round, corner after corner; scripts over SSH (verified), ag_runOcean over the SKILL relay, log and table over SSH"
+  },
+  "vbl": {
+   "tool": "virtuoso-bridge-lite",
+   "way": "by hand",
+   "how": "SSHRunner.upload and download (OpenSSH, ControlMaster) for the files; execute_skill through its tunnel and daemon for system(); one script a round for every corner"
+  },
+  "skillbridge": {
+   "tool": "skillbridge",
+   "way": "by hand",
+   "how": "every step a SKILL call through its Workspace, over ssh -N -L to its Unix socket: benchWrite, system(), benchFile; one script a round for every corner"
+  }
+ },
+ "conditions": [
+  {
+   "rtt_ms": 0,
+   "how": "loopback"
+  }
+ ],
+ "summary": [
+  {
+   "rtt_ms": 0,
+   "lane": "bifrost_mission",
+   "n": 1,
+   "right": 1,
+   "wall_s": 158.135,
+   "sim_s": 7.577,
+   "bridge_s": 0.2757,
+   "rounds": 12.0,
+   "simulations": 12120.0,
+   "tool_calls": 2.0,
+   "tool_calls_least": 2.0,
+   "steps": 53.0,
+   "polls": 17.0,
+   "waited_s": 147.134,
+   "largest_error": 0.0699803,
+   "covered": 5,
+   "estimates": 5
+  },
+  {
+   "rtt_ms": 0,
+   "lane": "bifrost_hand",
+   "n": 1,
+   "right": 1,
+   "wall_s": 10.2789,
+   "sim_s": 6.852,
+   "bridge_s": 0.4512,
+   "rounds": 58.0,
+   "simulations": 12120.0,
+   "tool_calls": 179.0,
+   "tool_calls_least": 121.0,
+   "steps": 232.0,
+   "polls": null,
+   "waited_s": null,
+   "largest_error": 0.0699803,
+   "covered": 5,
+   "estimates": 5
+  },
+  {
+   "rtt_ms": 0,
+   "lane": "vbl",
+   "n": 1,
+   "right": 1,
+   "wall_s": 9.70225,
+   "sim_s": 6.324,
+   "bridge_s": 1.2607,
+   "rounds": 12.0,
+   "simulations": 12120.0,
+   "tool_calls": 48.0,
+   "tool_calls_least": 48.0,
+   "steps": 48.0,
+   "polls": null,
+   "waited_s": null,
+   "largest_error": 0.0699803,
+   "covered": 5,
+   "estimates": 5
+  },
+  {
+   "rtt_ms": 0,
+   "lane": "skillbridge",
+   "n": 1,
+   "right": 1,
+   "wall_s": 10.6265,
+   "sim_s": 6.745,
+   "bridge_s": 1.0957,
+   "rounds": 12.0,
+   "simulations": 12120.0,
+   "tool_calls": 48.0,
+   "tool_calls_least": 48.0,
+   "steps": 48.0,
+   "polls": null,
+   "waited_s": null,
+   "largest_error": 0.0699803,
+   "covered": 5,
+   "estimates": 5
+  }
+ ],
+ "rows": [
+  {
+   "lane": "bifrost_mission",
+   "seed": 0,
+   "error": null,
+   "wall_s": 158.13513846700016,
+   "rounds": 12,
+   "worst": "ss_27C_vnom",
+   "tool_calls": 2,
+   "tool_calls_least": 2,
+   "tools": {
+    "high_sigma_mission": {
+     "n": 1,
+     "s": 0.1476
+    },
+    "mission_status": {
+     "n": 1,
+     "s": 157.9875
+    }
+   },
+   "ops": {
+    "write": {
+     "n": 12,
+     "s": 0.113,
+     "median_ms": 9.09
+    },
+    "start": {
+     "n": 12,
+     "s": 0.0925,
+     "median_ms": 5.84
+    },
+    "read_log": {
+     "n": 17,
+     "s": 0.035,
+     "median_ms": 1.86
+    },
+    "read_table": {
+     "n": 12,
+     "s": 0.0352,
+     "median_ms": 2.18
+    }
+   },
+   "polls": 17,
+   "waited_s": [
+    0.0746,
+    0.1721,
+    23.5458,
+    20.9587,
+    18.8788,
+    16.9708,
+    15.112,
+    13.5358,
+    12.0903,
+    10.8953,
+    9.7103,
+    5.1899
+   ],
+   "check": {
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 7.577,
+    "simulations": 12120,
+    "same_points": true,
+    "simulations_by_corner": {
+     "tt": 2524,
+     "ss": 2274,
+     "ff": 2274,
+     "sf": 2524,
+     "fs": 2524
+    }
+   },
+   "simulations": 12120,
+   "sim_s": 7.577,
+   "judged": {
+    "corners": {
+     "tt": {
+      "estimate": 6.560696494313866e-08,
+      "ci95": [
+       5.930193677258981e-08,
+       7.19119931136875e-08
+      ],
+      "reference": 6.594952960247318e-08,
+      "error": -0.005194345758027574,
+      "covered": true,
+      "relative_half_width": 0.09610303076835502,
+      "sigma": 5.277142389632901,
+      "simulations": 2524,
+      "exploring_runs": 24,
+      "samples": 2500,
+      "regions": 1
+     },
+     "ss": {
+      "estimate": 2.9585489111613933e-07,
+      "ci95": [
+       2.669725068414089e-07,
+       3.2473727539086976e-07
+      ],
+      "reference": 2.9595611022324817e-07,
+      "error": -0.0003420071544814052,
+      "covered": true,
+      "relative_half_width": 0.09762348077386518,
+      "sigma": 4.993903478257491,
+      "simulations": 2274,
+      "exploring_runs": 24,
+      "samples": 2250,
+      "regions": 1
+     },
+     "ff": {
+      "estimate": 1.9954070035655627e-08,
+      "ci95": [
+       1.7965190515782247e-08,
+       2.1942949555529007e-08
+      ],
+      "reference": 1.864900754382831e-08,
+      "error": 0.06998026510312672,
+      "covered": true,
+      "relative_half_width": 0.0996728745724296,
+      "sigma": 5.491257765713742,
+      "simulations": 2274,
+      "exploring_runs": 24,
+      "samples": 2250,
+      "regions": 1
+     },
+     "sf": {
+      "estimate": 2.444920173484003e-07,
+      "ci95": [
+       2.210702495081965e-07,
+       2.679137851886041e-07
+      ],
+      "reference": 2.4488209891439313e-07,
+      "error": -0.0015929362240936218,
+      "covered": true,
+      "relative_half_width": 0.09579767918078022,
+      "sigma": 5.0305855904583385,
+      "simulations": 2524,
+      "exploring_runs": 24,
+      "samples": 2500,
+      "regions": 1
+     },
+     "fs": {
+      "estimate": 2.816970057759934e-08,
+      "ci95": [
+       2.54759717341793e-08,
+       3.086342942101938e-08
+      ],
+      "reference": 2.640248081160972e-08,
+      "error": 0.06693385286781606,
+      "covered": true,
+      "relative_half_width": 0.09562504351083176,
+      "sigma": 5.430046402414919,
+      "simulations": 2524,
+      "exploring_runs": 24,
+      "samples": 2500,
+      "regions": 1
+     }
+    },
+    "within_tolerance": true,
+    "largest_error": 0.06998026510312672,
+    "covered": 5,
+    "worst": "ss"
+   },
+   "right": true,
+   "rtt_ms": 0
+  },
+  {
+   "lane": "bifrost_hand",
+   "seed": 0,
+   "error": null,
+   "wall_s": 10.278856984999948,
+   "rounds": 58,
+   "tool_calls": 179,
+   "tool_calls_least": 121,
+   "tools": {
+    "high_sigma_start": {
+     "n": 5,
+     "s": 0.1414
+    },
+    "run_ocean": {
+     "n": 58,
+     "s": 0.166
+    },
+    "check_sim_log": {
+     "n": 58,
+     "s": 0.0851
+    },
+    "high_sigma_step": {
+     "n": 58,
+     "s": 2.9654
+    }
+   },
+   "ops": {
+    "write": {
+     "n": 58,
+     "s": 0.1499,
+     "median_ms": 2.51
+    },
+    "start": {
+     "n": 58,
+     "s": 0.164,
+     "median_ms": 1.44
+    },
+    "read_log": {
+     "n": 58,
+     "s": 0.0765,
+     "median_ms": 1.25
+    },
+    "read_table": {
+     "n": 58,
+     "s": 0.0608,
+     "median_ms": 0.9
+    }
+   },
+   "check": {
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 6.852,
+    "simulations": 12120,
+    "same_points": true,
+    "simulations_by_corner": {
+     "tt": 2524,
+     "ss": 2274,
+     "ff": 2274,
+     "sf": 2524,
+     "fs": 2524
+    }
+   },
+   "simulations": 12120,
+   "sim_s": 6.852,
+   "judged": {
+    "corners": {
+     "tt": {
+      "estimate": 6.560696494313866e-08,
+      "ci95": [
+       5.930193677258981e-08,
+       7.19119931136875e-08
+      ],
+      "reference": 6.594952960247318e-08,
+      "error": -0.005194345758027574,
+      "covered": true,
+      "relative_half_width": 0.09610303076835502,
+      "sigma": 5.277142389632901,
+      "simulations": 2524,
+      "exploring_runs": 24,
+      "samples": 2500,
+      "regions": 1
+     },
+     "ss": {
+      "estimate": 2.9585489111613933e-07,
+      "ci95": [
+       2.669725068414089e-07,
+       3.2473727539086976e-07
+      ],
+      "reference": 2.9595611022324817e-07,
+      "error": -0.0003420071544814052,
+      "covered": true,
+      "relative_half_width": 0.09762348077386518,
+      "sigma": 4.993903478257491,
+      "simulations": 2274,
+      "exploring_runs": 24,
+      "samples": 2250,
+      "regions": 1
+     },
+     "ff": {
+      "estimate": 1.9954070035655627e-08,
+      "ci95": [
+       1.7965190515782247e-08,
+       2.1942949555529007e-08
+      ],
+      "reference": 1.864900754382831e-08,
+      "error": 0.06998026510312672,
+      "covered": true,
+      "relative_half_width": 0.0996728745724296,
+      "sigma": 5.491257765713742,
+      "simulations": 2274,
+      "exploring_runs": 24,
+      "samples": 2250,
+      "regions": 1
+     },
+     "sf": {
+      "estimate": 2.444920173484003e-07,
+      "ci95": [
+       2.210702495081965e-07,
+       2.679137851886041e-07
+      ],
+      "reference": 2.4488209891439313e-07,
+      "error": -0.0015929362240936218,
+      "covered": true,
+      "relative_half_width": 0.09579767918078022,
+      "sigma": 5.0305855904583385,
+      "simulations": 2524,
+      "exploring_runs": 24,
+      "samples": 2500,
+      "regions": 1
+     },
+     "fs": {
+      "estimate": 2.816970057759934e-08,
+      "ci95": [
+       2.54759717341793e-08,
+       3.086342942101938e-08
+      ],
+      "reference": 2.640248081160972e-08,
+      "error": 0.06693385286781606,
+      "covered": true,
+      "relative_half_width": 0.09562504351083176,
+      "sigma": 5.430046402414919,
+      "simulations": 2524,
+      "exploring_runs": 24,
+      "samples": 2500,
+      "regions": 1
+     }
+    },
+    "within_tolerance": true,
+    "largest_error": 0.06998026510312672,
+    "covered": 5,
+    "worst": "ss"
+   },
+   "right": true,
+   "rtt_ms": 0
+  },
+  {
+   "lane": "vbl",
+   "seed": 0,
+   "error": null,
+   "wall_s": 9.702246120999916,
+   "rounds": 12,
+   "worst": "ss_27C_vnom",
+   "tool_calls": 48,
+   "tool_calls_least": 48,
+   "ops": {
+    "write": {
+     "n": 12,
+     "s": 0.4442,
+     "median_ms": 20.15
+    },
+    "start": {
+     "n": 12,
+     "s": 0.549,
+     "median_ms": 46.0
+    },
+    "read_log": {
+     "n": 12,
+     "s": 0.1356,
+     "median_ms": 10.99
+    },
+    "read_table": {
+     "n": 12,
+     "s": 0.1319,
+     "median_ms": 10.65
+    }
+   },
+   "check": {
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 6.324,
+    "simulations": 12120,
+    "same_points": true,
+    "simulations_by_corner": {
+     "tt": 2524,
+     "ss": 2274,
+     "ff": 2274,
+     "sf": 2524,
+     "fs": 2524
+    }
+   },
+   "simulations": 12120,
+   "sim_s": 6.324,
+   "judged": {
+    "corners": {
+     "tt": {
+      "estimate": 6.560696494313866e-08,
+      "ci95": [
+       5.930193677258981e-08,
+       7.19119931136875e-08
+      ],
+      "reference": 6.594952960247318e-08,
+      "error": -0.005194345758027574,
+      "covered": true,
+      "relative_half_width": 0.09610303076835502,
+      "sigma": 5.277142389632901,
+      "simulations": 2524,
+      "exploring_runs": 24,
+      "samples": 2500,
+      "regions": 1
+     },
+     "ss": {
+      "estimate": 2.9585489111613933e-07,
+      "ci95": [
+       2.669725068414089e-07,
+       3.2473727539086976e-07
+      ],
+      "reference": 2.9595611022324817e-07,
+      "error": -0.0003420071544814052,
+      "covered": true,
+      "relative_half_width": 0.09762348077386518,
+      "sigma": 4.993903478257491,
+      "simulations": 2274,
+      "exploring_runs": 24,
+      "samples": 2250,
+      "regions": 1
+     },
+     "ff": {
+      "estimate": 1.9954070035655627e-08,
+      "ci95": [
+       1.7965190515782247e-08,
+       2.1942949555529007e-08
+      ],
+      "reference": 1.864900754382831e-08,
+      "error": 0.06998026510312672,
+      "covered": true,
+      "relative_half_width": 0.0996728745724296,
+      "sigma": 5.491257765713742,
+      "simulations": 2274,
+      "exploring_runs": 24,
+      "samples": 2250,
+      "regions": 1
+     },
+     "sf": {
+      "estimate": 2.444920173484003e-07,
+      "ci95": [
+       2.210702495081965e-07,
+       2.679137851886041e-07
+      ],
+      "reference": 2.4488209891439313e-07,
+      "error": -0.0015929362240936218,
+      "covered": true,
+      "relative_half_width": 0.09579767918078022,
+      "sigma": 5.0305855904583385,
+      "simulations": 2524,
+      "exploring_runs": 24,
+      "samples": 2500,
+      "regions": 1
+     },
+     "fs": {
+      "estimate": 2.816970057759934e-08,
+      "ci95": [
+       2.54759717341793e-08,
+       3.086342942101938e-08
+      ],
+      "reference": 2.640248081160972e-08,
+      "error": 0.06693385286781606,
+      "covered": true,
+      "relative_half_width": 0.09562504351083176,
+      "sigma": 5.430046402414919,
+      "simulations": 2524,
+      "exploring_runs": 24,
+      "samples": 2500,
+      "regions": 1
+     }
+    },
+    "within_tolerance": true,
+    "largest_error": 0.06998026510312672,
+    "covered": 5,
+    "worst": "ss"
+   },
+   "right": true,
+   "rtt_ms": 0
+  },
+  {
+   "lane": "skillbridge",
+   "seed": 0,
+   "error": null,
+   "wall_s": 10.62653933699994,
+   "rounds": 12,
+   "worst": "ss_27C_vnom",
+   "tool_calls": 48,
+   "tool_calls_least": 48,
+   "ops": {
+    "write": {
+     "n": 12,
+     "s": 0.9115,
+     "median_ms": 88.68
+    },
+    "start": {
+     "n": 12,
+     "s": 0.0196,
+     "median_ms": 0.69
+    },
+    "read_log": {
+     "n": 12,
+     "s": 0.0085,
+     "median_ms": 0.69
+    },
+    "read_table": {
+     "n": 12,
+     "s": 0.1561,
+     "median_ms": 2.04
+    }
+   },
+   "check": {
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 6.745,
+    "simulations": 12120,
+    "same_points": true,
+    "simulations_by_corner": {
+     "tt": 2524,
+     "ss": 2274,
+     "ff": 2274,
+     "sf": 2524,
+     "fs": 2524
+    }
+   },
+   "simulations": 12120,
+   "sim_s": 6.745,
+   "judged": {
+    "corners": {
+     "tt": {
+      "estimate": 6.560696494313866e-08,
+      "ci95": [
+       5.930193677258981e-08,
+       7.19119931136875e-08
+      ],
+      "reference": 6.594952960247318e-08,
+      "error": -0.005194345758027574,
+      "covered": true,
+      "relative_half_width": 0.09610303076835502,
+      "sigma": 5.277142389632901,
+      "simulations": 2524,
+      "exploring_runs": 24,
+      "samples": 2500,
+      "regions": 1
+     },
+     "ss": {
+      "estimate": 2.9585489111613933e-07,
+      "ci95": [
+       2.669725068414089e-07,
+       3.2473727539086976e-07
+      ],
+      "reference": 2.9595611022324817e-07,
+      "error": -0.0003420071544814052,
+      "covered": true,
+      "relative_half_width": 0.09762348077386518,
+      "sigma": 4.993903478257491,
+      "simulations": 2274,
+      "exploring_runs": 24,
+      "samples": 2250,
+      "regions": 1
+     },
+     "ff": {
+      "estimate": 1.9954070035655627e-08,
+      "ci95": [
+       1.7965190515782247e-08,
+       2.1942949555529007e-08
+      ],
+      "reference": 1.864900754382831e-08,
+      "error": 0.06998026510312672,
+      "covered": true,
+      "relative_half_width": 0.0996728745724296,
+      "sigma": 5.491257765713742,
+      "simulations": 2274,
+      "exploring_runs": 24,
+      "samples": 2250,
+      "regions": 1
+     },
+     "sf": {
+      "estimate": 2.444920173484003e-07,
+      "ci95": [
+       2.210702495081965e-07,
+       2.679137851886041e-07
+      ],
+      "reference": 2.4488209891439313e-07,
+      "error": -0.0015929362240936218,
+      "covered": true,
+      "relative_half_width": 0.09579767918078022,
+      "sigma": 5.0305855904583385,
+      "simulations": 2524,
+      "exploring_runs": 24,
+      "samples": 2500,
+      "regions": 1
+     },
+     "fs": {
+      "estimate": 2.816970057759934e-08,
+      "ci95": [
+       2.54759717341793e-08,
+       3.086342942101938e-08
+      ],
+      "reference": 2.640248081160972e-08,
+      "error": 0.06693385286781606,
+      "covered": true,
+      "relative_half_width": 0.09562504351083176,
+      "sigma": 5.430046402414919,
+      "simulations": 2524,
+      "exploring_runs": 24,
+      "samples": 2500,
+      "regions": 1
+     }
+    },
+    "within_tolerance": true,
+    "largest_error": 0.06998026510312672,
+    "covered": 5,
+    "worst": "ss"
+   },
+   "right": true,
+   "rtt_ms": 0
+  }
+ ]
+}

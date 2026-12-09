@@ -1,0 +1,641 @@
+{
+ "what": "Race task 4's circuit: the SKY130 5T OTA's input offset under threshold mismatch, a simulator that runs many operating points in one ngspice, and the reference failure rates an estimate is checked against.",
+ "environment": {
+  "simulator": "ngspice 42",
+  "pdk": "SKY130 (open_pdks 1689ac3f), slim model library, 27 C",
+  "cores": [
+   0,
+   1,
+   2,
+   3
+  ]
+ },
+ "design": {
+  "w_in": 9e-05,
+  "l_in": 6.70003e-07,
+  "w_ld": 1.25461e-05,
+  "l_ld": 6.16681e-07,
+  "w_tail": 6.6851e-06,
+  "i_tail": 2.94363e-05
+ },
+ "a_vt_v_m": 5e-09,
+ "variations": {
+  "dvt_m1": {
+   "nominal": 0.0,
+   "sigma": 0.0004553
+  },
+  "dvt_m2": {
+   "nominal": 0.0,
+   "sigma": 0.0004553
+  },
+  "dvt_m3": {
+   "nominal": 0.0,
+   "sigma": 0.001271
+  },
+  "dvt_m4": {
+   "nominal": 0.0,
+   "sigma": 0.001271
+  }
+ },
+ "spec": {
+  "offset_v": {
+   "min": -0.008,
+   "max": 0.008
+  }
+ },
+ "expression": "VDC(\"/out\") - VDC(\"/inp\")",
+ "corners": [
+  {
+   "corner": "tt",
+   "systematic_offset_v": -0.00222712763409,
+   "offset_sigma_linear_v": 0.0010937577906025245,
+   "sensitivity_per_sigma_v": [
+    -0.00045015089949999735,
+    0.00045080690800000395,
+    0.0006215075967500039,
+    -0.0006357450047499939
+   ],
+   "sides": [
+    {
+     "side": "above +limit",
+     "beta": 9.350038315603847,
+     "form": 4.3807990200423625e-21,
+     "most_probable_failure_point_v": [
+      -0.0017495827260869618,
+      0.001753707227515512,
+      0.00675601266348506,
+      -0.0069110310321791124
+     ],
+     "hlrf_iterations": 4,
+     "quadrature": [
+      {
+       "n": 3,
+       "lines": 27,
+       "p": 4.38361623933608e-21,
+       "c_min": 9.349398464505734,
+       "c_max": 9.350065226097755,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 1.0999881561168934e-14
+      },
+      {
+       "n": 5,
+       "lines": 125,
+       "p": 4.3836162269124425e-21,
+       "c_min": 9.348220400366493,
+       "c_max": 9.350112631281531,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 3.8000852464747936e-14
+      },
+      {
+       "n": 7,
+       "lines": 343,
+       "p": 4.383616255488265e-21,
+       "c_min": 9.34680041430453,
+       "c_max": 9.350182078725254,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 1.4500033118647337e-13
+      }
+     ],
+     "p": 4.383616255488265e-21,
+     "change_5_to_7": 6.518778248760572e-09
+    },
+    {
+     "side": "below -limit",
+     "beta": 5.276225777457678,
+     "form": 6.593580121096954e-08,
+     "most_probable_failure_point_v": [
+      0.0009884003947383698,
+      -0.0009893255252001727,
+      -0.003811778280943421,
+      0.0038989016156950533
+     ],
+     "hlrf_iterations": 4,
+     "quadrature": [
+      {
+       "n": 3,
+       "lines": 27,
+       "p": 6.594952956603929e-08,
+       "c_min": 5.275857634753547,
+       "c_max": 5.2762368022055375,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 1.0000680839006293e-14
+      },
+      {
+       "n": 5,
+       "lines": 125,
+       "p": 6.594953003714079e-08,
+       "c_min": 5.27514658594887,
+       "c_max": 5.276269847145885,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 1.999962695453661e-14
+      },
+      {
+       "n": 7,
+       "lines": 343,
+       "p": 6.59495296024688e-08,
+       "c_min": 5.274259927846455,
+       "c_max": 5.276303061988092,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 3.8599991258880806e-12
+      }
+     ],
+     "p": 6.59495296024688e-08,
+     "change_5_to_7": 6.590979386916599e-09
+    }
+   ],
+   "failure_probability": 6.594952960247318e-08,
+   "sigma_equivalent": 5.2761876065913516,
+   "quadrature_change_5_to_7": 6.590979386916599e-09,
+   "simulations": 5068
+  },
+  {
+   "corner": "ss",
+   "systematic_offset_v": -0.00253473787802,
+   "offset_sigma_linear_v": 0.0010939805819851938,
+   "sensitivity_per_sigma_v": [
+    -0.0004501182685000011,
+    0.0004508695272500019,
+    0.0006216426224999925,
+    -0.0006359749817500026
+   ],
+   "sides": [
+    {
+     "side": "above +limit",
+     "beta": 9.629850535020049,
+     "form": 2.990821049431056e-22,
+     "most_probable_failure_point_v": [
+      -0.0018012643043257913,
+      0.0018061659676152295,
+      0.0069583382282687,
+      -0.007119094185273545
+     ],
+     "hlrf_iterations": 5,
+     "quadrature": [
+      {
+       "n": 3,
+       "lines": 27,
+       "p": 2.992935145827684e-22,
+       "c_min": 9.629170530325185,
+       "c_max": 9.629881768555498,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 1.799949078673535e-14
+      },
+      {
+       "n": 5,
+       "lines": 125,
+       "p": 2.992935146218171e-22,
+       "c_min": 9.62791636695595,
+       "c_max": 9.62993448131295,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 4.8998999302440893e-14
+      },
+      {
+       "n": 7,
+       "lines": 343,
+       "p": 2.992935131213807e-22,
+       "c_min": 9.626403868475993,
+       "c_max": 9.630011182057354,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 5.499940780584467e-14
+      }
+     ],
+     "p": 2.992935131213807e-22,
+     "change_5_to_7": 5.013260660517227e-09
+    },
+    {
+     "side": "below -limit",
+     "beta": 4.993878349568963,
+     "form": 2.9589340847264456e-07,
+     "most_probable_failure_point_v": [
+      0.0009352264043831832,
+      -0.0009362602633983333,
+      -0.003607936609703362,
+      0.0036909236669303703
+     ],
+     "hlrf_iterations": 4,
+     "quadrature": [
+      {
+       "n": 3,
+       "lines": 27,
+       "p": 2.959561104140105e-07,
+       "c_min": 4.993482633767422,
+       "c_max": 4.99389112591238,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 1.0000680839006293e-14
+      },
+      {
+       "n": 5,
+       "lines": 125,
+       "p": 2.959561097369419e-07,
+       "c_min": 4.992718504897478,
+       "c_max": 4.993934507457513,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 1.999962695453661e-14
+      },
+      {
+       "n": 7,
+       "lines": 343,
+       "p": 2.9595611022324785e-07,
+       "c_min": 4.991765968731233,
+       "c_max": 4.9939782860680495,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 8.479999688559836e-12
+      }
+     ],
+     "p": 2.9595611022324785e-07,
+     "change_5_to_7": 1.643169207924423e-09
+    }
+   ],
+   "failure_probability": 2.9595611022324817e-07,
+   "sigma_equivalent": 4.993837449747325,
+   "quadrature_change_5_to_7": 5.013260660517227e-09,
+   "simulations": 5057
+  },
+  {
+   "corner": "ff",
+   "systematic_offset_v": -0.00193865799729,
+   "offset_sigma_linear_v": 0.0011010567664700348,
+   "sensitivity_per_sigma_v": [
+    -0.00045015039874999707,
+    0.0004507220780000025,
+    0.000627884836999998,
+    -0.0006421065810000026
+   ],
+   "sides": [
+    {
+     "side": "above +limit",
+     "beta": 9.025683082292304,
+     "form": 8.928887246627436e-20,
+     "most_probable_failure_point_v": [
+      -0.0016777520888955097,
+      0.0016812306411260799,
+      0.00654489867348175,
+      -0.006693314320111903
+     ],
+     "hlrf_iterations": 4,
+     "quadrature": [
+      {
+       "n": 3,
+       "lines": 27,
+       "p": 8.934299039416167e-20,
+       "c_min": 9.0250576157079,
+       "c_max": 9.02570779470479,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 1.3999218451132833e-14
+      },
+      {
+       "n": 5,
+       "lines": 125,
+       "p": 8.934299133467802e-20,
+       "c_min": 9.02390610500768,
+       "c_max": 9.025751532049938,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 5.100087019371813e-14
+      },
+      {
+       "n": 7,
+       "lines": 343,
+       "p": 8.934299116404855e-20,
+       "c_min": 9.022518223328644,
+       "c_max": 9.025812753198634,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 5.200007091588077e-14
+      }
+     ],
+     "p": 8.934299116404855e-20,
+     "change_5_to_7": 1.9098249394013326e-09
+    },
+    {
+     "side": "below -limit",
+     "beta": 5.503227656578674,
+     "form": 1.8645019429542026e-08,
+     "most_probable_failure_point_v": [
+      0.0010240835295571905,
+      -0.0010248715087771189,
+      -0.003989903401638517,
+      0.004080087405191311
+     ],
+     "hlrf_iterations": 4,
+     "quadrature": [
+      {
+       "n": 3,
+       "lines": 27,
+       "p": 1.8649007488068907e-08,
+       "c_min": 5.502864905674411,
+       "c_max": 5.503237080192655,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 1.999962695453661e-14
+      },
+      {
+       "n": 5,
+       "lines": 125,
+       "p": 1.864900755636418e-08,
+       "c_min": 5.50216470030121,
+       "c_max": 5.503260565074004,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 9.999986949615902e-14
+      },
+      {
+       "n": 7,
+       "lines": 343,
+       "p": 1.864900754373897e-08,
+       "c_min": 5.501292111744557,
+       "c_max": 5.503290084144478,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 1.999962695453661e-14
+      }
+     ],
+     "p": 1.864900754373897e-08,
+     "change_5_to_7": 6.769910590508191e-10
+    }
+   ],
+   "failure_probability": 1.864900754382831e-08,
+   "sigma_equivalent": 5.503189966379413,
+   "quadrature_change_5_to_7": 1.9098249394013326e-09,
+   "simulations": 5050
+  },
+  {
+   "corner": "sf",
+   "systematic_offset_v": -0.00269716056188,
+   "offset_sigma_linear_v": 0.0010538759234168503,
+   "sensitivity_per_sigma_v": [
+    -0.0004498684604999992,
+    0.000450882249250007,
+    0.0005860596814999982,
+    -0.0006012587439999974
+   ],
+   "sides": [
+    {
+     "side": "above +limit",
+     "beta": 10.14919555606985,
+     "form": 1.6705299882181433e-24,
+     "most_probable_failure_point_v": [
+      -0.0019694820507553334,
+      0.001975618273846553,
+      0.007177781464627404,
+      -0.007364545174347649
+     ],
+     "hlrf_iterations": 4,
+     "quadrature": [
+      {
+       "n": 3,
+       "lines": 27,
+       "p": 1.6717978934305437e-24,
+       "c_min": 10.148472495440718,
+       "c_max": 10.149242003795932,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 1.400095317460881e-14
+      },
+      {
+       "n": 5,
+       "lines": 125,
+       "p": 1.6717979557884134e-24,
+       "c_min": 10.14714244815558,
+       "c_max": 10.149326680551043,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 3.900005318691058e-14
+      },
+      {
+       "n": 7,
+       "lines": 343,
+       "p": 1.671797980490674e-24,
+       "c_min": 10.145540801107815,
+       "c_max": 10.149428510981181,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 1.8699972126334785e-13
+      }
+     ],
+     "p": 1.671797980490674e-24,
+     "change_5_to_7": 1.477586467966168e-08
+    },
+    {
+     "side": "below -limit",
+     "beta": 5.0303216506195465,
+     "form": 2.448288416637312e-07,
+     "most_probable_failure_point_v": [
+      0.000977427582528374,
+      -0.0009792037097953732,
+      -0.003556521250620445,
+      0.003648479649191831
+     ],
+     "hlrf_iterations": 4,
+     "quadrature": [
+      {
+       "n": 3,
+       "lines": 27,
+       "p": 2.4488209943055547e-07,
+       "c_min": 5.029949123191438,
+       "c_max": 5.030330662777719,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 1.0000680839006293e-14
+      },
+      {
+       "n": 5,
+       "lines": 125,
+       "p": 2.4488210008108403e-07,
+       "c_min": 5.029221969080633,
+       "c_max": 5.030355778749997,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 1.92000061682851e-12
+      },
+      {
+       "n": 7,
+       "lines": 343,
+       "p": 2.4488209891439313e-07,
+       "c_min": 5.028308913372873,
+       "c_max": 5.030386919718833,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 8.59999571556358e-13
+      }
+     ],
+     "p": 2.4488209891439313e-07,
+     "change_5_to_7": 4.764296388925491e-09
+    }
+   ],
+   "failure_probability": 2.4488209891439313e-07,
+   "sigma_equivalent": 5.030279949624051,
+   "quadrature_change_5_to_7": 1.477586467966168e-08,
+   "simulations": 5055
+  },
+  {
+   "corner": "fs",
+   "systematic_offset_v": -0.0018195954725,
+   "offset_sigma_linear_v": 0.0011353062486534735,
+   "sensitivity_per_sigma_v": [
+    -0.00045027921875000383,
+    0.0004507328912499995,
+    0.0006575454557500022,
+    -0.0006712992907499952
+   ],
+   "sides": [
+    {
+     "side": "above +limit",
+     "beta": 8.649548263403535,
+     "form": 2.5851843344160015e-18,
+     "most_probable_failure_point_v": [
+      -0.0015598945935533914,
+      0.0015629902845563167,
+      0.006369553218602998,
+      -0.006502920533034973
+     ],
+     "hlrf_iterations": 4,
+     "quadrature": [
+      {
+       "n": 3,
+       "lines": 27,
+       "p": 2.586578192325262e-18,
+       "c_min": 8.648982810304979,
+       "c_max": 8.64956536256811,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 1.5999354618934092e-14
+      },
+      {
+       "n": 5,
+       "lines": 125,
+       "p": 2.5865781029746956e-18,
+       "c_min": 8.6479404173072,
+       "c_max": 8.649600454852608,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 4.799979858027825e-14
+      },
+      {
+       "n": 7,
+       "lines": 343,
+       "p": 2.5865781201994773e-18,
+       "c_min": 8.646682816849406,
+       "c_max": 8.649651357237476,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 5.200007091588077e-14
+      }
+     ],
+     "p": 2.5865781201994773e-18,
+     "change_5_to_7": 6.65929305704956e-09
+    },
+    {
+     "side": "below -limit",
+     "beta": 5.441632497858233,
+     "form": 2.6397251689798177e-08,
+     "most_probable_failure_point_v": [
+      0.0009823309798480786,
+      -0.000982695902787923,
+      -0.004007032421541292,
+      0.004090688832942765
+     ],
+     "hlrf_iterations": 4,
+     "quadrature": [
+      {
+       "n": 3,
+       "lines": 27,
+       "p": 2.6402480792893508e-08,
+       "c_min": 5.441276992575209,
+       "c_max": 5.441647228001347,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 1.0000680839006293e-14
+      },
+      {
+       "n": 5,
+       "lines": 125,
+       "p": 2.6402480804187253e-08,
+       "c_min": 5.440595358606167,
+       "c_max": 5.4416911157513,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 1.999962695453661e-14
+      },
+      {
+       "n": 7,
+       "lines": 343,
+       "p": 2.6402480809023142e-08,
+       "c_min": 5.439749780642624,
+       "c_max": 5.441740124312046,
+       "offset_falls_along_every_line": true,
+       "largest_miss_v": 1.999962695453661e-14
+      }
+     ],
+     "p": 2.6402480809023142e-08,
+     "change_5_to_7": 1.8316043109230967e-10
+    }
+   ],
+   "failure_probability": 2.640248081160972e-08,
+   "sigma_equivalent": 5.441597219931607,
+   "quadrature_change_5_to_7": 6.65929305704956e-09,
+   "simulations": 5033
+  }
+ ],
+ "temp_c": 27.0,
+ "limit_v": 0.008,
+ "worst_corner": "ss",
+ "method_checks": [
+  {
+   "corner": "tt",
+   "limit_v": 0.004473,
+   "quadrature": 0.020029860909061538,
+   "plain_monte_carlo": 0.020315,
+   "plain_ci95": [
+    0.019696709297105156,
+    0.020933290702894843
+   ],
+   "plain_runs": 200000,
+   "plain_failures": 4063,
+   "agrees": true,
+   "plain_seconds": 37.3
+  },
+  {
+   "corner": "ss",
+   "limit_v": 0.004781,
+   "quadrature": 0.020035337535754046,
+   "plain_monte_carlo": 0.020075,
+   "plain_ci95": [
+    0.019460297089680712,
+    0.020689702910319286
+   ],
+   "plain_runs": 200000,
+   "plain_failures": 4015,
+   "agrees": true,
+   "plain_seconds": 31.6
+  },
+  {
+   "corner": "ff",
+   "limit_v": 0.0042,
+   "quadrature": 0.020007292623564585,
+   "plain_monte_carlo": 0.019775,
+   "plain_ci95": [
+    0.019164814045069048,
+    0.020385185954930954
+   ],
+   "plain_runs": 200000,
+   "plain_failures": 3955,
+   "agrees": true,
+   "plain_seconds": 37.7
+  },
+  {
+   "corner": "sf",
+   "limit_v": 0.004862,
+   "quadrature": 0.019989405169221805,
+   "plain_monte_carlo": 0.019945,
+   "plain_ci95": [
+    0.01933225000245141,
+    0.020557749997548593
+   ],
+   "plain_runs": 200000,
+   "plain_failures": 3989,
+   "agrees": true,
+   "plain_seconds": 37.6
+  },
+  {
+   "corner": "fs",
+   "limit_v": 0.004151,
+   "quadrature": 0.02002207622685597,
+   "plain_monte_carlo": 0.02001,
+   "plain_ci95": [
+    0.019396272703165976,
+    0.020623727296834024
+   ],
+   "plain_runs": 200000,
+   "plain_failures": 4002,
+   "agrees": true,
+   "plain_seconds": 19.3
+  }
+ ],
+ "simulations": 1050487,
+ "seconds": 214.5
+}
