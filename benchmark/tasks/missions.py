@@ -323,9 +323,9 @@ def main() -> None:
     payload = {"what": __doc__.split("\n\n")[0], "environment": environment(pdk, cores),
                "config": {"circuit": CIRCUIT, "budget": BUDGET, "batch": BATCH,
                           "corners": list(CORNERS), "temps": list(TEMPS),
-                          "poll_first_s": mission.POLL_FIRST_S,
-                          "poll_growth": mission.POLL_GROWTH,
-                          "poll_max_s": mission.POLL_MAX_S},
+                          # The poll schedule's constants, whichever mission.py ran.
+                          **{k.lower(): v for k, v in vars(mission).items()
+                             if k.startswith("POLL_")}},
                "summary": summary, "seeds": results, "checkpoint": stop}
     OUT.write_text(json.dumps(payload, indent=1) + "\n")
     print(json.dumps(summary, indent=1))
