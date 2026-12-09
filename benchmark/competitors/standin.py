@@ -21,6 +21,25 @@ Replies, the same for every tool:
 * anything else           -> ``t`` (``True`` for skillbridge, whose SKILL
   side hands Python its values in Python's syntax)
 
+virtuoso-bridge-lite sends a request that holds a newline or a semicolon, or
+is over 2 KB, as a temp file for Virtuoso to ``load()``; the stand-in answers
+it from the file's code, as Virtuoso would.
+
+For sizing through each tool (benchmark/tasks/design_race.py), the same for
+every tool:
+
+* ``benchWrite("path" "text")`` -> writes *text* to *path* and answers ``t``:
+  a file written through SKILL (``outfile``, ``fprintf``, ``close``) in one
+  call, for skillbridge, which moves no files itself
+* ``benchFile("path")``   -> the file's bytes as one SKILL string: a file
+  read through SKILL in one call, for the same reason
+* ``system("( ocean -nograph -replay S > L 2>&1 ; echo AG_OCEAN_DONE >> L ) &")``
+  and Bifrost's ``ag_runOcean("S" "L")`` (which answers as agent.il's does)
+  -> OCEAN started on script S with log L: the stand-in tells the race's
+  simulator, which listens on the UDP port written in ``~/bench/ocean_port``,
+  then answers. The race plays OCEAN; the stand-in only passes the start on,
+  as Virtuoso would start OCEAN and answer at once
+
 For Bifrost only, more, for timing the schematic mirror
 (benchmark/tasks/mirror.py), as agent.il 1.4.0 answers them:
 
@@ -115,6 +134,16 @@ TXPLAN = re.compile(rb'^ag_txPlan\("([^"]*)" "([^"]*)"\)$')
 TXCOMMIT = re.compile(rb'^ag_txCommit\("([^"]*)" "([^"]*)" "([^"]*)" "([^"]*)" (\d+)'
                       rb'(?: "([^"]*)")?(?: (t|nil))?\)$')
 SAVES = re.compile(rb"^benchSaves\(\)$")
+#: A SKILL string literal's body, escapes and all.
+_STR = rb'"((?:[^"\\]|\\.)*)"'
+FILE_WRITE = re.compile(rb"benchWrite\(\s*" + _STR + rb"\s+" + _STR + rb"\s*\)", re.DOTALL)
+FILE_READ = re.compile(rb"benchFile\(\s*" + _STR + rb"\s*\)")
+#: An OCEAN start as a plain system() call writes it, and as agent.il's
+#: ag_runOcean is called (Ciw.run_ocean).
+OCEAN_SHELL = re.compile(rb"ocean -nograph -replay (\S+) > (\S+) 2>&1")
+OCEAN_RUN = re.compile(rb"^ag_runOcean\(" + _STR + rb"(?: " + _STR + rb")?\)$")
+#: Where the race's simulator listens: a UDP port on this machine.
+OCEAN_PORT_FILE = os.path.expanduser("~/bench/ocean_port")
 BENCH_CELL = re.compile(rb"^bench_(\d+)$")
 #: The libraries the made-up cells are found in: the one the reads use, and
 #: Bifrost's scratch library, the one it may write to (safety.write_libs).
@@ -128,9 +157,54 @@ def payload(n: int) -> bytes:
     return (ALPHABET * (n // len(ALPHABET) + 1))[:n]
 
 
+def unescape(text: bytes) -> bytes:
+    """A SKILL string literal's body as the bytes it stands for."""
+    table = {b"n": b"\n", b"t": b"\t", b"r": b"\r"}
+    return re.sub(rb"\\(.)", lambda m: table.get(m.group(1), m.group(1)), text, flags=re.DOTALL)
+
+
+def skill_string(data: bytes) -> bytes:
+    """*data* as a SKILL string literal, as ``%L`` prints it; also a Python
+    string literal, as skillbridge's SKILL side writes one."""
+    return (b'"' + data.replace(b"\\", b"\\\\").replace(b'"', b'\\"')
+            .replace(b"\n", b"\\n").replace(b"\t", b"\\t").replace(b"\r", b"\\r") + b'"')
+
+
+def ocean_started(script: bytes, log: bytes) -> None:
+    """Tell the race's simulator that OCEAN was started (design_race.py); with
+    no race listening, nothing to tell."""
+    try:
+        with open(OCEAN_PORT_FILE) as f:
+            port = int(f.read().strip())
+    except (OSError, ValueError):
+        return
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.sendto(script + b"\t" + log, ("127.0.0.1", port))
+
+
+def files(code: bytes, true: bytes) -> bytes | None:
+    """benchWrite, benchFile and an OCEAN start, for every tool alike."""
+    if found := FILE_WRITE.search(code):
+        path = os.path.expanduser(unescape(found.group(1)).decode())
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(unescape(found.group(2)))
+        return true
+    if found := FILE_READ.search(code):
+        with open(os.path.expanduser(unescape(found.group(1)).decode()), "rb") as f:
+            return skill_string(f.read())
+    if found := OCEAN_SHELL.search(code):
+        ocean_started(found.group(1), found.group(2))
+        return true
+    return None
+
+
 def value(code: bytes, true: bytes = b"t", python: bool = False) -> bytes:
     """What Virtuoso would print for *code*, in SKILL's ``%L`` form (Python's
     syntax for a list where *python*, as skillbridge's SKILL side writes it)."""
+    done = files(code, true)
+    if done is not None:
+        return done
     many = MANY.search(code)
     if many:
         items = [b'"' + payload(int(n)) + b'"' for n in many.group(1).split()]
@@ -143,11 +217,25 @@ def value(code: bytes, true: bytes = b"t", python: bool = False) -> bytes:
     return true
 
 
+#: virtuoso-bridge-lite sends SKILL holding a newline or a semicolon, or over
+#: 2 KB, in a temp file and asks Virtuoso to load() it (ramic_bridge_daemon's
+#: _prepare_skill); the answer is the value of the code in the file.
+VBL_LOAD = re.compile(rb'load\("([^"]*/vb_eval_[^"/]*\.il)"\)')
+
+
 def vbl_reply(line: bytes) -> bytes:
-    """ramic_bridge.il's RBDispatchLine: STX, the echoed tag, %L result, RS."""
+    """ramic_bridge.il's RBDispatchLine: STX, the echoed tag, %L result, RS.
+    A request sent as a file is answered from the file, as load() would."""
     tag = b""
     if len(line) > 23 and line.startswith(b"vbtag:"):
         tag, line = line[6:22], line[23:]
+    found = VBL_LOAD.search(line)
+    if found:
+        try:
+            with open(found.group(1).decode(), "rb") as f:
+                line = f.read()
+        except OSError:
+            pass
     return b"\x02" + tag + value(line) + b"\x1e"
 
 
@@ -421,6 +509,18 @@ def bifrost_writes(expr: bytes, state: dict) -> tuple[bytes, list[bytes]] | None
                    + [b"schCheck (0 0)", b"saved"])
 
 
+def bifrost_ocean(expr: bytes) -> tuple[bytes, list[bytes]] | None:
+    """agent.il's ag_runOcean: OCEAN started in the background, and its two
+    lines (ag_emit). The race's simulator plays OCEAN (ocean_started)."""
+    found = OCEAN_RUN.match(expr)
+    if not found:
+        return None
+    log = unescape(found.group(2)) if found.group(2) is not None else b"~/.bifrost/ocean.log"
+    ocean_started(unescape(found.group(1)), log)
+    return b"OK", [b"OCEAN started, log " + log,
+                   b"poll it with ag_cat; the log ends with AG_OCEAN_DONE"]
+
+
 def bifrost_replier():
     """agent.il's ag_relayServe, ag_rq and ag_relayReply, with the fixed values."""
     current = [b"load"]                         # ag_curTok: the last call's token
@@ -438,7 +538,8 @@ def bifrost_replier():
                     b"checksum mismatch: the expression was corrupted in transit; "
                     b"it was NOT evaluated"]
             else:
-                status, lines = (bifrost_writes(expr, state)
+                status, lines = (bifrost_ocean(expr)
+                                 or bifrost_writes(expr, state)
                                  or bifrost_schematic(expr, state)
                                  or (b"OK", wrap(value(expr))))
         tok = current[0]
