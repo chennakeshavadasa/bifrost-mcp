@@ -119,6 +119,9 @@ THE WAY TO WORK
                                        the gm/ID and L are the designer's choice
     optimise_start, optimise_step      fine-tuning only, once the block passes
                                        alone; the result is a proposal
+    mission_start, mission_status      the same sizing with the rounds run by
+                                       the server; it stops at checkpoints to
+                                       ask, and ends in a proposal
 
   Every proposal carries what gets worse. Say that part out loud.
 

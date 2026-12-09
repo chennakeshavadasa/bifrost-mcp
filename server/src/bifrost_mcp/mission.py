@@ -90,7 +90,8 @@ class Budget:
         return {"sims": self.sims, "minutes": self.minutes}
 
 
-def _number(value: Any, what: str) -> float:
+def number(value: Any, what: str) -> float:
+    """VALUE as a float; refused if it is not a finite number (a bool is not)."""
     if isinstance(value, bool) or not isinstance(value, (int, float)) \
             or not math.isfinite(value):
         raise MissionError(f"{what} must be a number")
@@ -105,12 +106,12 @@ def make_budget(spec: dict | None) -> Budget:
         raise MissionError(f"a budget is {{sims, minutes}}, not {', '.join(unknown)}")
     budget = Budget()
     if "sims" in spec:
-        sims = _number(spec["sims"], "budget sims")
+        sims = number(spec["sims"], "budget sims")
         if sims != int(sims):
             raise MissionError("budget sims must be a whole number")
         budget.sims = int(sims)
     if "minutes" in spec:
-        budget.minutes = _number(spec["minutes"], "budget minutes")
+        budget.minutes = number(spec["minutes"], "budget minutes")
     if not MIN_SIMS <= budget.sims <= MAX_SIMS:
         raise MissionError(f"budget sims: from {MIN_SIMS} to {MAX_SIMS}")
     if not 1 <= budget.minutes <= MAX_MINUTES:
@@ -255,6 +256,8 @@ class Mission:
         self.failed_in_a_row = 0
         self.events: list[dict] = []
         self.inflight: dict | None = None
+        #: What the last log that reported trouble said, for the question.
+        self.last_trouble = ""
         self._created = clock()
         self._spent_s = 0.0
         self._since: float | None = None
@@ -272,8 +275,8 @@ class Mission:
 
     def resume(self, more_sims: int = 0, more_minutes: float = 0.0) -> None:
         """Go on from a checkpoint, with more budget if given; then :meth:`drive`."""
-        more_sims_f = _number(more_sims, "more_sims")
-        more_minutes = _number(more_minutes, "more_minutes")
+        more_sims_f = number(more_sims, "more_sims")
+        more_minutes = number(more_minutes, "more_minutes")
         if more_sims_f < 0 or more_minutes < 0 or more_sims_f != int(more_sims_f):
             raise MissionError("more_sims is a whole number, more_minutes a number; "
                                "neither below 0")
@@ -368,11 +371,13 @@ class Mission:
         """Sizing has ended (or its budget has): verify, ask or propose."""
         best, s = self.sizing.best, self.sizing
         if best is None or best.score is None:
+            said = f" (the last log: {self.last_trouble})" if self.last_trouble else ""
             self._end("failed", "question",
                       s.reason or "no simulation produced every number the spec needs",
                       question={"why": "no_numbers", "text": (
-                          "no simulation produced every number the spec needs: check "
-                          "the bench (check_sim_log on a round's log) before sizing")})
+                          f"no simulation produced every number the spec needs{said}: "
+                          "check the bench (check_sim_log on a round's log) before "
+                          "sizing")})
             return False
         if not meets(best):
             budget_ran_out = not s.done or s.sims >= self.budget.sims
@@ -451,6 +456,8 @@ class Mission:
     def _took(self, f: dict, poll: Poll) -> bool:
         # A log that reports trouble makes nothing in the round believable.
         table = self.runner.collect(f["handle"]) if poll.usable else SimTable()
+        if not poll.usable and poll.detail:
+            self.last_trouble = poll.detail
         with self._cond:
             self.sizing.take(table)
             self.inflight = None
@@ -549,6 +556,8 @@ class Mission:
                          "stage": self.stage, "budget": self.budget.as_dict(),
                          "spent": {"sims": s.sims, "rounds": self.rounds,
                                    "minutes": round(self._minutes(), 2)}}
+            if self._stop.is_set() and self.state not in ENDED:
+                out["stopping"] = True      # its thread ends at its next step
             if self.inflight is not None:
                 f = self.inflight
                 out["in_flight"] = {

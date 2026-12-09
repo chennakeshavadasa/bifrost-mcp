@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import dataclasses
 import functools
+import inspect
 import json
 import logging
 import os
@@ -13,7 +17,7 @@ import subprocess
 import time
 from typing import Any, Callable
 
-from mcp.server.fastmcp import FastMCP, Image
+from mcp.server.fastmcp import Context, FastMCP, Image
 
 from . import __version__
 from . import dialogs as dialogs_mod
@@ -66,7 +70,7 @@ from .sizing import summarise as summarise_proposals
 from .sizing import sweep_plan as build_sweep
 from .session import Session
 from . import gmid, maestro, optimiser, physver, rejection
-from . import bayesopt, highsigma, surrogate
+from . import bayesopt, highsigma, mission, surrogate
 from . import remote as remote_paths
 from . import tiers as ledger
 from .testbench import BenchError, symbol_pins
@@ -98,10 +102,16 @@ MIRROR_KEEPS = frozenset({
     # analysis on the laptop, of those reads
     "analyse_circuit", "review_schematic", "topology_options",
     "manifest_from_schematic", "small_signal", "tx_list", "tx_diff",
-    "verification_status",
+    "verification_status", "mission_status",
     # a transaction's snapshot (a checked read) and its staging (no write)
     "tx_begin", "tx_stage",
 })
+
+
+#: Tools that do not wait for the session lock. The stop button has to reach
+#: a mission's typing while it types, and stopping a mission only sets its flag.
+UNLOCKED = frozenset({"stop", "mission_stop"})
+_NO_LOCK = contextlib.nullcontext()
 
 
 def guarded(fn: Callable[..., Any]) -> Callable[..., Any]:
@@ -114,25 +124,52 @@ def guarded(fn: Callable[..., Any]) -> Callable[..., Any]:
 
     It also keeps the schematic mirror honest: a tool not in MIRROR_KEEPS
     makes every kept copy check with Virtuoso before it is used again.
+
+    And it holds the session lock (SESSION.lock) while the tool runs, so a
+    mission's thread, which takes the same lock for each channel step, never
+    types or reads in the middle of a tool. An async tool takes no lock: it
+    runs on the event loop and must touch no channel.
     """
     keeps = fn.__name__ in MIRROR_KEEPS
+    unlocked = fn.__name__ in UNLOCKED
+
+    def failed(exc: Exception) -> str:
+        if isinstance(exc, VVError):
+            log.warning("%s: %s", fn.__name__, exc)
+            return exc.render()
+        log.exception("%s failed", fn.__name__)
+        return f"[internal_error] {type(exc).__name__}: {exc}"
+
+    if inspect.iscoroutinefunction(fn):
+        @functools.wraps(fn)
+        async def run_async(*args: Any, **kwargs: Any) -> Any:
+            mirror = None if keeps else getattr(SESSION, "mirror", None)
+            if mirror is not None:
+                mirror.distrust()
+            try:
+                return await fn(*args, **kwargs)
+            except Exception as exc:  # noqa: BLE001
+                return failed(exc)
+            finally:
+                if mirror is not None:
+                    mirror.distrust()
+
+        return run_async
 
     @functools.wraps(fn)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
-        mirror = None if keeps else getattr(SESSION, "mirror", None)
-        if mirror is not None:
-            mirror.distrust()
-        try:
-            return fn(*args, **kwargs)
-        except VVError as exc:
-            log.warning("%s: %s", fn.__name__, exc)
-            return exc.render()
-        except Exception as exc:  # noqa: BLE001
-            log.exception("%s failed", fn.__name__)
-            return f"[internal_error] {type(exc).__name__}: {exc}"
-        finally:
+        lock = _NO_LOCK if unlocked else getattr(SESSION, "lock", _NO_LOCK)
+        with lock:
+            mirror = None if keeps else getattr(SESSION, "mirror", None)
             if mirror is not None:
                 mirror.distrust()
+            try:
+                return fn(*args, **kwargs)
+            except Exception as exc:  # noqa: BLE001
+                return failed(exc)
+            finally:
+                if mirror is not None:
+                    mirror.distrust()
 
     return wrapper
 
@@ -206,10 +243,16 @@ def vnc_disconnect() -> str:
 @mcp.tool()
 @guarded
 def stop(reason: str = "stopped by the operator") -> str:
-    """Halt typing immediately and release every modifier key."""
+    """Halt typing immediately, release every modifier key, stop every mission."""
     SESSION.guard.stop(reason)
     SESSION.link.release_modifiers()
-    return f"stopped: {reason}. Call resume() before issuing more actions."
+    stopped = [m.name for m in list(SESSION.missions.values())
+               if m.state not in mission.ENDED]
+    for name in stopped:
+        SESSION.missions[name].stop()
+    return (f"stopped: {reason}. "
+            + (f"Missions stopped: {', '.join(stopped)}. " if stopped else "")
+            + "Call resume() before issuing more actions.")
 
 
 @mcp.tool()
@@ -3903,6 +3946,289 @@ def high_sigma_status(name: str) -> str:
     if entry is None:
         return f"[not_found] no high-sigma run {name!r}"
     return _dump({**entry["job"].result(), "history": entry["job"].history})
+
+
+# ------------------------------------------------------------------ missions
+class _OceanRounds:
+    """A mission's rounds as OCEAN scripts on the box: its mission.Runner.
+
+    Each channel step (put a script and start it, read a log, read a table)
+    holds the session lock, so it never lands in the middle of a tool. Every
+    file name carries a tag of this launch: a log an earlier mission of the
+    same name left behind, already ending in AG_OCEAN_DONE, is never read as
+    this round's."""
+
+    def __init__(self, name: str, entry: dict, corners: list[Run] | None) -> None:
+        self.name, self.entry, self.corners = name, entry, corners
+        self.base = f"{SESSION.cfg.remote.home}/sim/{entry['bench'].cell}"
+        self.tag = secrets.token_hex(2)
+        self.last: dict | None = None
+
+    def _start(self, label: str, runs: list[Run], title: str) -> dict:
+        e, bench = self.entry, self.entry["bench"]
+        stem = f"{self.base}/{label}_{self.tag}"
+        files = {"label": label, "script": f"{stem}.ocn", "table": f"{stem}.txt",
+                 "log": f"{stem}.log"}
+        script = render_script(
+            lib=bench.lib, cell=bench.cell, analyses=e["analyses"], measures=e["built"],
+            runs=runs, results_dir=stem, table_path=files["table"], saves=e["saves"],
+            supplies=e["supplies"], title=title)
+        with SESSION.lock:
+            upload = SESSION.put_remote(script.encode("ascii"), files["script"])
+            if not upload.get("verified", True):
+                raise mission.MissionError(f"{files['script']} did not arrive intact")
+            started = SESSION.skill.run_ocean(files["script"], files["log"], confirm=True)
+        if started.status == "DRYRUN":
+            raise mission.MissionError("dry run is on, so nothing was simulated")
+        if not started.ok:
+            raise mission.MissionError(f"OCEAN did not start: {started.text[:300]}")
+        self.last = files
+        return files
+
+    def submit(self, label: str, candidates: list) -> dict:
+        e, bench = self.entry, self.entry["bench"]
+        runs = [Run(c.label, temp=e["temp"], model_files=e["model_files"],
+                    desvars={**bench.supply_variables, **c.values},
+                    fixed=bench.fixed_variables) for c in candidates]
+        return self._start(label, runs, f"mission {self.name}, {label}")
+
+    def submit_verify(self, label: str, values: dict[str, float]) -> dict:
+        runs = [dataclasses.replace(r, desvars={**r.desvars, **values})
+                for r in self.corners or []]
+        return self._start(label, runs,
+                           f"mission {self.name}, the best point at {len(runs)} corners")
+
+    def poll(self, files: dict) -> mission.Poll:
+        with SESSION.lock:
+            text = SESSION.read_remote(files["log"]).text
+        health = check_run_log(text)
+        trouble = "; ".join(f.message for f in health.findings if f.severity == "high")
+        return mission.Poll(health.finished, health.usable,
+                            health.waiting_for_licence, trouble)
+
+    def collect(self, files: dict):
+        with SESSION.lock:
+            text = SESSION.read_remote(files["table"]).text
+            table = parse_table(text, self.entry["built"])
+            _learn(table, files["table"])
+        return table
+
+
+#: The longest one mission_status call holds its reply, and how often it looks.
+MISSION_WAIT_S = 600.0
+_MISSION_TICK_S = 1.0
+_CORNER_KEYS = ("processes", "temps", "supply_tolerance", "supply_values", "max_runs")
+
+
+def _mission_corners(corners: dict, bench) -> list[Run]:
+    unknown = sorted(set(corners) - set(_CORNER_KEYS))
+    if unknown:
+        raise OceanError(f"corners takes {', '.join(_CORNER_KEYS)}, not "
+                         f"{', '.join(unknown)}")
+    runs = expand_pvt(processes=corners.get("processes") or {},
+                      temps=corners.get("temps") or [],
+                      variables=bench.supply_variables,
+                      supply_tolerance=corners.get("supply_tolerance"),
+                      supply_values=corners.get("supply_values"),
+                      max_runs=int(corners.get("max_runs", 100)))
+    for run in runs:
+        run.fixed = bench.fixed_variables
+    return runs
+
+
+def _mission_event(event: dict) -> None:
+    """Every event of every mission goes into the journal, as it happens."""
+    entry = dict(event)
+    entry["event"] = entry.pop("kind")
+    SESSION.journal.record("mission_event", **entry)
+
+
+def _mission_next(m: mission.Mission) -> str:
+    name = repr(m.name)
+    if m.state == "running":
+        return (f"mission_status({name}, wait_s={MISSION_WAIT_S:.0f}) waits for a "
+                "checkpoint or the end; nothing else needs a call meanwhile")
+    if m.state == "checkpoint":
+        return (f"put the question to the designer, then mission_continue({name}, "
+                f"more_sims=..., more_minutes=..., confirm=true) or mission_stop({name})")
+    if m.state == "done" and m.outcome == "proposal":
+        return _OPT_DONE
+    if m.state == "done":
+        return "put the question to the designer: the bounds, the spec or a corner needs them"
+    if m.state == "failed":
+        return ("nothing was written to the design. journal_tail shows each event; "
+                "check_sim_log on the last round's log says what the simulator said")
+    return f"nothing was written to the design; mission_start({name}, ...) searches afresh"
+
+
+def _mission_view(m: mission.Mission, events: int = 10) -> dict:
+    out = m.status(events=max(0, min(int(events), mission.EVENTS_KEPT)))
+    last = getattr(m.runner, "last", None)
+    if last:
+        out["last_round_files"] = dict(last)
+    out["next"] = _mission_next(m)
+    return out
+
+
+@mcp.tool()
+@guarded
+def mission_start(name: str, bench_cell: str, analyses: dict, measures: list[dict],
+                  variables: dict, spec: dict, block: str,
+                  objective: dict | None = None, method: str = "bayes",
+                  budget: dict | None = None, corners: dict | None = None,
+                  batch: int = 4, seed: int = 0, temp: float | None = None,
+                  model_files: list[list[str]] | None = None,
+                  licence_wait_minutes: float = 10.0, confirm: bool = False) -> str:
+    """Hand over a whole sizing job: the server runs every round itself.
+
+    Takes what bo_start (method "bayes") or optimise_start (method
+    "pattern") takes, with the same fences: refused unless the ledger has
+    the block cleared through block_alone. budget: {"sims": 60, "minutes":
+    120}, 8 to 400 simulations and 1 to 1440 minutes of running time.
+    corners: {"processes": {"tt": [[model file, "tt"]], ...}, "temps":
+    [-40, 27, 125]}, with supply_tolerance or supply_values and max_runs
+    as in pvt_script: the best point is then run once at every corner,
+    outside the budget. That checks a proposal; it is not a verification
+    tier. confirm=true: it starts simulations on its own.
+
+    Returns at once. A thread writes each round's script, starts it,
+    follows its log and reads its table, as run_ocean, check_sim_log and
+    bo_step would by hand. It stops at a checkpoint to ask (the budget is
+    spent and the spec is not met; two rounds in a row with no usable
+    number; a licence wait longer than licence_wait_minutes) and ends in a
+    proposal or a question. Nothing is written to the design. Then
+    mission_status(name, wait_s=600).
+    """
+    try:
+        names = [v.name for v in optimiser.make_variables(variables)]
+        goal = optimiser.vet_objective(objective)
+        budget_ = mission.make_budget(budget)
+        if method not in mission.METHODS:
+            raise mission.MissionError(f"method is one of {', '.join(mission.METHODS)}")
+        wait = mission.number(licence_wait_minutes, "licence_wait_minutes")
+        if not 0 < wait <= mission.MAX_MINUTES:
+            raise mission.MissionError("licence_wait_minutes: above 0, at most "
+                                       f"{mission.MAX_MINUTES:.0f}")
+    except (optimiser.OptimiseError, mission.MissionError) as exc:
+        return f"[bad_input] {exc}"
+    entry = _learning_setup(name, bench_cell, analyses, measures, spec, block,
+                            [goal["metric"]] if goal else [], names, "a mission")
+    if isinstance(entry, str):
+        return entry
+    current = SESSION.missions.get(name)
+    if current is not None and current.state not in mission.ENDED:
+        return (f"[refused] mission {name} is {current.state}: mission_stop it first, "
+                "or use another name")
+    corner_runs = None
+    if corners is not None:
+        try:
+            corner_runs = _mission_corners(corners, entry["bench"])
+        except (OceanError, TypeError, ValueError) as exc:
+            return f"[bad_input] corners: {exc}"
+    try:
+        sizing = mission.make_sizing(method, name=name, bench=bench_cell,
+                                     variables=variables, spec=spec, objective=objective,
+                                     budget=budget_, batch=batch, seed=seed)
+    except mission.MissionError as exc:
+        return f"[bad_input] {exc}"
+    if SESSION.guard.dry_run:
+        return "[refused] dry run is on: a mission's simulations would not run"
+    SESSION.guard.vet_confirm(confirm, "a mission, which starts simulations on its own,")
+    _reference_pdk(model_files, "the simulator reads these models each round of a "
+                   "mission", "mission_start")
+    for corner, files in ((corners or {}).get("processes") or {}).items():
+        _reference_pdk(files, f"the simulator reads these models at the {corner} corner",
+                       "mission_start")
+    entry.update(temp=temp, model_files=[tuple(m) for m in (model_files or [])])
+    m = mission.Mission(name, sizing, spec, budget_,
+                        _OceanRounds(name, entry, corner_runs),
+                        verify=corner_runs is not None, licence_wait_minutes=wait,
+                        on_event=_mission_event)
+    SESSION.missions[name] = m
+    SESSION.journal.record("mission_start", name=name, bench=bench_cell, block=block,
+                           method=method, variables=variables, spec=spec, objective=goal,
+                           budget=budget_.as_dict(), batch=batch, seed=seed,
+                           corners=[r.label for r in corner_runs] if corner_runs else None)
+    m.start()
+    mission.launch(m)
+    return _dump(_mission_view(m, events=1))
+
+
+@mcp.tool()
+@guarded
+async def mission_status(name: str = "", wait_s: float = 0.0, events: int = 10,
+                         ctx: Context | None = None) -> str:
+    """Where a mission stands; without a name, every mission in one line each.
+
+    wait_s (at most 600) holds the reply while the mission runs, until it
+    reaches a checkpoint or its end: one call instead of a poll a round.
+    events: how many of its latest events (rounds, checkpoints) to show.
+    """
+    if not name:
+        return _dump({"missions": [
+            {"name": m.name, "state": m.state, "stage": m.stage,
+             **({"question": m.question["why"]} if m.question else {})}
+            for m in list(SESSION.missions.values())]})
+    m = SESSION.missions.get(name)
+    if m is None:
+        return f"[not_found] no mission {name!r}"
+    try:
+        wait = min(max(float(wait_s), 0.0), MISSION_WAIT_S)
+    except (TypeError, ValueError):
+        return "[bad_input] wait_s is a number of seconds"
+    started = time.monotonic()
+    while m.state == "running":
+        left = wait - (time.monotonic() - started)
+        if left <= 0:
+            break
+        await asyncio.sleep(min(_MISSION_TICK_S, left))
+        if ctx is not None:
+            # Keeps the call alive where the client counts progress as life.
+            await ctx.report_progress(min(time.monotonic() - started, wait), wait)
+    return _dump(_mission_view(m, events))
+
+
+@mcp.tool()
+@guarded
+def mission_continue(name: str, more_sims: int = 0, more_minutes: float = 0.0,
+                     confirm: bool = False) -> str:
+    """Go on from a checkpoint, with more budget if the designer gives it.
+
+    At a budget checkpoint give more_sims or more_minutes (a mission's limits
+    still hold: 400 simulations, 1440 minutes). At a licence checkpoint it
+    waits again; at a failing one it runs the next round.
+    """
+    m = SESSION.missions.get(name)
+    if m is None:
+        return f"[not_found] no mission {name!r}"
+    if m.state != "checkpoint":
+        return f"[refused] mission {name} is {m.state}, not waiting at a checkpoint"
+    SESSION.guard.vet_confirm(confirm, "going on with a mission, which starts "
+                              "simulations on its own,")
+    try:
+        m.resume(more_sims, more_minutes)
+    except mission.MissionError as exc:
+        return f"[bad_input] {exc}"
+    SESSION.journal.record("mission_continue", name=name, more_sims=more_sims,
+                           more_minutes=more_minutes)
+    mission.launch(m)
+    return _dump(_mission_view(m, events=1))
+
+
+@mcp.tool()
+@guarded
+def mission_stop(name: str) -> str:
+    """End a mission now. Its best point so far stays in mission_status.
+
+    A round in flight is left to finish on the box and is not read.
+    """
+    m = SESSION.missions.get(name)
+    if m is None:
+        return f"[not_found] no mission {name!r}"
+    if m.state not in mission.ENDED:
+        m.stop()
+        SESSION.journal.record("mission_stop", name=name)
+    return _dump(_mission_view(m, events=1))
 
 
 @mcp.tool()

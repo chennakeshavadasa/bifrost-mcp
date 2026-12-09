@@ -238,6 +238,7 @@ def test_a_bench_that_never_gives_a_number_ends_with_a_question() -> None:
     m.drive()
     out = m.status()
     assert out["state"] == "failed" and out["question"]["why"] == "no_numbers"
+    assert "the last log: the log reports a convergence problem" in out["question"]["text"]
     assert m.rounds == 1
 
 

@@ -2,12 +2,12 @@
 
 Bifrost is a plugin for the agent you already use, not an agent of its own.
 Its core is an MCP server, `bifrost-mcp`, and the Model Context Protocol is
-model-neutral: any client that speaks MCP can call the 145 tools, whatever
+model-neutral: any client that speaks MCP can call the 149 tools, whatever
 model is behind it, from a cloud provider or running on your own hardware.
 
 What every client gets, with nothing else installed:
 
-- **The tools.** All 145, with their arguments and descriptions.
+- **The tools.** All 149, with their arguments and descriptions.
 - **The server's own instructions.** On connect, the server tells the client
   what it is for, the order of a first session, and the rules (type SKILL,
   never click the schematic editor; `confirm=true` for any change; never act on

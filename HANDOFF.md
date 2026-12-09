@@ -23,7 +23,7 @@ transfer, clipboard off, nothing installable on the EDA box. Bytes come back
 painted as **coloured terminal cells**, CRC-checked. Where a site allows
 more, it finds and uses that instead.
 
-145 tools · 1,300+ unit + 30 integration tests · 8 skills · 17 `/bf-*` commands. The plugin also ships as a Gemini CLI extension (`gemini/`); any MCP client and model works (`docs/any-agent.md`).
+149 tools · 1,300+ unit + 30 integration tests · 8 skills · 17 `/bf-*` commands. The plugin also ships as a Gemini CLI extension (`gemini/`); any MCP client and model works (`docs/any-agent.md`).
 
 Read `docs/concepts.md` for why it is shaped this way, `docs/getting-started.md`
 for a first session.
@@ -257,10 +257,10 @@ BACKLOG items 31 and 32 say what is left. For Channel v2: calibration now choose
       without it) and returns an item per call; `RelayDown.reached` says
       which calls of a failed batch may have reached Virtuoso, so a lost
       answer leaves `[relay_lost]` for those and `[not_run]` for the rest,
-      and nothing is typed again. `skill_batch` is the tool (145 tools);
+      and nothing is typed again. `skill_batch` is the tool (the 145th);
       the plugin's transports skill, the server instructions, docs/relay.md
       and the generated references say when to use it. The race on the
-      website: done when asked (item 5). Site: 145 tools, 1,572 unit tests,
+      website: done when asked (item 5). Site: the 145th tool, 1,572 unit tests,
       `skill_batch` in the reference (portfolio f881611, deploy succeeded).
       That push's smoke failed only at `/hbc_transceiver/` at 360 px: for
       its first seconds that page's own simulation status line ("waiting

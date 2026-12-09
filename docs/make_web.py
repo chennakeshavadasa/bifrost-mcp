@@ -248,6 +248,11 @@ GROUPS: list[tuple[str, str, list[str]]] = [
         ],
     ),
     (
+        "Missions",
+        "A whole sizing job handed over in one call: the server runs its rounds in the background, stops at checkpoints to ask, and ends in a proposal.",
+        ["mission_start", "mission_status", "mission_continue", "mission_stop"],
+    ),
+    (
         "Regression and node migration",
         "Baselines, what moved since, an overnight run that reports only regressions, and porting with the company's own script.",
         [

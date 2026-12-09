@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import secrets
+import threading
 import time
 from dataclasses import dataclass
 from typing import Callable
@@ -111,6 +112,12 @@ class Session:
         ))
         self.last_screenshot = ScreenshotInfo()
         self.bootstrapped = False
+        #: Held by every tool (server.guarded) and by a mission's thread for
+        #: each channel step, so a mission's typing and reads never interleave
+        #: with a tool's. Reentrant: a tool may call another tool's code.
+        self.lock = threading.RLock()
+        #: Missions, by name (mission.py): sizing jobs a thread runs.
+        self.missions: dict = {}
         #: Open design transactions, by name.
         self.transactions = TransactionStore()
         #: Measurement sets kept so two runs can be compared.

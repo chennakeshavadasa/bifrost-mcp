@@ -152,6 +152,9 @@ stops; `bo_status` says why each round chose what it did. On analytic circuit mo
 third of the pattern search's simulations (`benchmark/results/optimisers.json`);
 that is a measurement on formulas, not on a simulator. Its proposal is a point
 that was simulated, never a prediction; report it exactly as above.
+Or hand the loop over: `mission_start` takes the same plus a budget and corners,
+runs every round on the server and stops at checkpoints to ask; follow it with
+`mission_status(name, wait_s=600)`, then `mission_continue` or `mission_stop`.
 
 ## What sets the gain and the poles: the formulas
 

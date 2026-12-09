@@ -30,7 +30,7 @@ from bifrost_mcp import server as server_mod  # noqa: E402
 # left only, and dashes on both sides. Capturing the trailing dashes
 # into the title silently dropped four sections and 24 tools.
 SECTION = re.compile(r"^# -+ *(.+?) *-*$", re.M)
-TOOLDEF = re.compile(r"^def (\w+)\(", re.M)
+TOOLDEF = re.compile(r"^(?:async )?def (\w+)\(", re.M)
 
 SECTION_TITLES = {
     "session": "Session and status",
@@ -61,7 +61,7 @@ def sections_of(source: str) -> list[tuple[str, int]]:
 
 
 def section_for(source: str, name: str, marks: list[tuple[str, int]]) -> str:
-    m = re.search(rf"^def {name}\(", source, re.M)
+    m = re.search(rf"^(?:async )?def {name}\(", source, re.M)
     if not m:
         return "Other"
     title = "Other"
@@ -124,6 +124,8 @@ def signature(tool) -> str:
             # `from __future__ import annotations` keeps these as source text,
             # which is exactly what we want to print.
             kind = str(kind).replace("'", "")
+        if "Context" in kind:
+            continue                   # FastMCP fills it in; never an argument
         bits.append(f"{name}?" if optional else name)
         if kind:
             bits[-1] += f": {kind}"
