@@ -39,7 +39,7 @@ sequenceDiagram
   loop every round, until a checkpoint or the end
     M->>M: the engine picks the next points
     M->>B: put the script, ag_runOcean (session lock held)
-    loop until the log ends (every 2 s, growing to 60 s)
+    loop until the log ends (first look when the round should end)
       M->>B: read the log (session lock held)
     end
     M->>B: read the table (session lock held)
@@ -53,6 +53,19 @@ Each round's files are `<home>/sim/<bench cell>/m_<name>_<round>_<tag>` with
 mission of the same name left behind, already ending in `AG_OCEAN_DONE`, is
 never read as this round's. `mission_status` shows the last round's files, so
 `check_sim_log` can be pointed at its log.
+
+## When it looks at a round
+
+Each look at a round reads its log over the channel, so a mission that looks
+too often spends the channel, and one that looks too late leaves a finished
+round waiting. The mission times its rounds: from the sizing rounds that did
+not wait for a licence it learns how long a simulation takes, first looks at
+a round when 0.9 of the time it expects has gone, then after a tenth of that
+time, each gap 1.5 times the one before. Until it has timed a round, and for
+the corner run, it first looks after 0.25 s. Every wait is at least four times
+as long as the last look took, so looking takes at most a fifth of the
+channel's time, and at most 60 s. (`mission.py`, the `POLL_*` constants;
+`tests/test_mission.py` checks each rule.)
 
 ## Checkpoints: where it stops and asks
 
@@ -125,6 +138,26 @@ ledger needs its own runs.
 - Missions live in the server's memory. A restart of the server ends them; the
   journal keeps their events and what they learned, and an OCEAN run already
   started finishes on the box without being read.
+
+## What was measured
+
+On SKY130 with ngspice (`benchmark/tasks/missions.py`, section 9 of
+`benchmark/REPORT.md`): the 5T OTA sized by Bayesian optimisation for five
+seeds, stepped by hand and as a mission, then checked at 15 corners. Both ways
+chose the same points in the same order in every seed, and so the same
+proposal. With the first schedule, a first look 2 s after a round started, a
+mission took a median 47.8 s against 10.7 s by hand, 37.4 s of it waiting to
+be read, since a round of four simulations took about 0.12 s. With the timed
+schedule above it took 11.1 s against 9.7 s, 0.81 s of it waiting. The
+agent's tool calls fell from 62 to 2. Asked for a gain of at least 70 dB with
+a budget of 24 simulations, the mission stopped at its budget checkpoint, went
+on with 24 more when told to, stopped there again and was stopped.
+
+![Sizing the 5T OTA with Bifrost, stepped by hand and as a mission](../benchmark/figures/missions.svg)
+
+The harness calls ngspice itself, so a look costs nothing there; on Virtuoso
+each look reads a log over a channel, and that was not timed. No model ran:
+the tool calls are counted, not timed.
 
 ## What is not done yet
 

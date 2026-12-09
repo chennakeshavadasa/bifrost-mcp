@@ -25,7 +25,10 @@ placed earlier that day).
   given; `mission_stop` ends it. Every tool now holds a session lock, which
   the mission's thread takes for each channel step; `stop` and
   `mission_stop` do not wait for it, and `stop` stops every mission.
-  `docs/missions.md`. 149 tools.
+  A mission times its rounds and first looks at one when it should end
+  (a first look 2 s after the start left rounds of a tenth of a second
+  waiting). Measured on SKY130 with ngspice (`benchmark/tasks/missions.py`,
+  `benchmark/REPORT.md` section 9). `docs/missions.md`. 149 tools.
 - **Transactions commit in one call (agent.il 1.5.0; ROADMAP layer 2).**
   `tx_commit` sends the whole plan to Virtuoso as one SKILL call
   (`ag_txCommit`; a plan over 1,200 characters goes in parts, `ag_txPlan`,

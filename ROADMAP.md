@@ -75,7 +75,10 @@ the Bayesian and pattern engines run every round on a thread, stop at
 checkpoints to ask (the budget spent short of the spec, failing rounds, a
 long licence wait) and end in a proposal or a question, with the best point
 run at every corner if asked. Two calls: the start, and one status call that
-waits. Not yet: high-sigma missions, rounds on the farm, a real Virtuoso.
+waits. Measured on SKY130 with ngspice (`benchmark/REPORT.md`, section 9):
+over five seeds a mission chose the same points as the rounds stepped by
+hand, took a median 11.1 s against 9.7 s, and needed 2 tool calls against
+62. Not yet: high-sigma missions, rounds on the farm, a real Virtuoso.
 
 **4. A simulation economy (removes simulations and waiting).** Surrogates,
 warm starts, high-sigma sampling and the farm, joined up, plus running the
@@ -198,8 +201,10 @@ and no NDA material: everything runs against the stand-in Virtuoso
 5. **Missions**. Built 2026-12-09 for sizing: `mission_start(spec, knobs,
    budget)` runs the `bo_*` or `optimise_*` rounds in the background, the
    corners at the end if asked; `mission_status` waits and reports; a human
-   approves at checkpoints (`docs/missions.md`). Left: `high_sigma_*` and
-   `farm_*` under a mission, and a run on a real Virtuoso.
+   approves at checkpoints (`docs/missions.md`). Measured on SKY130 the same
+   day (REPORT section 9): the same points as by hand, 11.1 s against 9.7 s,
+   2 tool calls against 62. Left: `high_sigma_*` and `farm_*` under a
+   mission, and a run on a real Virtuoso.
 
 ## Rules that do not bend
 
