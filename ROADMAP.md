@@ -66,10 +66,16 @@ real Virtuoso.
 
 **3. Missions (removes model turns).** The agent gives the spec, the knobs
 and a budget once. Bifrost runs size, simulate, measure, step and verify by
-itself, on the farm, and comes back with a proposal or a question. Today the
-optimisers (`bo_*`, `optimise_*`, `high_sigma_*`) are stepped by the agent:
-two tool calls a round, so about 47 model turns for one median Bayesian run.
-Target: 2.
+itself, on the farm, and comes back with a proposal or a question. Stepped
+by the agent, the optimisers (`bo_*`, `optimise_*`, `high_sigma_*`) take two
+or three tool calls a round, so about 47 model turns for one median Bayesian
+run. Target: 2. Built 2026-12-09 for sizing (`mission_start`,
+`mission_status`, `mission_continue`, `mission_stop`; `docs/missions.md`):
+the Bayesian and pattern engines run every round on a thread, stop at
+checkpoints to ask (the budget spent short of the spec, failing rounds, a
+long licence wait) and end in a proposal or a question, with the best point
+run at every corner if asked. Two calls: the start, and one status call that
+waits. Not yet: high-sigma missions, rounds on the farm, a real Virtuoso.
 
 **4. A simulation economy (removes simulations and waiting).** Surrogates,
 warm starts, high-sigma sampling and the farm, joined up, plus running the
@@ -189,9 +195,11 @@ and no NDA material: everything runs against the stand-in Virtuoso
    fails, commits go a change at a time. Measured on the stand-in the same
    day (REPORT section 8): 50 changes over 20 ms in 27.7 ms in one call,
    2,325 ms a change at a time. Left: a run on a real Virtuoso (checklist 7v).
-5. **Missions** (later, with the analog side). `mission_start(spec, knobs,
-   budget)` drives `bo_*`, `high_sigma_*` and `farm_*` in the background;
-   `mission_status` reports; a human approves at checkpoints.
+5. **Missions**. Built 2026-12-09 for sizing: `mission_start(spec, knobs,
+   budget)` runs the `bo_*` or `optimise_*` rounds in the background, the
+   corners at the end if asked; `mission_status` waits and reports; a human
+   approves at checkpoints (`docs/missions.md`). Left: `high_sigma_*` and
+   `farm_*` under a mission, and a run on a real Virtuoso.
 
 ## Rules that do not bend
 

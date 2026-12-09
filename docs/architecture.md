@@ -68,6 +68,7 @@ server/src/bifrost_mcp/
   physver.py       Calibre DRC and LVS through the shell
   maestro.py       an ADE Assembler setup, read and run
   optimiser.py     fenced fine-tuning that ends in a proposal
+  mission.py       a sizing job run on a thread, stopping to ask
   tiers.py         the verification ledger and the system model
   rejection.py     CMRR and PSRR from one bench
   audit.py         decisions, evidence, and a replayable script

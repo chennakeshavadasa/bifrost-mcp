@@ -289,6 +289,20 @@ compare_measurements("before", "after")
   dc_gain_db 55.0 → 65.0 better | phase_margin_deg 70.0 → 55.0 worse
 ```
 
+A long loop can be handed over whole, as a mission:
+
+```
+mission_start("ota_power", "ota_tb_ideal", analyses, measures, variables,
+              spec, block="agent_scratch/ota", budget={"sims": 60}, confirm=true)
+mission_status("ota_power", wait_s=600)   → a checkpoint's question, or the proposal
+```
+
+The server runs every round itself (writes the script, starts it, follows
+the log, reads the table), which by hand is two or three tool calls a round.
+It stops to ask when the budget is spent before the spec is met, when rounds
+stop giving numbers or when a licence wait runs long, and it ends in a
+proposal that nothing has written to the design. [Missions](docs/missions.md).
+
 ## How a call works
 
 Every action is one typed call carrying its own checksum:

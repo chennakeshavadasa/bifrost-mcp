@@ -22,6 +22,7 @@
 | [relay.md](relay.md) | SKILL over SSH with nothing listening on the design server: how the relay works and fails safe. |
 | [mirror.md](mirror.md) | The schematic mirror: each cell read is kept on the laptop and answered from there, checked against Virtuoso with one short call. |
 | [transactions.md](transactions.md) | Edits that land together or not at all: the plan, checked and committed in one call, what Virtuoso refuses and why. |
+| [missions.md](missions.md) | A sizing job handed over whole: the server runs its rounds, stops at checkpoints to ask, and ends in a proposal. |
 | [tcp-relay.md](tcp-relay.md) | The TCP relay: a fast channel where SSH is closed, off until asked for; its safeguards and what it still is. |
 | [selftest.md](selftest.md) | How Bifrost checks a Virtuoso release before relying on it, and what it refuses there. |
 

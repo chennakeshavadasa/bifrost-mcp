@@ -11,6 +11,21 @@ placed earlier that day).
 
 ### Added
 
+- **Missions (ROADMAP layer 3).** `mission_start` hands over a whole sizing
+  job, with the arguments and fences of `bo_start` (or `optimise_start`, as
+  `method="pattern"`) plus a budget of simulations and minutes, and, if
+  given, the corners to run the best point at. It returns at once; a thread
+  writes each round's script, starts it, follows its log and reads its table.
+  It stops at a checkpoint to ask (the budget spent before the spec is met;
+  two rounds in a row with no usable number; a licence wait past
+  `licence_wait_minutes`) and ends in a proposal or a question; nothing is
+  written to the design, and the corner run is not a verification tier.
+  `mission_status(name, wait_s)` holds its reply up to 600 s until a
+  checkpoint or the end; `mission_continue` goes on, with more budget if
+  given; `mission_stop` ends it. Every tool now holds a session lock, which
+  the mission's thread takes for each channel step; `stop` and
+  `mission_stop` do not wait for it, and `stop` stops every mission.
+  `docs/missions.md`. 149 tools.
 - **Transactions commit in one call (agent.il 1.5.0; ROADMAP layer 2).**
   `tx_commit` sends the whole plan to Virtuoso as one SKILL call
   (`ag_txCommit`; a plan over 1,200 characters goes in parts, `ag_txPlan`,
