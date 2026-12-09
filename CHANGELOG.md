@@ -276,6 +276,18 @@ placed earlier that day).
 
 ### Changed
 
+- **A file read over SSH takes three round trips, not five.** It asked the
+  file's size, read it, then read once more past the end to find the end,
+  and waited for the close. It now reads exactly the size the server gave
+  and does not wait for the close of a file it only read; the SSH link
+  sends each request at once (`TCP_NODELAY`, as OpenSSH does for
+  interactive sessions and as the SKILL relay did on its own channel), so
+  a request sent just after another does not wait for the first to be
+  acknowledged. Over a 20 ms round trip, measured on the benchmark rig: a
+  read went from 108 ms to 65.5 ms, and a script written and checked by
+  reading it back from 174 ms to 110 ms. Every tool that reads a result
+  file, and a mission's look at a round, gains from it
+  (`tests/test_transport.py`).
 - **Reading a large cell's structure is faster.** `Circuit.from_netlist`
   found the nets a diode-connected device drives by checking every net
   against every device, and `differential_pairs` compared every two

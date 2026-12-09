@@ -39,6 +39,7 @@ import hashlib
 import io
 import logging
 import shlex
+import socket
 from dataclasses import dataclass
 
 from .errors import VVError
@@ -154,10 +155,31 @@ def scp_argv(target: Target, local: str, remote: str,
     return argv
 
 
-def _read_all(sftp, path: str) -> bytes:
-    with sftp.open(sftp_path(path), "rb") as handle:
-        handle.prefetch()
-        return handle.read()
+def _read_sized(sftp, path: str, max_bytes: int | None = None) -> bytes:
+    """Read a file over SFTP in three round trips: open it, ask its size,
+    then fetch all of it at once.
+
+    The usual way, ``prefetch()`` then ``read()``, took five: after the
+    data it asked once more, past the end, to find the end, and it waited
+    for the close. Reading exactly the size the server gave needs no read
+    past the end, and a file that was only read need not wait for its close:
+    paramiko sends it and drops its answer, as it does when it collects an
+    unclosed file. In the sizing race a read took about 110 ms over a 20 ms
+    round trip (benchmark/REPORT.md).
+    """
+    handle = sftp.open(sftp_path(path), "rb")
+    try:
+        size = handle.stat().st_size
+        if max_bytes is not None:
+            size = min(size, max_bytes)
+        handle.prefetch(size)
+        return handle.read(size)
+    finally:
+        close = getattr(handle, "_close", None)
+        if close is not None:
+            close(async_=True)
+        else:                               # not paramiko's own file: wait for it
+            handle.close()
 
 
 def digest(data: bytes) -> str:
@@ -324,6 +346,15 @@ class SshLink:
                 f"could not connect to {target.destination}: {exc}. The VNC "
                 "channel still works and needs nothing opened."
             ) from exc
+        # Nagle's algorithm holds a small write back while an earlier one is
+        # not yet acknowledged, so a request sent just after another (the
+        # next file's open after a close not waited for) waited a round trip
+        # more. OpenSSH's client turns it off the same way for interactive
+        # sessions, and the SKILL relay did already on its own channel.
+        try:
+            client.get_transport().sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except (AttributeError, OSError):    # not a TCP socket (a proxy command, a test)
+            pass
         self._client = client
         self._how = "paramiko"
         return self._how
@@ -452,11 +483,7 @@ class SshLink:
         self.guard.pdk.vet_read(path, what="ssh read", tool="ssh")
 
         if self._client is not None:
-            def fetch(sftp):
-                with sftp.open(sftp_path(path), "rb") as handle:
-                    handle.prefetch()
-                    return handle.read(max_bytes)
-            return self._sftp_do(fetch)
+            return self._sftp_do(lambda sftp: _read_sized(sftp, path, max_bytes))
 
         import subprocess
         argv = ssh_argv(self.target, f"cat {far_path(path)}")
@@ -515,7 +542,7 @@ class SshLink:
         wrote_at = time.monotonic()
         if self._client is not None and len(data) <= VERIFY_BY_READBACK_MAX:
             how = "read back over SFTP, hashed here"
-            got = self._sftp_do(lambda sftp: _read_all(sftp, remote_path))
+            got = self._sftp_do(lambda sftp: _read_sized(sftp, remote_path))
             ok = got == data
             note = ("verified: the bytes on that machine are the bytes sent"
                     if ok else

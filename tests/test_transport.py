@@ -486,6 +486,7 @@ class _FakeSftp:
         self.corrupt = corrupt
         self.closed = False
         self.opens = 0
+        self.calls: list[tuple] = []        # what each read asked the server
 
     def putfo(self, fl, path, file_size=0, confirm=True):
         self.store[path] = fl.read()
@@ -493,21 +494,27 @@ class _FakeSftp:
     def open(self, path, mode="rb"):
         self.opens += 1
         data = self.corrupt if self.corrupt is not None else self.store[path]
+        calls = self.calls
+        calls.append(("open", path))
 
         class Handle:
-            def __enter__(self_inner):
-                return self_inner
-
-            def __exit__(self_inner, *exc):
-                return False
+            @staticmethod
+            def stat():
+                calls.append(("stat",))
+                return type("Attrs", (), {"st_size": len(data)})()
 
             @staticmethod
-            def prefetch():
-                return None
+            def prefetch(file_size=None):
+                calls.append(("prefetch", file_size))
 
             @staticmethod
             def read(n=None):
+                calls.append(("read", n))
                 return data if n is None else data[:n]
+
+            @staticmethod
+            def _close(async_=False):
+                calls.append(("close", "not waited for" if async_ else "waited for"))
         return Handle()
 
     def close(self):
@@ -617,6 +624,56 @@ def test_a_channel_that_will_not_work_raises_rather_than_looping() -> None:
     client.open_sftp = lambda: client.sftp
     with pytest.raises(OSError, match="channel closed"):
         _link(client).put_file(b"x" * 10, "/proj/demo/c.bin")
+
+
+def test_a_read_asks_the_server_three_times_not_five() -> None:
+    """Open, the size, then the whole file at once: three round trips. The
+    usual prefetch-then-read asked once more past the end to find the end
+    and waited for the close: five, about 110 ms a read over a 20 ms round
+    trip in the sizing race. The read asks for exactly the size, so nothing
+    reads past the end, and the close of a file only read is not waited for."""
+    store = {"sim/r1.log": b"run 1\nAG_OCEAN_DONE\n"}
+    client = _FakeClientWithSftp(store)
+    link = _link(client)
+    assert link.read_file("~/sim/r1.log") == store["sim/r1.log"]
+    size = len(store["sim/r1.log"])
+    assert client.sftp.calls == [("open", "sim/r1.log"), ("stat",), ("prefetch", size),
+                                 ("read", size), ("close", "not waited for")]
+    client.sftp.calls.clear()
+    assert link.read_file("~/sim/r1.log", max_bytes=5) == b"run 1"
+    assert ("read", 5) in client.sftp.calls
+
+
+def test_the_ssh_link_turns_nagle_off() -> None:
+    """Otherwise a request sent just after another (the next file's open,
+    after a close not waited for) waits a round trip more for the first to
+    be acknowledged: a read over a 20 ms round trip took 87 ms, not 65."""
+    import socket
+
+    class Sock:
+        options: list = []
+
+        def setsockopt(self, *option) -> None:
+            self.options.append(option)
+
+    class Client:
+        def load_host_keys(self, path): ...
+
+        def load_system_host_keys(self): ...
+
+        def set_missing_host_key_policy(self, policy): ...
+
+        def connect(self, **kw): ...
+
+        def get_transport(self):
+            return type("Transport", (), {"sock": Sock()})()
+
+    fake = type("paramiko", (), {"SSHClient": Client, "AutoAddPolicy": object,
+                                 "RejectPolicy": object})
+    link = _link(None)
+    link._paramiko = lambda: fake
+    assert link.connect() == "paramiko"
+    assert Sock.options == [(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)]
 
 
 def test_an_upload_reports_what_the_verification_cost() -> None:
