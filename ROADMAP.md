@@ -115,7 +115,10 @@ journal records every call; the reuse is to be built and measured.
    cannot be done. High-sigma sampling needed 2,270 (measured, on formulas
    with exact answers): about 11,400 for 5 corners, about 2.5 minutes on 8
    farm hosts at an assumed 0.1 s a simulation. That is more than 500,000×
-   fewer simulations; it still has to be shown on a real circuit.
+   fewer simulations. Race task 4 showed it on SKY130 with ngspice: 12,120
+   to 12,620 simulations for the five corners, every estimate within 8.5 %
+   of a reference computed apart, where plain Monte Carlo would need about
+   44 billion (computed; `benchmark/REPORT.md` section 11).
 
 The target: a geometric mean of at least 200× over the task race below,
 against an agent on virtuoso-bridge-lite with the same model, and the right
@@ -166,7 +169,17 @@ and no NDA material: everything runs against the stand-in Virtuoso
    by hand and 17.4 s as a mission, virtuoso-bridge-lite 22.6 s; tool calls
    2 as a mission against 58 by hand and 76 through either competitor. It
    found and fixed a mission's round timing and a five-round-trip SFTP
-   read. Left: task 4, task 5 with nothing but the VNC desktop (Bifrost
+   read. Task 4 raced the same day (`benchmark/tasks/yield_race.py`,
+   section 11): the 5T OTA's offset, a failure rate of about 3e-7 at the
+   worst of five corners, estimated by importance sampling through Bifrost
+   as a high-sigma mission and by hand and through both competitors (each
+   given the mission's estimator), against a reference computed apart by
+   line sampling. All 40 runs right, every estimate within 8.5 %; over a
+   20 ms round trip skillbridge 11.4 s, Bifrost 14.7 s as a mission (its
+   rounds waited 0.3 s each to be read) and 24.6 s by hand,
+   virtuoso-bridge-lite 17.0 s; tool calls 2 against 182 and 52. It found
+   and fixed the mission's look time when rounds change size (158 s against
+   about 10 s). Left: task 5 with nothing but the VNC desktop (Bifrost
    typing into the CIW: the rig needs a CIW), and the live mode.
 2. **Pipelining in the relay client** (`server/src/bifrost_mcp/relay.py`).
    `SkillRelay.call_many` is built (2026-12-06): it sends independent calls

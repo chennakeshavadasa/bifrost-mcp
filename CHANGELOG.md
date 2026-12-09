@@ -25,7 +25,12 @@ placed earlier that day).
   `mission_status`, `mission_continue` and `mission_stop`. With the same
   seed and no corners it estimates exactly what `high_sigma_start` stepped
   by hand does (`tests/test_mission_tools.py`); tested on formulas with
-  exact answers, not yet on a simulator. `docs/missions.md`. 150 tools.
+  exact answers, then raced on SKY130 with ngspice: a 5-sigma failure rate
+  at 5 corners through Bifrost as a mission and by hand and through
+  virtuoso-bridge-lite and skillbridge, against a reference computed by
+  another method (`benchmark/tasks/yield_race.py`,
+  `benchmark/yield/sky130_offset.py`, `benchmark/REPORT.md` section 11).
+  `docs/missions.md`. 150 tools.
 - **Missions (ROADMAP layer 3).** `mission_start` hands over a whole sizing
   job, with the arguments and fences of `bo_start` (or `optimise_start`, as
   `method="pattern"`) plus a budget of simulations and minutes, and, if

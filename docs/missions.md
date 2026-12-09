@@ -60,20 +60,28 @@ never read as this round's. `mission_status` shows the last round's files, so
 
 Each look at a round reads its log over the channel, so a mission that looks
 too often spends the channel, and one that looks too late leaves a finished
-round waiting. The mission times its rounds: from the sizing rounds that did
-not wait for a licence it learns how long a simulation takes, first looks at
-a round when 0.9 of the time it expects has gone, then after a tenth of that
-time, each gap 1.5 times the one before. Until it has timed a round, and for
-the corner run, it first looks after 0.25 s. A round found finished at its
-first look took at most that long, maybe far less, so that time can lower the
-estimate but never raise it, and the next round is first looked at no later
-than 1.5 times it (the gaps after it likewise). That matters when rounds
-change size, as a high-sigma mission's do: timed from a round of 5 read at
-the shortest wait, each of the next 250 runs seemed as slow, and the round
-was read seconds after it ended. Every wait is at least four times as long as
-the last look took, so looking takes at most a fifth of the channel's time,
-and at most 60 s. (`mission.py`, the `POLL_*` constants;
-`tests/test_mission.py` checks each rule.)
+round waiting. The mission times its rounds (those that did not wait for a
+licence) and first looks at a round when 0.9 of the time it expects has
+gone, then after a tenth of that time, each gap 1.5 times the one before.
+Until it has timed a round, and for the corner run, it first looks after
+0.25 s.
+
+What it expects is the short end of what the round can take. A round's time
+grows with its runs, but not in proportion: part of it is fixed (OCEAN
+starting, the netlist, the models loading). So a round bigger than the last
+one timed takes at least as long as that one, and at most that time scaled to
+its runs; a smaller one at most as long, and at least its share. The mission
+expects the shorter of the two and backs off from there. That matters when
+rounds change size, as a high-sigma mission's do (a few dozen exploring runs,
+a handful in each search round, then 250 samples a corner): scaled up from a
+10-run search round of 0.2 s, mostly fixed, a 1,250-run round of 0.67 s
+seemed to need 25 s, and race task 4 found each such round waiting up to 23 s
+to be read. A round found finished at its first look took at most that long,
+maybe far less, so that time can lower the estimate but never raise it.
+Every wait is at least four times as long as the last look took, so looking
+takes at most a fifth of the channel's time, and at most 60 s. (`mission.py`,
+`Mission._expected` and the `POLL_*` constants; `tests/test_mission.py`
+checks each rule.)
 
 ## Checkpoints: where it stops and asks
 
@@ -241,14 +249,32 @@ trip a mission took 17.4 s against 15.8 s stepped by hand with a perfect wait,
 its rounds waiting 250 ms each to be read. No model ran: the tool calls are
 counted, not timed.
 
-High-sigma missions have been run only on formulas whose failure rates are
-known exactly (`tests/test_mission.py`, `tests/test_mission_tools.py`), not
-yet on a simulator.
+High-sigma missions were first run on formulas whose failure rates are
+known exactly (`tests/test_mission.py`, `tests/test_mission_tools.py`), then
+in race task 4 on SKY130 with ngspice (`benchmark/tasks/yield_race.py`,
+section 11 of the report): the 5T OTA's offset under four threshold shifts
+(with an assumed mismatch constant), at five corners, the worst failing
+about 3 times in ten million. A reference was computed apart, by line
+sampling. Over five seeds the mission simulated the same points as
+`high_sigma_start` stepped by hand a corner at a time, and as the same
+rounds through virtuoso-bridge-lite and skillbridge; every estimate was
+within 8.5 % of the reference and every 95 % interval held it. Over a 20 ms
+round trip the mission took a median 14.7 s, against 24.6 s by hand, 17.0 s
+through virtuoso-bridge-lite and 11.4 s through skillbridge, with 2 tool
+calls against 182 and 52. Its rounds waited 0.3 s each to be read: after a
+look finds a round still running, the next waits at least four times as
+long as that look took, while the other lanes read each round the moment it
+ended. The race's first run found the look time wrong when rounds change
+size (above): the mission took 158 s against about 10 s.
+
+![Five 5-sigma estimates through each tool](../benchmark/figures/yield_race.svg)
 
 ## What is not done yet
 
-- High-sigma missions have not run on a simulator yet; race task 4 (a
-  5-sigma failure rate at 5 corners on SKY130) is to measure them.
+- A look reads a round's log over the channel, and the looks are spaced so
+  that looking takes at most a fifth of it. A look that waited on the box
+  for the round to end would read it within about a round trip of its end
+  (in race task 4 over 20 ms, rounds waited 0.3 s each).
 - A mission's rounds run on one machine; spreading them over the farm's is
   next.
 - `ag_runOcean`, which a mission uses to start each round, has run only
