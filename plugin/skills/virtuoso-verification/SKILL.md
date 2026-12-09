@@ -119,8 +119,12 @@ its evidence. Both are marked as theirs in the audit report.
 Plain Monte Carlo cannot reach a 6-sigma failure rate. When the designer needs
 that tail (a comparator offset, a read margin), `/bf-high-sigma` estimates it
 by importance sampling (`high_sigma_start`, then `high_sigma_step` each round,
-`high_sigma_status` for where it stands): a few thousand runs. **An estimate,
-not a bound**: quote it with its 95 % interval, the regions sampled and the
+`high_sigma_status` for where it stands): a few thousand runs. Or hand the
+rounds over: `high_sigma_mission` takes the same plus a budget and, for the
+rate at several corners, `corners` (one estimate per corner, all in the same
+rounds), runs every round on the server and stops at checkpoints to ask;
+follow it with `mission_status(name, wait_s=600)`. **An estimate, not a
+bound**: quote it with its 95 % interval, the regions sampled and the
 assumptions it lists. The default yield statement stays
 `summarise_monte_carlo`'s bound.
 

@@ -2,8 +2,9 @@
 
 The box is a dict of files. Starting OCEAN on a script simulates it at once:
 every run in the script is answered from the smooth plant of the optimiser's
-tests, the table is written where the script says, and the log ends in
-AG_OCEAN_DONE, so each round reads back exactly as a real one would.
+tests (a high-sigma run, from a plane in its variation whose failure rate is
+known exactly), the table is written where the script says, and the log ends
+in AG_OCEAN_DONE, so each round reads back exactly as a real one would.
 """
 
 from __future__ import annotations
@@ -15,9 +16,11 @@ import threading
 import time
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
-
 from bifrost_mcp.ciw import SkillResult
+from test_highsigma import VARS as HS_VARS
+from test_highsigma import A, phi_tail
 from test_optimiser import AC, MEASURES, ROLES, VARS, plant
 
 SPEC = {"dc_gain_db": {"min": 50}, "ugbw_hz": {"min": 50e6}}
@@ -26,6 +29,9 @@ IMPOSSIBLE = {"dc_gain_db": {"min": 60}, "ugbw_hz": {"min": 50e6}}
 CORNERS = {"processes": {"tt": [["/pdk/models.scs", "tt"]],
                          "ss": [["/pdk/models.scs", "ss"]]}, "temps": [27]}
 BLOCK = "agent_scratch/ota"
+#: A high-sigma run's gain is 60 - 5 * scale * a.xi dB at its process corner,
+#: so it fails the spec below 35 dB once a.xi > 5 / scale: Phi(-5 / scale).
+HS_SPEC = {"dc_gain_db": {"min": 35}}
 
 RUN_RE = re.compile(r'agRun\( agPort "([^"]+)" "([^"]*)" \)')
 TABLE_RE = re.compile(r'agTable = simplifyFilename\( "([^"]+)" \)')
@@ -44,6 +50,10 @@ class Box:
         #: From this script on (1 is the first), every log reports trouble.
         self.trouble_from = 0
         self.finish = True
+        #: A high-sigma run's share of the plane's slope, by process corner.
+        self.sigma_scale = {"tt": 1.0, "ss": 1.1}
+        #: Process corners whose runs never produce a number.
+        self.broken: set[str] = set()
 
     def put(self, data: bytes, path: str, **_) -> dict:
         self.files[path] = data.decode()
@@ -61,6 +71,16 @@ class Box:
         lines = [f"AGRES v=1 bench={bench}{tags}"]
         for label, tag_text in RUN_RE.findall(text):
             values = dict(kv.split("=") for kv in tag_text.split())
+            process = values.get("process", "tt")
+            if process in self.broken:
+                lines.append(f"ROW run={label} {tag_text} status=error")
+                continue
+            if "x0" in values:                  # a high-sigma run
+                xi = np.array([float(values[f"x{i}"]) for i in range(3)])
+                gain = 60.0 - 5.0 * self.sigma_scale[process] * float(A @ xi)
+                lines.append(f"ROW run={label} {tag_text} status=ok "
+                             f"dc_gain_db={gain:.9g} ugbw_hz=1e8")
+                continue
             p = plant(float(values["w_in"]), float(values["l_in"]))
             ugbw = p["ugbw_hz"] * self.corner[values.get("process", "tt")]
             lines.append(f"ROW run={label} {tag_text} status=ok "
@@ -83,7 +103,7 @@ def server(tmp_path, monkeypatch):
 
     journal = Journal(tmp_path / "j.jsonl")
     for attr, value in (("journal", journal), ("benches", {}), ("surrogates", {}),
-                        ("bayes", {}), ("missions", {})):
+                        ("bayes", {}), ("high_sigma", {}), ("missions", {})):
         monkeypatch.setattr(srv.SESSION, attr, value)
     box = Box()
     monkeypatch.setattr(srv.SESSION, "put_remote", box.put)
@@ -367,8 +387,8 @@ def test_status_lists_waits_and_refuses(server) -> None:
     start(server, spec=IMPOSSIBLE, budget={"sims": 8})
     wait(server)
     listed = json.loads(asyncio.run(server.mission_status()))["missions"]
-    assert listed == [{"name": "m1", "state": "checkpoint", "stage": "sizing",
-                       "question": "budget"}]
+    assert listed == [{"name": "m1", "kind": "sizing", "state": "checkpoint",
+                       "stage": "sizing", "question": "budget"}]
     assert asyncio.run(server.mission_status("m1", wait_s="soon")).startswith(
         "[bad_input]")
     st = json.loads(asyncio.run(server.mission_status("m1", events=0)))
@@ -392,3 +412,109 @@ def test_a_waiting_status_answers_as_soon_as_the_mission_stops(server) -> None:
     timer.join()
     assert out["state"] == "stopped"
     assert took < 0.8, f"answered {took:.2f} s after the call, 0.3 s after the stop"
+
+
+# ------------------------------------------------------ high-sigma missions
+def start_hs(server, name="y1", **kw) -> str:
+    args = {"name": name, "bench_cell": "ota_tb_ideal", "analyses": AC,
+            "measures": MEASURES, "variations": HS_VARS, "spec": HS_SPEC,
+            "block": BLOCK, "confirm": True}
+    args.update(kw)
+    return server.high_sigma_mission(**args)
+
+
+def test_a_high_sigma_mission_estimates_what_the_steps_by_hand_do(server) -> None:
+    """Two calls, and the estimate high_sigma_start, run_ocean and
+    high_sigma_step give by hand with the same seed."""
+    server.clear()
+    first = json.loads(start_hs(server))
+    assert first["kind"] == "yield" and first["method"] == "high_sigma"
+    final = wait(server, "y1", wait_s=120)
+    assert final["state"] == "done" and final["outcome"] == "estimate", final["reason"]
+    assert final["next"].startswith("an estimate, not a bound")
+    result = final["result"]
+    lo, hi = result["ci95"]
+    assert lo <= phi_tail(5.0) <= hi
+    assert len(server.box.started) == final["spent"]["rounds"]   # one script a round
+
+    calls = 1
+    out = json.loads(server.high_sigma_start("h1", "ota_tb_ideal", AC, MEASURES,
+                                             HS_VARS, HS_SPEC, BLOCK))
+    while "script" in out:
+        server.run_ocean(out["script"], confirm=True)
+        out = json.loads(server.high_sigma_step("h1"))
+        calls += 2
+    assert out["done"] and calls == 1 + 2 * final["spent"]["rounds"]
+    assert out["failure_probability"] == result["failure_probability"]
+    assert out["simulations"] == result["simulations"] == final["spent"]["sims"]
+    kinds = [json.loads(line) for line in server.SESSION.journal.tail(4000)]
+    assert any(k.get("kind") == "high_sigma_mission" and k["budget"]["sims"] == 3000
+               for k in kinds)
+
+
+def test_a_high_sigma_mission_at_corners_runs_each_at_its_own(server) -> None:
+    server.clear()
+    start_hs(server, corners=CORNERS)
+    final = wait(server, "y1", wait_s=120)
+    assert final["outcome"] == "estimate", final["reason"]
+    per = final["result"]["conditions"]
+    assert set(per) == {"tt_27C_vnom", "ss_27C_vnom"}
+    for label, scale in (("tt_27C_vnom", 1.0), ("ss_27C_vnom", 1.1)):
+        lo, hi = per[label]["ci95"]
+        assert lo <= phi_tail(5.0 / scale) <= hi, label
+    assert final["result"]["worst"]["condition"] == "ss_27C_vnom"
+    # One script a round, every run at its own corner's models.
+    assert len(server.box.started) == final["spent"]["rounds"]
+    script = server.box.files[server.box.started[0]]
+    runs = RUN_RE.findall(script)
+    assert {lbl.split("_h")[0] for lbl, _ in runs} == set(per)
+    for label, tags in runs:
+        process = label.split("_")[0]
+        assert f"process={process}" in tags and "temp=27" in tags
+    assert '"ss"' in script and '"tt"' in script
+
+
+def test_a_corner_whose_runs_never_give_a_number_asks_about_it(server) -> None:
+    server.clear()
+    server.box.broken = {"ss"}
+    start_hs(server, corners=CORNERS)
+    st = wait(server, "y1", wait_s=120)
+    assert st["state"] == "checkpoint" and st["question"]["why"] == "failing"
+    assert "no run at ss_27C_vnom produced a number" in st["question"]["text"]
+    assert st["estimates_so_far"]["ss_27C_vnom"]["simulations"] == 0
+    server.box.broken = set()
+    json.loads(server.mission_continue("y1", confirm=True))
+    assert wait(server, "y1", wait_s=120)["outcome"] == "estimate"
+
+
+def test_a_spent_high_sigma_budget_waits_for_the_designer(server) -> None:
+    server.clear()
+    start_hs(server, budget={"sims": 560}, target=0.01)
+    st = wait(server, "y1", wait_s=120)
+    assert st["state"] == "checkpoint" and st["question"]["why"] == "budget"
+    so_far = st["estimate_so_far"]
+    assert st["spent"]["sims"] == so_far["simulations"] == 560 and so_far["samples"] >= 500
+    assert "mission_continue" in st["next"]
+    out = json.loads(server.mission_stop("y1"))
+    assert out["state"] == "stopped" and out["result"]["verdict"]
+
+
+def test_the_fences_of_a_high_sigma_mission_hold(server, monkeypatch) -> None:
+    out = start_hs(server)
+    assert out.startswith("[refused]") and "block-alone" in out
+    server.clear()
+    assert start_hs(server, variations={}).startswith("[bad_input]")
+    assert start_hs(server, spec={"psrr_db": {"min": 60}}).startswith(
+        "[bad_input] not measured")
+    assert start_hs(server, budget={"sims": 100}).startswith(
+        "[bad_input] budget sims: from 560")
+    assert start_hs(server, target=1.5).startswith("[bad_input]")
+    assert start_hs(server, corners=CORNERS, temp=27).startswith(
+        "[bad_input] give corners, or temp")
+    assert start_hs(server, corners={"temps": [27]}).startswith("[bad_input] corners")
+    assert start_hs(server, licence_wait_minutes=0).startswith("[bad_input]")
+    monkeypatch.setattr(server.SESSION.cfg.safety, "confirm_writes", True)
+    assert start_hs(server, confirm=False).startswith("[policy]")
+    monkeypatch.setattr(server.SESSION.cfg.safety, "dry_run", True)
+    assert start_hs(server).startswith("[refused] dry run")
+    assert server.box.started == [] and server.SESSION.missions == {}

@@ -152,6 +152,7 @@ NOT_TOOLS = frozenset({
     "design_changes", "failing_spec",  # fields of a regression result
     "noise_pct",  # an argument of check_regression
     "structure_held", "still_to_do",  # fields of a migration result
+    "simulations_dropped",  # a field of a high-sigma result
     "agent_scratch", "asymmetric_loading", "bandwidth_3db_hz", "bulk_tie",
     "dc_gain_db", "diff_pair_mismatch", "floating_gate", "gain_margin_db",
     "min_length_analog", "mirror_ratio_awkward", "mirror_unit_mismatch",

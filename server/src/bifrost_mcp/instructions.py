@@ -71,6 +71,8 @@ THE FLOW: DESIGN DOWN, VERIFY UP
   invent one. In context: the real tier, then pvt_script and
   summarise_corners, then monte_carlo_script and summarise_monte_carlo. Model
   files are the designer's; ask for them. Quote a yield's lower bound.
+  A rare failure (5 to 7 sigma) is an estimate, never a bound: high_sigma_start,
+  or high_sigma_mission to hand its rounds over, one estimate per corner.
   Several machines: farm_hosts(probe=true), farm_plan (sized by the licences
   free now, less some left for the team), farm_run(confirm=true),
   farm_status, farm_collect. Every corner row names the host that ran it.

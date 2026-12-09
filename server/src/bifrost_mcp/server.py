@@ -3958,8 +3958,11 @@ class _OceanRounds:
     same name left behind, already ending in AG_OCEAN_DONE, is never read as
     this round's."""
 
-    def __init__(self, name: str, entry: dict, corners: list[Run] | None) -> None:
+    def __init__(self, name: str, entry: dict, corners: list[Run] | None,
+                 conditions: list[Run] | None = None) -> None:
         self.name, self.entry, self.corners = name, entry, corners
+        #: A high-sigma mission's corners: each candidate runs at its own.
+        self.conditions = {r.label: r for r in conditions or []}
         self.base = f"{SESSION.cfg.remote.home}/sim/{entry['bench'].cell}"
         self.tag = secrets.token_hex(2)
         self.last: dict | None = None
@@ -3985,11 +3988,18 @@ class _OceanRounds:
         self.last = files
         return files
 
-    def submit(self, label: str, candidates: list) -> dict:
+    def _run(self, cand) -> Run:
         e, bench = self.entry, self.entry["bench"]
-        runs = [Run(c.label, temp=e["temp"], model_files=e["model_files"],
-                    desvars={**bench.supply_variables, **c.values},
-                    fixed=bench.fixed_variables) for c in candidates]
+        corner = self.conditions.get(getattr(cand, "corner", ""))
+        if corner is not None:
+            return dataclasses.replace(corner, label=cand.label,
+                                       desvars={**corner.desvars, **cand.values})
+        return Run(cand.label, temp=e["temp"], model_files=e["model_files"],
+                   desvars={**bench.supply_variables, **cand.values},
+                   fixed=bench.fixed_variables)
+
+    def submit(self, label: str, candidates: list) -> dict:
+        runs = [self._run(c) for c in candidates]
         return self._start(label, runs, f"mission {self.name}, {label}")
 
     def submit_verify(self, label: str, values: dict[str, float]) -> dict:
@@ -4053,6 +4063,11 @@ def _mission_next(m: mission.Mission) -> str:
                 f"more_sims=..., more_minutes=..., confirm=true) or mission_stop({name})")
     if m.state == "done" and m.outcome == "proposal":
         return _OPT_DONE
+    if m.state == "done" and m.outcome == "estimate":
+        return _HS_DONE
+    if m.state == "done" and m.engine.kind == "yield":
+        return ("put the question to the designer: each verdict in result says why "
+                "there is no estimate to quote there")
     if m.state == "done":
         return "put the question to the designer: the bounds, the spec or a corner needs them"
     if m.state == "failed":
@@ -4156,6 +4171,94 @@ def mission_start(name: str, bench_cell: str, analyses: dict, measures: list[dic
 
 @mcp.tool()
 @guarded
+def high_sigma_mission(name: str, bench_cell: str, analyses: dict, measures: list[dict],
+                       variations: dict, spec: dict, block: str,
+                       corners: dict | None = None, budget: dict | None = None,
+                       batch: int = 250, target: float = 0.1, seed: int = 0,
+                       temp: float | None = None,
+                       model_files: list[list[str]] | None = None,
+                       licence_wait_minutes: float = 10.0, confirm: bool = False) -> str:
+    """Hand over a whole high-sigma estimate: the server runs every round itself.
+
+    Takes what high_sigma_start takes, with the same fences: refused unless
+    the ledger has the block cleared through block_alone. corners, as in
+    mission_start ({"processes": {"ss": [[model file, "ss"]], ...},
+    "temps": [-40, 125]}, with supply_tolerance or supply_values and
+    max_runs), make one estimate per corner, at most 20, all in the same
+    rounds: one script a round. Without corners it estimates at temp and
+    model_files. budget: {"sims", "minutes"} for the whole mission; by
+    default 3,000 simulations a corner, at least each corner's exploring
+    runs and 500 samples, at most 100,000. confirm=true: it starts
+    simulations on its own.
+
+    Returns at once. Like mission_start it stops at checkpoints to ask (the
+    budget spent before every interval is within target; two rounds in a
+    row in which a corner's runs gave no number; a long licence wait) and
+    ends in an estimate, labelled one, with its interval, sigma equivalent
+    and assumptions (the worst corner first), or a question. A round in
+    which no run of a corner produced a number is dropped, not counted as
+    failures. Nothing is written to the design. Then mission_status(name,
+    wait_s=600).
+    """
+    try:
+        wait = mission.number(licence_wait_minutes, "licence_wait_minutes")
+        if not 0 < wait <= mission.MAX_MINUTES:
+            raise mission.MissionError("licence_wait_minutes: above 0, at most "
+                                       f"{mission.MAX_MINUTES:.0f}")
+        variations_ = highsigma.make_variations(variations)
+    except (highsigma.HighSigmaError, mission.MissionError) as exc:
+        return f"[bad_input] {exc}"
+    if corners is not None and (temp is not None or model_files):
+        return ("[bad_input] give corners, or temp and model_files, not both: each "
+                "corner has its own temperature and models")
+    entry = _learning_setup(name, bench_cell, analyses, measures, spec, block, [],
+                            [v.name for v in variations_], "a high-sigma estimate")
+    if isinstance(entry, str):
+        return entry
+    current = SESSION.missions.get(name)
+    if current is not None and current.state not in mission.ENDED:
+        return (f"[refused] mission {name} is {current.state}: mission_stop it first, "
+                "or use another name")
+    corner_runs = None
+    if corners is not None:
+        try:
+            corner_runs = _mission_corners(corners, entry["bench"])
+        except (OceanError, TypeError, ValueError) as exc:
+            return f"[bad_input] corners: {exc}"
+    try:
+        engine = mission.make_estimating(
+            name=name, bench=bench_cell, variations=variations, spec=spec,
+            conditions=[r.label for r in corner_runs] if corner_runs else None,
+            batch=max(50, min(int(batch), 500)), target=float(target), seed=int(seed))
+        budget_ = mission.estimate_budget(budget, engine)
+    except (mission.MissionError, TypeError, ValueError) as exc:
+        return f"[bad_input] {exc}"
+    if SESSION.guard.dry_run:
+        return "[refused] dry run is on: a mission's simulations would not run"
+    SESSION.guard.vet_confirm(confirm, "a high-sigma mission, which starts simulations "
+                              "on its own,")
+    _reference_pdk(model_files, "the simulator reads these models each round of a "
+                   "mission", "high_sigma_mission")
+    for corner, files in ((corners or {}).get("processes") or {}).items():
+        _reference_pdk(files, f"the simulator reads these models at the {corner} corner",
+                       "high_sigma_mission")
+    entry.update(temp=temp, model_files=[tuple(m) for m in (model_files or [])])
+    m = mission.Mission(name, engine, spec, budget_,
+                        _OceanRounds(name, entry, None, conditions=corner_runs),
+                        licence_wait_minutes=wait, on_event=_mission_event)
+    SESSION.missions[name] = m
+    SESSION.journal.record("high_sigma_mission", name=name, bench=bench_cell, block=block,
+                           variations=variations, spec=spec, budget=budget_.as_dict(),
+                           batch=engine.jobs[next(iter(engine.jobs))].batch,
+                           target=float(target), seed=int(seed),
+                           corners=[r.label for r in corner_runs] if corner_runs else None)
+    m.start()
+    mission.launch(m)
+    return _dump(_mission_view(m, events=1))
+
+
+@mcp.tool()
+@guarded
 async def mission_status(name: str = "", wait_s: float = 0.0, events: int = 10,
                          ctx: Context | None = None) -> str:
     """Where a mission stands; without a name, every mission in one line each.
@@ -4166,7 +4269,7 @@ async def mission_status(name: str = "", wait_s: float = 0.0, events: int = 10,
     """
     if not name:
         return _dump({"missions": [
-            {"name": m.name, "state": m.state, "stage": m.stage,
+            {"name": m.name, "kind": m.engine.kind, "state": m.state, "stage": m.stage,
              **({"question": m.question["why"]} if m.question else {})}
             for m in list(SESSION.missions.values())]})
     m = SESSION.missions.get(name)
@@ -4198,8 +4301,9 @@ def mission_continue(name: str, more_sims: int = 0, more_minutes: float = 0.0,
     """Go on from a checkpoint, with more budget if the designer gives it.
 
     At a budget checkpoint give more_sims or more_minutes (a mission's limits
-    still hold: 400 simulations, 1440 minutes). At a licence checkpoint it
-    waits again; at a failing one it runs the next round.
+    still hold: 400 simulations for sizing, 100,000 for high-sigma, and 1440
+    minutes). At a licence checkpoint it waits again; at a failing one it
+    runs the next round.
     """
     m = SESSION.missions.get(name)
     if m is None:
