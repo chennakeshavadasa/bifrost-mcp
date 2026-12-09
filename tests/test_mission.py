@@ -189,12 +189,80 @@ def test_minutes_count_only_while_running() -> None:
     m = new(runner, spec=IMPOSSIBLE, minutes=10, clock=clock)
     m.drive()
     out = m.status()
+    spent = out["spent"]["minutes"]
     assert out["state"] == "checkpoint" and out["question"]["why"] == "budget"
-    assert out["spent"]["rounds"] == 2 and out["spent"]["minutes"] == pytest.approx(12)
+    assert out["spent"]["rounds"] == 2 and 12 <= spent < 14    # two rounds, and the looks
     clock.t += 3600                                   # the designer took an hour
-    assert m.status()["spent"]["minutes"] == pytest.approx(12)
+    assert m.status()["spent"]["minutes"] == spent
     m.resume(more_minutes=30)
-    assert m.status()["spent"]["minutes"] == pytest.approx(12)
+    assert m.status()["spent"]["minutes"] == pytest.approx(spent)
+
+
+class TimedRunner(FakeRunner):
+    """Each run takes RUN_S of the clock, after the round starts and after any
+    licence queue (QUEUE_S, by round number); a look at a round costs LOOK_S."""
+
+    def __init__(self, clock: Clock, run_s: float, look_s: float = 0.0,
+                 queue_s: dict[int, float] | None = None, **kw) -> None:
+        super().__init__(clock=clock, **kw)
+        self.run_s, self.look_s, self.queue_s = run_s, look_s, queue_s or {}
+        self.looks: list[tuple[int, float, float, bool]] = []
+
+    def submit(self, label, candidates):
+        handle = super().submit(label, candidates)
+        handle["start"] = self.clock.t
+        handle["queued_until"] = self.clock.t + self.queue_s.get(handle["n"], 0.0)
+        handle["ends"] = handle["queued_until"] + self.run_s * len(handle["cands"])
+        return handle
+
+    def poll(self, handle):
+        began = self.clock.t
+        self.clock.t += self.look_s
+        done = self.clock.t >= handle["ends"]
+        self.looks.append((handle["n"], began, self.clock.t, done))
+        if self.clock.t < handle["queued_until"]:
+            return Poll(False, waiting_for_licence=True)
+        return Poll(done)
+
+
+def test_a_timed_round_is_read_as_it_ends() -> None:
+    """The first round is looked at early and often; from the second on, the
+    mission knows how long a run takes and looks just before the end."""
+    clock = Clock()
+    runner = TimedRunner(clock, run_s=10.0)
+    m = new(runner, sims=24, clock=clock)
+    m.drive()
+    assert m.status()["state"] == "done"
+    for handle in runner.rounds:
+        looks = [lk for lk in runner.looks if lk[0] == handle["n"]]
+        assert looks[-1][3] and not any(lk[3] for lk in looks[:-1])
+        late = looks[-1][2] - handle["ends"]
+        took = handle["ends"] - handle["start"]
+        if handle["n"] == 1:
+            assert looks[0][1] - handle["start"] == pytest.approx(mission.POLL_FIRST_S)
+            continue
+        assert len(looks) <= 3 and 0 <= late <= 0.2 * took, (handle["n"], looks)
+
+
+def test_looks_never_take_more_than_a_fifth_of_the_channel() -> None:
+    """A look that costs more than the runs (a slow channel) spaces the looks."""
+    clock = Clock()
+    runner = TimedRunner(clock, run_s=0.5, look_s=3.0)
+    m = new(runner, sims=16, clock=clock)
+    m.drive()
+    gaps = [b[1] - a[2] for a, b in zip(runner.looks, runner.looks[1:])]
+    assert gaps and min(gaps) >= mission.POLL_COST_SHARE * 3.0 - 1e-9
+
+
+def test_a_round_that_queued_for_a_licence_does_not_time_the_runs() -> None:
+    clock = Clock()
+    runner = TimedRunner(clock, run_s=10.0, queue_s={2: 600.0})
+    m = new(runner, sims=16, clock=clock, licence_wait_minutes=60)
+    m.drive()
+    assert m.status()["state"] == "done" and len(runner.rounds) >= 3
+    third = [lk for lk in runner.looks if lk[0] == 3]
+    # Timed by round 1, not by round 2's queue: round 3 is read on time.
+    assert third[-1][2] - runner.rounds[2]["ends"] <= 0.2 * 10.0 * 4
 
 
 @pytest.mark.parametrize("budget, message", [

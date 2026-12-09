@@ -35,6 +35,12 @@ finish but is not read. A round is never cut short: it is one script, so the
 pattern search's last round can pass the budget by up to one round. The time
 budget is checked between rounds.
 
+A round in flight is looked at on a schedule timed by the rounds before it:
+the mission learns how long a simulation takes, looks first just before the
+round should end, then a little later each time. A look is never due sooner
+than four times what the last one took, so reading a log never takes more
+than a fifth of the channel's time.
+
 Everything here is plain logic. The simulations go through the
 :class:`Runner` a mission is given, the only part that knows about OCEAN,
 Virtuoso or a channel; that is what lets the tests and the benchmark drive a
@@ -64,10 +70,18 @@ FAILED_ROUNDS = 2
 #: The pattern search's own round limit, out of the way: the mission's budget
 #: is what stops it.
 PATTERN_ROUNDS = 400
-#: Following a round in flight: the first wait, the longest, how fast it grows.
-POLL_FIRST_S = 2.0
-POLL_MAX_S = 60.0
+#: Following a round in flight. With nothing timed yet, the first look comes
+#: POLL_FIRST_S after the start; once a round has been timed, at POLL_EARLY of
+#: the time the round should take, then every POLL_GAP of it, each gap
+#: POLL_GROWTH times the last. No wait is longer than POLL_MAX_S, and none
+#: shorter than POLL_MIN_S or POLL_COST_SHARE times what the last look cost.
+POLL_FIRST_S = 0.25
+POLL_EARLY = 0.9
+POLL_GAP = 0.1
 POLL_GROWTH = 1.5
+POLL_MIN_S = 0.05
+POLL_MAX_S = 60.0
+POLL_COST_SHARE = 4.0
 #: Reads of a round's log that fail in a row before the mission gives up.
 LOG_FAILURES = 10
 EVENTS_KEPT = 200
@@ -258,6 +272,10 @@ class Mission:
         self.inflight: dict | None = None
         #: What the last log that reported trouble said, for the question.
         self.last_trouble = ""
+        #: Seconds a simulation took in the last sizing round (None until one
+        #: is timed), and what the last look at a round cost.
+        self.per_run_s: float | None = None
+        self.poll_cost_s = 0.0
         self._created = clock()
         self._spent_s = 0.0
         self._since: float | None = None
@@ -359,10 +377,7 @@ class Mission:
         self.rounds += 1
         label = f"m_{self.name}_{self.rounds}"
         handle = self.runner.submit(label, cands)
-        self.inflight = {"kind": "size", "label": label, "handle": handle,
-                         "candidates": cands, "started": self.clock(),
-                         "licence_since": None, "read_failures": 0,
-                         "interval": POLL_FIRST_S}
+        self.inflight = self._flight("size", label, handle, cands)
         self._event("round", f"round {self.rounds}: {len(cands)} simulations started",
                     round=self.rounds, label=label, runs=len(cands))
         return True
@@ -415,15 +430,37 @@ class Mission:
         best = self.sizing.best
         label = f"m_{self.name}_verify"
         handle = self.runner.submit_verify(label, dict(best.values))
-        self.inflight = {"kind": "verify", "label": label, "handle": handle,
-                         "candidates": [], "started": self.clock(),
-                         "licence_since": None, "read_failures": 0,
-                         "interval": POLL_FIRST_S}
+        self.inflight = self._flight("verify", label, handle, [])
         self._event("verify", "the best point at every corner: started", label=label)
         return True
 
+    def _flight(self, kind: str, label: str, handle: Any, cands: list) -> dict:
+        """A round just started, and when to look at it first."""
+        first, gap = self._schedule(len(cands))
+        now = self.clock()
+        return {"kind": kind, "label": label, "handle": handle, "candidates": cands,
+                "started": now, "due": now + first, "interval": gap, "polls": 0,
+                "licence_since": None, "queued": False, "read_failures": 0}
+
+    def _schedule(self, runs: int) -> tuple[float, float]:
+        """The first look at a round of RUNS simulations, and the gap after it."""
+        if self.per_run_s is None or not runs:
+            first = gap = POLL_FIRST_S
+        else:
+            expected = self.per_run_s * runs
+            first, gap = POLL_EARLY * expected, POLL_GAP * expected
+        return self._bounded(first), self._bounded(gap)
+
+    def _bounded(self, wait: float) -> float:
+        return min(max(wait, POLL_MIN_S, POLL_COST_SHARE * self.poll_cost_s), POLL_MAX_S)
+
     def _follow(self) -> bool:
         f = self.inflight
+        wait = f["due"] - self.clock()
+        if wait > 0:
+            self.sleep(wait)
+            return True                     # the next step looks, or sees a stop
+        looked = self.clock()
         try:
             poll = self.runner.poll(f["handle"])
             f["read_failures"] = 0
@@ -433,9 +470,12 @@ class Mission:
                 raise MissionError(f"the log of {f['label']} could not be read "
                                    f"{LOG_FAILURES} times in a row: {exc}") from exc
             poll = Poll(finished=False)
+        self.poll_cost_s = max(0.0, self.clock() - looked)
+        f["polls"] += 1
         if not poll.finished:
             now = self.clock()
             if poll.waiting_for_licence:
+                f["queued"] = True
                 f["licence_since"] = f["licence_since"] if f["licence_since"] is not None else now
                 if now - f["licence_since"] >= self.licence_wait_minutes * 60:
                     f["licence_since"] = None
@@ -446,9 +486,12 @@ class Mission:
                     return False
             else:
                 f["licence_since"] = None
-            self.sleep(f["interval"])
-            f["interval"] = min(f["interval"] * POLL_GROWTH, POLL_MAX_S)
+            f["due"] = now + f["interval"]
+            f["interval"] = self._bounded(f["interval"] * POLL_GROWTH)
             return True
+        if f["kind"] == "size" and f["candidates"] and not f["queued"]:
+            # A round that queued for a licence times the queue, not the runs.
+            self.per_run_s = (self.clock() - f["started"]) / len(f["candidates"])
         if f["kind"] == "size":
             return self._took(f, poll)
         return self._verified(f, poll)
@@ -563,6 +606,7 @@ class Mission:
                 out["in_flight"] = {
                     "label": f["label"], "runs": len(f["candidates"]) or None,
                     "for_s": round(self.clock() - f["started"], 1),
+                    "polls": f["polls"],
                     "waiting_for_licence": f["licence_since"] is not None}
             best = s.best
             if best is not None:
