@@ -16,6 +16,7 @@ table says what each part is.
 | The schematic mirror: one cell read again and again over a review | measured, loopback and a 20 ms round trip | a scripted review through Bifrost with the mirror on (the change stamp confirmed and not), every read checked and off, the same for one instance, and through the other two tools; Virtuoso's own reads counted; against a stand-in Virtuoso, not a real one |
 | One-trip transactions: many edits committed in one round trip | measured, loopback and a 20 ms round trip | one transaction of 4, 50 and 200 changes through Bifrost in one call and a change at a time, and the same edits through the other two tools; Virtuoso's saves counted; against a stand-in Virtuoso, not a real one |
 | Missions: a sizing job handed over in one call | measured, SKY130 with ngspice | the class the mission tools run, against the same rounds stepped by hand, for each seed, under the old and the timed look schedule; ngspice called directly, not through Virtuoso and OCEAN |
+| The task race, sizing: the 5T OTA through each tool | measured, loopback and a 20 ms round trip | Bifrost as a mission and by hand against virtuoso-bridge-lite and skillbridge, each round's files and OCEAN start through each tool's own means; SKY130 with ngspice playing OCEAN, against a stand-in Virtuoso, not a real one |
 
 ## 1. Design tasks on SKY130: from a spec to a verified design
 
@@ -928,6 +929,129 @@ queue and no farm. Nothing here has run against a real Virtuoso:
 `ag_runOcean`, which starts a mission's rounds there, has run only against
 the stand-in.
 
+## 10. The task race, sizing: the 5T OTA through each tool
+
+**Question.** The ROADMAP's race task 3: meet the 5T OTA's spec at least
+power. Sizing is a loop of rounds, and on Virtuoso each round is four steps
+on the channel: write an OCEAN script to the EDA host, start OCEAN, read its
+log to see that it ended cleanly, and read its results table; then choose
+the next designs. How long does the job take through Bifrost, stepped by hand
+and as a mission, and through virtuoso-bridge-lite and skillbridge? Where
+does the time go, and how many tool calls does an agent make?
+
+**Setup.** The SKY130 5T OTA of section 1 (its spec, least power), sized by
+Bayesian optimisation from the designer's start with a budget of
+200 simulations in rounds of 4, for seeds 0 to 4; every lane ran
+the same engine (`bayesopt.BayesOpt`) with the same seed. **Bifrost, as a
+mission**: `mission_start`, then `mission_status`, which waits; the mission's
+thread writes each script over SSH, checked by reading it back, starts OCEAN
+with `ag_runOcean` over the SKILL relay, reads the log on its own schedule
+and then the table over SSH. **Bifrost, by hand**: the tools an agent calls,
+`bo_start` and then each round `run_ocean`, `check_sim_log` and `bo_step`,
+over the same channels. **virtuoso-bridge-lite**: its SSH runner's upload and
+download (OpenSSH with ControlMaster, its default) for the files, and
+`execute_skill` through its tunnel and daemon to start OCEAN with
+`system()`, the command `ag_runOcean` runs. **skillbridge** moves no files,
+so each step is a SKILL call through its Workspace: `benchWrite` writes the
+script, `system()` starts OCEAN and `benchFile` reads the log and the table;
+on Virtuoso these would be procedures of the agent's own, loaded first. Both
+competitors were given Bifrost's OCEAN script (`render_script`), its table
+parser and its optimiser, which an agent on either would have to write.
+Every lane but the mission read each log the moment its round ended (the
+harness knew when): a floor no agent reaches. The rig of section 5:
+one SSH server and the stand-in Virtuoso, loopback and 20 ms of round trip
+added by `delay.py`, the lanes' order turned each seed. The EDA host has no
+OCEAN: the stand-in passes each start to the harness, which runs the
+script's runs in ngspice (SKY130, one per core) and writes the table and the
+log's end as OCEAN would. Checked after the clock stopped: every lane
+simulated the same points in the same order, every script arrived as sent,
+every read matched the file on disk, and each proposal, simulated again
+independently (section 1's check: the full model library, four times the AC
+points), met the spec. Tool calls are counted as an agent would make them:
+by hand, `bo_start` and three a round (two if it never reads a log); as a
+mission, `mission_start` and each `mission_status`; through the other two,
+four a round if each step is a call. No model is in the loop. Bifrost
+commit 8b4b045; 2026-12-09 10:11 UTC.
+
+![Sizing the 5T OTA through each tool](figures/design_race.svg)
+
+*Top: median time from the first round to the proposal over 5 seeds,
+through each tool over a 20 ms round trip (Bifrost blue,
+virtuoso-bridge-lite orange, skillbridge green). Middle: of it, the time on
+the channel and, for the mission, the time its rounds waited to be read.
+Bottom: the tool calls an agent makes for the same job. Against a stand-in
+Virtuoso, not a real one; OCEAN played by the harness with ngspice.*
+
+**Reading.** Every lane simulated the same points in the same order in every seed
+(49 to 121 simulations in 10 to 28 rounds: the optimiser stopped when no point
+was expected to improve on the best by a useful amount, before its budget),
+and so proposed the same designs; all 5 proposals met the spec on the
+independent check, their power there +0.1% to +0.8% from the reference of section 1.
+40 of 40 runs were right. Over 20 ms the median time to a proposal was
+17.4 s as a mission, 15.8 s stepping Bifrost by hand, 22.6 s through
+virtuoso-bridge-lite and 12.0 s through skillbridge; skillbridge was the
+fastest. In every lane about 3.4 s of it was ngspice, and most of the rest the
+optimiser fitting its model and choosing each round: 7.5 s of Bifrost's by
+hand, timed inside its tools (451 ms a round against 183 ms of
+simulation). The channel took 94 ms a round through skillbridge, whose
+every step is one SKILL call: a read took 23 ms (about 1 round trip).
+Through Bifrost it took 266 ms a round: its files go over SFTP, a read
+66 ms (about 3 round trips) and a script written and read back to
+check it 110 ms (about 5), and the start over the relay took
+26 ms (about 1). Through virtuoso-bridge-lite it took 665 ms a round:
+a read through its runner 246 ms (about 12 round trips), an upload
+83 ms (about 4) and the start through its daemon 91 ms (about 5). The mission
+looked at a round 1.1 times on average, a look taking 66 ms, and its
+rounds waited 250 ms each to be read: it waits at least
+4 times as long as its last look took before it looks again, so a round
+of about 0.2 s is first seen no sooner than 0.27 s after it started. On
+loopback a proposal took 11.9 s as a mission, 11.3 s by hand, 12.0 s through
+virtuoso-bridge-lite and 10.7 s through skillbridge. The lanes differ most
+in tool calls: an agent makes 2 as a mission, 58
+stepping Bifrost by hand (39 if it never reads a log) and 76 through
+either other tool, each a turn of its model; at an assumed 5 to 10 s a
+turn, 76 turns are 6 to 13 minutes, more than any lane's whole time here.
+
+**Found and fixed.** The race's first run (Bifrost at commit
+53eefd1, 2026-12-09 09:53 UTC) found two things in Bifrost, both fixed
+before this run. A mission timed each round up to the end of the look that
+found it finished, so a look's own time counted as the round's; on rounds
+shorter than about ten looks the estimate climbed to ten looks' time, and
+over 20 ms the rounds waited a median 0.83 s to be read: the mission took
+28.9 s against 18.4 s by hand. And a file read over SSH took five round
+trips (110 ms over 20 ms; a script written and read back, 156 ms): it
+asked the size, read, read once more past the end and waited for the close.
+A round is now timed to the start of that look, and a read takes three
+round trips (CHANGELOG, 2026-12-09).
+
+| Round trip | Tool | Way | Right | Time to a proposal | Simulating | On the channel: steps, time | Looks per round | Waiting to be read | Tool calls | Power | Gap to the reference |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| loopback | Bifrost | as a mission | 5 of 5 | 11.9 s | 3.4 s | 84, 0.21 s | 1.4 | 0.67 s | 2 | 103.5 µW | +0.7% |
+| loopback | Bifrost | by hand | 5 of 5 | 11.3 s | 3.5 s | 76, 0.18 s |  |  | 58 (39 reading no log) | 103.5 µW | +0.7% |
+| loopback | virtuoso-bridge-lite | by hand | 5 of 5 | 12.0 s | 3.6 s | 76, 2.1 s |  |  | 76 | 103.5 µW | +0.7% |
+| loopback | skillbridge | by hand | 5 of 5 | 10.7 s | 3.5 s | 76, 0.12 s |  |  | 76 | 103.5 µW | +0.7% |
+| 20 ms | Bifrost | as a mission | 5 of 5 | 17.4 s | 3.4 s | 77, 5.2 s | 1.1 | 4.6 s | 2 | 103.5 µW | +0.7% |
+| 20 ms | Bifrost | by hand | 5 of 5 | 15.8 s | 3.5 s | 76, 5.0 s |  |  | 58 (39 reading no log) | 103.5 µW | +0.7% |
+| 20 ms | virtuoso-bridge-lite | by hand | 5 of 5 | 22.6 s | 3.4 s | 76, 12.9 s |  |  | 76 | 103.5 µW | +0.7% |
+| 20 ms | skillbridge | by hand | 5 of 5 | 12.0 s | 3.3 s | 76, 1.7 s |  |  | 76 | 103.5 µW | +0.7% |
+
+**What this does not show.** No real Virtuoso and no real OCEAN: the
+stand-in answers the SKILL calls at once and the harness plays OCEAN, so
+Virtuoso's own time to start OCEAN, and OCEAN's to load the design and
+write its results, are not here. A round simulates here in about 0.2 s;
+with Spectre and a real PDK a round takes minutes, where the channel's
+milliseconds and the mission's looks vanish against the simulation and the
+model's turns remain. The by-hand lanes' wait is perfect, which no agent's
+is: it would look at the log with a tool call of its own, or wait too long.
+The other two tools were given Bifrost's script, parser and optimiser, and
+their tool calls assume a call per step; an agent with a Python sandbox
+could instead write the whole loop as one script against either tool's
+Python API, in a few calls, having written those three itself.
+skillbridge's file steps are one SKILL call each to procedures the stand-in
+has and Virtuoso would not until the agent wrote them, and Virtuoso would
+then do the file work in its own process. No model ran: turns are counted,
+not timed. One circuit, one optimiser and one machine.
+
 ## Reproduce
 
 ```
@@ -943,5 +1067,6 @@ taskset -c 0,1 /opt/bench/venv/bin/python benchmark/competitors/bench.py --vbl <
 taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/race.py --vbl <dir> --skillbridge <dir> --key <key>
 taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/mirror.py --vbl <dir> --skillbridge <dir> --key <key>
 taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/transactions.py --vbl <dir> --skillbridge <dir> --key <key>
+taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/design_race.py --vbl <dir> --skillbridge <dir> --key <key>
 python3 benchmark/summarise.py
 ```

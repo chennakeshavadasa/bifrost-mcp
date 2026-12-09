@@ -2725,6 +2725,372 @@ queue and no farm. Nothing here has run against a real Virtuoso:
 the stand-in."""
 
 
+# ------------------------------------------------------------- design race
+#: The sizing race's lanes, in the order the figure and the table show them.
+DR_LANES = ("bifrost_mission", "bifrost_hand", "vbl", "skillbridge")
+#: A round's four steps on the channel, as design_race.py records them.
+DR_STEPS = ("write", "start", "read_log", "read_table")
+
+
+def _dr_far(d: dict) -> int:
+    return max(c["rtt_ms"] for c in d["conditions"])
+
+
+def _dr_rows(d: dict, rtt: int, lane: str) -> list[dict]:
+    return [r for r in d["rows"] if (r["rtt_ms"], r["lane"]) == (rtt, lane)]
+
+
+def _dr_sum(d: dict, rtt: int, lane: str) -> dict | None:
+    return next((s for s in d["summary"] if (s["rtt_ms"], s["lane"]) == (rtt, lane)), None)
+
+
+def _dr_name(d: dict, lane: str) -> tuple[str, str]:
+    return d["lanes"][lane]["tool"], d["lanes"][lane]["way"]
+
+
+def _dr_channel(r: dict) -> float:
+    return sum(v["s"] for v in (r.get("ops") or {}).values())
+
+
+def _dr_steps(r: dict) -> int:
+    return sum(v["n"] for v in (r.get("ops") or {}).values())
+
+
+def _dr_per_round(d: dict, rtt: int, lane: str, f) -> float | None:
+    """``f`` summed over every seed, per round: the seeds' rounds differ, the
+    lanes' do not."""
+    rows = [r for r in _dr_rows(d, rtt, lane) if r["wall_s"] is not None]
+    rounds = sum(r["rounds"] for r in rows)
+    return sum(f(r) for r in rows) / rounds if rounds else None
+
+
+def _dr_power(r: dict) -> float | None:
+    """The proposal's power as the loop measured it, from the row: the
+    harness's summary rounds it to four decimal places of a watt."""
+    return ((r.get("best") or {}).get("metrics") or {}).get("power_w")
+
+
+def _dr_med(d: dict, rtt: int, lane: str, f) -> float | None:
+    vals = [f(r) for r in _dr_rows(d, rtt, lane) if r["wall_s"] is not None]
+    vals = [v for v in vals if v is not None]
+    return st.median(vals) if vals else None
+
+
+def design_race_rows(d: dict) -> list[dict]:
+    out = []
+    for r in d["rows"]:
+        tool, way = _dr_name(d, r["lane"])
+        ops, c = r.get("ops") or {}, r.get("check") or {}
+        steps = {}
+        for k in DR_STEPS:
+            steps[f"{k}_n"] = ops.get(k, {}).get("n", "")
+            steps[f"{k}_s"] = ops.get(k, {}).get("s", "")
+        out.append({"rtt_ms": r["rtt_ms"], "tool": tool, "way": way, "seed": r["seed"],
+                    "right": r["right"], "error": r["error"] or "",
+                    "wall_s": r["wall_s"], "simulation_s": r["sim_s"],
+                    "rounds": r.get("rounds", ""), "simulations": r["simulations"],
+                    **steps, "polls": r.get("polls", ""),
+                    "waiting_to_be_read_s": (round(sum(r["waited_s"]), 4)
+                                             if "waited_s" in r else ""),
+                    "tool_calls": r.get("tool_calls", ""),
+                    "tool_calls_least": r.get("tool_calls_least", ""),
+                    "power_w": ((r.get("best") or {}).get("metrics") or {}).get("power_w", ""),
+                    "same_points": c.get("same_points"),
+                    "scripts_arrived_as_sent": c.get("scripts_arrived_as_sent"),
+                    "reads_match_disk": c.get("reads_match_disk"),
+                    "meets_spec": r.get("meets_spec"),
+                    "meets_spec_on_check": r.get("meets_on_check")})
+    return out
+
+
+def design_race_figure(d: dict, path: Path) -> None:
+    """Time to a proposal through each tool over the delayed link; of it, the
+    time on the channel; then the tool calls an agent makes for the job."""
+    far, cfg, left = _dr_far(d), d["config"], 16
+    title = f"Sizing the 5T OTA through each tool, over a {far} ms round trip"
+    body = [f"<text x='{left}' y='30' font-size='17' font-weight='bold' fill='{INK}'>"
+            f"{_esc(title)}</text>",
+            f"<text x='{left}' y='52' fill='{INK_2}'>SKY130 with ngspice: Bayesian "
+            f"optimisation, at most {cfg['budget']} simulations in rounds of {cfg['batch']}. "
+            f"Median of {cfg['seeds']} seeds.</text>",
+            f"<text x='{left}' y='70' fill='{INK}'>Shorter is faster. Against a stand-in "
+            "Virtuoso, not a real one.</text>"]
+    desc: list[str] = []
+    lanes = [(lane, _dr_sum(d, far, lane)) for lane in DR_LANES]
+    lanes = [(lane, s) for lane, s in lanes if s and s["wall_s"] is not None]
+    y = 108
+    body.append(f"<text x='{left}' y='{y}' font-weight='bold' fill='{INK}'>Time to a "
+                f"proposal<tspan font-weight='normal' fill='{INK_2}'>: from the first round "
+                "to the proposal</tspan></text>")
+    bars = [(*_dr_name(d, lane), TOOL_COLOURS[_dr_name(d, lane)[0]], s["wall_s"], "")
+            for lane, s in lanes]
+    y = _tx_bars(body, desc, bars, y, "Time to a proposal", _s)
+    body.append(f"<text x='{left}' y='{y}' font-weight='bold' fill='{INK}'>Of it, on the "
+                f"channel<tspan font-weight='normal' fill='{INK_2}'>: the scripts, the starts, "
+                "the logs and the tables</tspan></text>")
+    bars = []
+    for lane, s in lanes:
+        tool, way = _dr_name(d, lane)
+        extra = "" if s.get("waited_s") is None else f", and {_s(s['waited_s'])} waiting"
+        bars.append((tool, way, TOOL_COLOURS[tool], s["bridge_s"], extra))
+    y = _tx_bars(body, desc, bars, y, "On the channel", _s)
+    body.append(f"<text x='{left}' y='{y}' font-weight='bold' fill='{INK}'>Tool calls the "
+                f"agent makes<tspan font-weight='normal' fill='{INK_2}'>: for the same job"
+                "</tspan></text>")
+    bars = []
+    for lane, s in lanes:
+        tool, way = _dr_name(d, lane)
+        colour = TOOL_COLOURS[tool]
+        way = way if tool == "Bifrost" else "a call per step"
+        bars.append((tool, way, colour, s["tool_calls"], ""))
+        if s["tool_calls_least"] != s["tool_calls"]:
+            bars.append((tool, f"{way}, no logs", colour, s["tool_calls_least"], ""))
+    y = _tx_bars(body, desc, bars, y, "Tool calls",
+                 lambda v: f"{v:.0f} call{'s' * (round(v) != 1)}")
+    _legend(body, left, y)
+    notes = [(INK_2, "Waiting: from a round ending to the mission reading it. Every other "
+                     "lane read each log the\nmoment its round ended (the harness knew "
+                     "when): a floor no agent reaches."),
+             (INK_2, "By hand, no logs: an agent that never reads a round's log. A call "
+                     "per step: each step one call."),
+             (INK_2, "virtuoso-bridge-lite and skillbridge were given Bifrost's OCEAN script, "
+                     "table parser and\noptimiser; an agent on either would write all three."),
+             (INK_2, "OCEAN was played by the harness with ngspice. No model is in the loop: "
+                     "calls are counted.")]
+    y = _notes(body, left, y + 26, notes)
+    out = _svg(FIG_W, y - 8, "fig-design-race", title, ". ".join(desc) + ".")
+    path.write_text("\n".join(out + body + ["</svg>"]) + "\n")
+
+
+def design_race_table(d: dict) -> str:
+    lines = ["| Round trip | Tool | Way | Right | Time to a proposal | Simulating | "
+             "On the channel: steps, time | Looks per round | Waiting to be read | "
+             "Tool calls | Power | Gap to the reference |",
+             "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for rtt in sorted({c["rtt_ms"] for c in d["conditions"]}):
+        for lane in DR_LANES:
+            s = _dr_sum(d, rtt, lane)
+            if not s:
+                continue
+            tool, way = _dr_name(d, lane)
+            where = "loopback" if rtt == 0 else f"{rtt} ms"
+            right = f"{s['right']} of {s['n']}" if s["right"] == s["n"] else \
+                f"**{s['right']} of {s['n']}**"
+            if s["wall_s"] is None:
+                lines.append(f"| {where} | {tool} | {way} | {right} |" + " |" * 8)
+                continue
+            looks = _dr_med(d, rtt, lane, lambda r: r["polls"] / r["rounds"]
+                            if r.get("polls") is not None else None)
+            calls = f"{s['tool_calls']:g}"
+            if s["tool_calls_least"] != s["tool_calls"]:
+                calls += f" ({s['tool_calls_least']:g} reading no log)"
+            power = _dr_med(d, rtt, lane, _dr_power)
+            ref = d["config"]["reference_power_w"]
+            gap = None if power is None or not ref else 100 * (power - ref) / ref
+            lines.append(
+                f"| {where} | {tool} | {way} | {right} | {_s(s['wall_s'])} | "
+                f"{_s(s['sim_s'])} | {s['steps']:g}, {_s(s['bridge_s'])} | "
+                f"{'' if looks is None else f'{looks:.2g}'} | "
+                f"{'' if s['waited_s'] is None else _s(s['waited_s'])} | {calls} | "
+                f"{'' if power is None else f'{power * 1e6:.1f} µW'} | "
+                f"{'' if gap is None else f'{gap:+.1f}%'} |")
+    return "\n".join(lines)
+
+
+def _dr_step_ms(d: dict, rtt: int, lane: str, kind: str) -> float | None:
+    """A step's mean time over every seed's run, in ms."""
+    n = s = 0.0
+    for r in _dr_rows(d, rtt, lane):
+        op = (r.get("ops") or {}).get(kind)
+        if op and r["wall_s"] is not None:
+            n += op["n"]
+            s += op["s"]
+    return 1000 * s / n if n else None
+
+
+def _dr_trips(ms: float | None, rtt: int, unit: bool = True) -> str:
+    """A step's time and the round trips it is worth: '110 ms (about 5
+    round trips)', or with ``unit`` off '156 ms (about 8)'."""
+    if ms is None:
+        return "not timed"
+    k = round(ms / rtt)
+    return f"{ms:.0f} ms (about {k}" + (f" round trip{'s' * (k != 1)})" if unit else ")")
+
+
+def _dr_optimiser(r: dict) -> float:
+    """Bifrost's own work inside its tools, by hand: the tools' time less
+    the channel steps they made (mostly bo_step fitting and choosing)."""
+    return sum(v["s"] for v in r["tools"].values()) - _dr_channel(r)
+
+
+def design_race_section(d: dict, before: dict | None, n: int, comp_n: int | None) -> str:
+    far, cfg, env = _dr_far(d), d["config"], d["environment"]
+    seeds = cfg["seeds"]
+    commit = d["tools"]["Bifrost"]["commit"][:7]
+    dirty = d["tools"]["Bifrost"].get("uncommitted_changes")
+    where = f"section {comp_n}" if comp_n else "the competitor benchmark"
+    rows = d["rows"]
+    right, runs = sum(r["right"] for r in rows), len(rows)
+    same = all(r["check"]["same_points"] for r in rows)
+    sims = sorted({r["simulations"] for r in rows})
+    rounds = sorted({r["rounds"] for r in rows if r.get("rounds")})
+    props = d["proposals"]
+    met = all(v["meets_on_check"] for v in props.values())
+    ref = cfg["reference_power_w"]
+    gaps = sorted(100 * (v["metrics"]["power_w"] - ref) / ref for v in props.values())
+    S = {lane: _dr_sum(d, far, lane) for lane in DR_LANES}
+    S0 = {lane: _dr_sum(d, 0, lane) for lane in DR_LANES}
+
+    def w(lane: str, rtt: int = far) -> str:
+        return _s((S if rtt == far else S0)[lane]["wall_s"])
+
+    def per_round(lane: str) -> float:
+        return 1000 * _dr_per_round(d, far, lane, _dr_channel)
+
+    def step(lane: str, kind: str, unit: bool = True) -> str:
+        return _dr_trips(_dr_step_ms(d, far, lane, kind), far, unit)
+
+    sim = st.median(S[lane]["sim_s"] for lane in DR_LANES)
+    opt = _dr_med(d, far, "bifrost_hand", _dr_optimiser)
+    opt_round = 1000 * _dr_per_round(d, far, "bifrost_hand", _dr_optimiser)
+    sim_round = 1000 * _dr_per_round(d, far, "bifrost_hand", lambda r: r["sim_s"])
+    order = sorted(DR_LANES, key=lambda lane: S[lane]["wall_s"])
+    names = {"bifrost_mission": "Bifrost as a mission", "bifrost_hand": "Bifrost by hand",
+             "vbl": "virtuoso-bridge-lite", "skillbridge": "skillbridge"}
+    fastest = names[order[0]]
+    looks = _dr_med(d, far, "bifrost_mission", lambda r: r["polls"] / r["rounds"])
+    wait_round = 1000 * _dr_per_round(d, far, "bifrost_mission", lambda r: sum(r["waited_s"]))
+    look_ms = _dr_step_ms(d, far, "bifrost_mission", "read_log")
+    hand_calls, least = S["bifrost_hand"]["tool_calls"], S["bifrost_hand"]["tool_calls_least"]
+    m_calls, c_calls = S["bifrost_mission"]["tool_calls"], S["vbl"]["tool_calls"]
+    sims_text = f"{sims[0]}" if len(sims) == 1 else f"{sims[0]} to {sims[-1]}"
+    rounds_text = f"{rounds[0]}" if len(rounds) == 1 else f"{rounds[0]} to {rounds[-1]}"
+    gap_text = (f"{gaps[0]:+.1f}%" if len(gaps) == 1 or abs(gaps[-1] - gaps[0]) < 0.05
+                else f"{gaps[0]:+.1f}% to {gaps[-1]:+.1f}%")
+    found = ""
+    if before:
+        bf = _dr_far(before)
+        bm, bh = _dr_sum(before, bf, "bifrost_mission"), _dr_sum(before, bf, "bifrost_hand")
+        b_wait = st.median(x for r in _dr_rows(before, bf, "bifrost_mission")
+                           for x in r.get("waited_s", []))
+        b_read = _dr_step_ms(before, bf, "bifrost_hand", "read_log")
+        b_write = _dr_step_ms(before, bf, "bifrost_hand", "write")
+        found = f"""
+
+**Found and fixed.** The race's first run (Bifrost at commit
+{before['tools']['Bifrost']['commit'][:7]}, {before['environment']['date']}) found two things in Bifrost, both fixed
+before this run. A mission timed each round up to the end of the look that
+found it finished, so a look's own time counted as the round's; on rounds
+shorter than about ten looks the estimate climbed to ten looks' time, and
+over {bf} ms the rounds waited a median {_s(b_wait)} to be read: the mission took
+{_s(bm['wall_s'])} against {_s(bh['wall_s'])} by hand. And a file read over SSH took five round
+trips ({b_read:.0f} ms over {bf} ms; a script written and read back, {b_write:.0f} ms): it
+asked the size, read, read once more past the end and waited for the close.
+A round is now timed to the start of that look, and a read takes three
+round trips (CHANGELOG, 2026-12-09)."""
+    return f"""## {n}. The task race, sizing: the 5T OTA through each tool
+
+**Question.** The ROADMAP's race task 3: meet the 5T OTA's spec at least
+power. Sizing is a loop of rounds, and on Virtuoso each round is four steps
+on the channel: write an OCEAN script to the EDA host, start OCEAN, read its
+log to see that it ended cleanly, and read its results table; then choose
+the next designs. How long does the job take through Bifrost, stepped by hand
+and as a mission, and through virtuoso-bridge-lite and skillbridge? Where
+does the time go, and how many tool calls does an agent make?
+
+**Setup.** The SKY130 5T OTA of section 1 (its spec, least power), sized by
+Bayesian optimisation from the designer's start with a budget of
+{cfg['budget']} simulations in rounds of {cfg['batch']}, for seeds 0 to {seeds - 1}; every lane ran
+the same engine (`bayesopt.BayesOpt`) with the same seed. **Bifrost, as a
+mission**: `mission_start`, then `mission_status`, which waits; the mission's
+thread writes each script over SSH, checked by reading it back, starts OCEAN
+with `ag_runOcean` over the SKILL relay, reads the log on its own schedule
+and then the table over SSH. **Bifrost, by hand**: the tools an agent calls,
+`bo_start` and then each round `run_ocean`, `check_sim_log` and `bo_step`,
+over the same channels. **virtuoso-bridge-lite**: its SSH runner's upload and
+download (OpenSSH with ControlMaster, its default) for the files, and
+`execute_skill` through its tunnel and daemon to start OCEAN with
+`system()`, the command `ag_runOcean` runs. **skillbridge** moves no files,
+so each step is a SKILL call through its Workspace: `benchWrite` writes the
+script, `system()` starts OCEAN and `benchFile` reads the log and the table;
+on Virtuoso these would be procedures of the agent's own, loaded first. Both
+competitors were given Bifrost's OCEAN script (`render_script`), its table
+parser and its optimiser, which an agent on either would have to write.
+Every lane but the mission read each log the moment its round ended (the
+harness knew when): a floor no agent reaches. The rig of {where}:
+one SSH server and the stand-in Virtuoso, loopback and {far} ms of round trip
+added by `delay.py`, the lanes' order turned each seed. The EDA host has no
+OCEAN: the stand-in passes each start to the harness, which runs the
+script's runs in ngspice (SKY130, one per core) and writes the table and the
+log's end as OCEAN would. Checked after the clock stopped: every lane
+simulated the same points in the same order, every script arrived as sent,
+every read matched the file on disk, and each proposal, simulated again
+independently (section 1's check: the full model library, four times the AC
+points), met the spec. Tool calls are counted as an agent would make them:
+by hand, `bo_start` and three a round (two if it never reads a log); as a
+mission, `mission_start` and each `mission_status`; through the other two,
+four a round if each step is a call. No model is in the loop. Bifrost
+commit {commit}{' (with changes not yet committed)' if dirty else ''}; {env['date']}.
+
+![Sizing the 5T OTA through each tool](figures/design_race.svg)
+
+*Top: median time from the first round to the proposal over {seeds} seeds,
+through each tool over a {far} ms round trip (Bifrost blue,
+virtuoso-bridge-lite orange, skillbridge green). Middle: of it, the time on
+the channel and, for the mission, the time its rounds waited to be read.
+Bottom: the tool calls an agent makes for the same job. Against a stand-in
+Virtuoso, not a real one; OCEAN played by the harness with ngspice.*
+
+**Reading.** {'Every lane simulated the same points in the same order in every seed' if same else '**Not every lane simulated the same points**'}
+({sims_text} simulations in {rounds_text} rounds: the optimiser stopped when no point
+was expected to improve on the best by a useful amount, before its budget),
+and so proposed the same designs; {'all' if met else '**not all**'} {len(props)} proposals met the spec on the
+independent check, their power there {gap_text} from the reference of section 1.
+{right} of {runs} runs were right. Over {far} ms the median time to a proposal was
+{w('bifrost_mission')} as a mission, {w('bifrost_hand')} stepping Bifrost by hand, {w('vbl')} through
+virtuoso-bridge-lite and {w('skillbridge')} through skillbridge; {fastest} was the
+fastest. In every lane about {_s(sim)} of it was ngspice, and most of the rest the
+optimiser fitting its model and choosing each round: {_s(opt)} of Bifrost's by
+hand, timed inside its tools ({opt_round:.0f} ms a round against {sim_round:.0f} ms of
+simulation). The channel took {per_round('skillbridge'):.0f} ms a round through skillbridge, whose
+every step is one SKILL call: a read took {step('skillbridge', 'read_log')}.
+Through Bifrost it took {per_round('bifrost_hand'):.0f} ms a round: its files go over SFTP, a read
+{step('bifrost_hand', 'read_log')} and a script written and read back to
+check it {step('bifrost_hand', 'write', False)}, and the start over the relay took
+{step('bifrost_hand', 'start', False)}. Through virtuoso-bridge-lite it took {per_round('vbl'):.0f} ms a round:
+a read through its runner {step('vbl', 'read_log')}, an upload
+{step('vbl', 'write', False)} and the start through its daemon {step('vbl', 'start', False)}. The mission
+looked at a round {looks:.2g} times on average, a look taking {look_ms:.0f} ms, and its
+rounds waited {wait_round:.0f} ms each to be read: it waits at least
+{cfg['poll_cost_share']:g} times as long as its last look took before it looks again, so a round
+of about {sim_round / 1000:.1f} s is first seen no sooner than {cfg['poll_cost_share'] * look_ms / 1000:.2g} s after it started. On
+loopback a proposal took {w('bifrost_mission', 0)} as a mission, {w('bifrost_hand', 0)} by hand, {w('vbl', 0)} through
+virtuoso-bridge-lite and {w('skillbridge', 0)} through skillbridge. The lanes differ most
+in tool calls: an agent makes {m_calls:g} as a mission, {hand_calls:g}
+stepping Bifrost by hand ({least:g} if it never reads a log) and {c_calls:g} through
+either other tool, each a turn of its model; at an assumed 5 to 10 s a
+turn, {c_calls:g} turns are {c_calls * 5 / 60:.0f} to {c_calls * 10 / 60:.0f} minutes, more than any lane's whole time here.{found}
+
+{design_race_table(d)}
+
+**What this does not show.** No real Virtuoso and no real OCEAN: the
+stand-in answers the SKILL calls at once and the harness plays OCEAN, so
+Virtuoso's own time to start OCEAN, and OCEAN's to load the design and
+write its results, are not here. A round simulates here in about {sim_round / 1000:.1f} s;
+with Spectre and a real PDK a round takes minutes, where the channel's
+milliseconds and the mission's looks vanish against the simulation and the
+model's turns remain. The by-hand lanes' wait is perfect, which no agent's
+is: it would look at the log with a tool call of its own, or wait too long.
+The other two tools were given Bifrost's script, parser and optimiser, and
+their tool calls assume a call per step; an agent with a Python sandbox
+could instead write the whole loop as one script against either tool's
+Python API, in a few calls, having written those three itself.
+skillbridge's file steps are one SKILL call each to procedures the stand-in
+has and Virtuoso would not until the agent wrote them, and Virtuoso would
+then do the file work in its own process. No model ran: turns are counted,
+not timed. One circuit, one optimiser and one machine."""
+
+
 # ------------------------------------------------------------------ report
 def write_csv(path: Path, rows: list[dict]) -> None:
     with path.open("w", newline="") as fh:
@@ -2782,7 +3148,8 @@ def _sky_reading(sky: dict) -> str:
 def report(opt: dict, hs: dict, sky: dict | None, before: dict | None,
            ch: dict | None, comp: dict | None = None, tasks: dict | None = None,
            mirror: dict | None = None, tx: dict | None = None,
-           missions: dict | None = None, missions_before: dict | None = None) -> str:
+           missions: dict | None = None, missions_before: dict | None = None,
+           race: dict | None = None, race_before: dict | None = None) -> str:
     opt_table, f = optimiser_table(opt)
     hs_table, _ = highsigma_table(hs)
     o5, b5 = f[("ota_5t", "pattern_search")], f[("ota_5t", "bayesian")]
@@ -2836,6 +3203,12 @@ def report(opt: dict, hs: dict, sky: dict | None, before: dict | None,
             "same rounds stepped by hand, for each seed, under the old and the timed look "
             "schedule; ngspice called directly, not through Virtuoso and OCEAN |"
             if missions else "not measured yet | |")),
+        ("| The task race, sizing: the 5T OTA through each tool | "
+         + ("measured, loopback and a 20 ms round trip | Bifrost as a mission and by hand "
+            "against virtuoso-bridge-lite and skillbridge, each round's files and OCEAN "
+            "start through each tool's own means; SKY130 with ngspice playing OCEAN, "
+            "against a stand-in Virtuoso, not a real one |"
+            if race else "not measured yet | |")),
     ]
     out = ["""# Bifrost benchmark: what is measured so far
 
@@ -3174,6 +3547,9 @@ own pages:
     if missions:
         n += 1
         out.append(missions_section(missions, missions_before, n))
+    if race:
+        n += 1
+        out.append(design_race_section(race, race_before, n, comp_n))
 
     out.append("""## Reproduce
 
@@ -3190,6 +3566,7 @@ taskset -c 0,1 /opt/bench/venv/bin/python benchmark/competitors/bench.py --vbl <
 taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/race.py --vbl <dir> --skillbridge <dir> --key <key>
 taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/mirror.py --vbl <dir> --skillbridge <dir> --key <key>
 taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/transactions.py --vbl <dir> --skillbridge <dir> --key <key>
+taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/design_race.py --vbl <dir> --skillbridge <dir> --key <key>
 python3 benchmark/summarise.py
 ```
 """)
@@ -3270,6 +3647,14 @@ def web_page(report_text: str) -> str:
                       rest, count=1, flags=re.M | re.S)
     if "Missions: a sizing job" in rest and not n:
         raise SystemExit("the missions' table was not found for the site page")
+    # The sizing race's table too: the figure carries the 20 ms medians.
+    rest, n = re.subn(r"^(\| Round trip \| Tool \| Way \| Right \|.*?\n)(?=\n\*\*)",
+                      lambda m: ('<details style="margin: 0 0 1rem"><summary>Every tool and '
+                                 "way, loopback and 20 ms</summary>\n\n" + m.group(1)
+                                 + "\n</details>\n"),
+                      rest, count=1, flags=re.M | re.S)
+    if "The task race, sizing" in rest and not n:
+        raise SystemExit("the sizing race's table was not found for the site page")
     rest = re.sub(r"^\[(\d)\] (https://\S+?)(  )?$", r"[\1] [\2](\2)\3", rest, flags=re.M)
     rest = rest.replace("`ROADMAP.md`", f"[`ROADMAP.md`]({REPO}/blob/main/ROADMAP.md)")
     rest = rest.replace("## Reproduce\n", f"## Reproduce\n\nThe harness, the result files and "
@@ -3310,6 +3695,7 @@ def main() -> None:
     mirror = _load("mirror.json")
     tx = _load("transactions.json")
     missions, missions_before = _load("missions.json"), _load("missions_before_poll.json")
+    race, race_before = _load("design_race.json"), _load("design_race_before_fixes.json")
     write_csv(RESULTS / "optimisers.csv", optimiser_rows(opt))
     write_csv(RESULTS / "highsigma.csv", highsigma_table(hs)[1])
     optimiser_figure(opt, FIGURES / "optimisers.svg")
@@ -3340,7 +3726,11 @@ def main() -> None:
     if missions:
         write_csv(RESULTS / "missions.csv", missions_rows(missions, missions_before))
         missions_figure(missions, missions_before, FIGURES / "missions.svg")
-    text = report(opt, hs, sky, before, ch, comp, tasks, mirror, tx, missions, missions_before)
+    if race:
+        write_csv(RESULTS / "design_race.csv", design_race_rows(race))
+        design_race_figure(race, FIGURES / "design_race.svg")
+    text = report(opt, hs, sky, before, ch, comp, tasks, mirror, tx, missions, missions_before,
+                  race, race_before)
     (HERE / "REPORT.md").write_text(text)
     print("wrote REPORT.md, results/*.csv, figures/*.svg")
     if len(sys.argv) == 3 and sys.argv[1] == "--web":

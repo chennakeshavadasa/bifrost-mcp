@@ -1,0 +1,3468 @@
+{
+ "what": "Race task 3, scripted mode: size the SKY130 5T OTA to its spec at least power, through Bifrost, virtuoso-bridge-lite and skillbridge.",
+ "environment": {
+  "date": "2026-12-09 09:53 UTC",
+  "machine": "x86_64, 4 cores; client on cores [0, 1]; SSH server on cores 2-3; delay proxy pinned to cores [2, 3]",
+  "python": "3.13.18",
+  "paramiko": "5.1.0",
+  "openssh": "OpenSSH_9.6p1 Ubuntu-3ubuntu13.20, OpenSSL 3.0.13 30 Jan 2024",
+  "ssh_server": "OpenSSH sshd on 127.0.0.1:2222, one account, an ed25519 key, the stock host keys",
+  "stand_in": "standin.py answers each SKILL request at once (no Virtuoso); for Bifrost it also checks each call's checksum and wraps the answer into 108-column lines, as agent.il does",
+  "tcp_relay": "ag_tcp.py on 127.0.0.1, TLS 1.2+ with its own certificate (pinned by fingerprint) and token; the same delay.py in front of it in the 20 ms condition",
+  "simulator": "ngspice, SKY130 (slim model library in the loop), one per core on cores [2, 3], played by the harness for every start the stand-in passes on (EdaSim)"
+ },
+ "tools": {
+  "Bifrost": {
+   "version": "3.1.0",
+   "commit": "53eefd16282ce5fee88825e6cd0ad6d043ed9d69",
+   "uncommitted_changes": true
+  },
+  "virtuoso-bridge-lite": {
+   "source": "github.com/Arcadia-1/virtuoso-bridge-lite",
+   "commit": "78a616fb5d98053fa80d3da438485b38f8eb8ab4"
+  },
+  "skillbridge": {
+   "source": "github.com/unihd-cag/skillbridge",
+   "commit": "48f625c0a1d92ec76976c5f1fd26594e0579bf51"
+  }
+ },
+ "config": {
+  "circuit": "ota_5t",
+  "budget": 200,
+  "batch": 4,
+  "seeds": 5,
+  "spec": {
+   "dc_gain_db": {
+    "min": 40
+   },
+   "ugbw_hz": {
+    "min": 50000000.0
+   },
+   "phase_margin_deg": {
+    "min": 60
+   }
+  },
+  "objective": {
+   "metric": "power_w",
+   "goal": "min"
+  },
+  "reference_power_w": 0.0001027539,
+  "poll_first_s": 0.25,
+  "poll_early": 0.9,
+  "poll_gap": 0.1,
+  "poll_growth": 1.5,
+  "poll_min_s": 0.05,
+  "poll_max_s": 60.0,
+  "poll_cost_share": 4.0
+ },
+ "lanes": {
+  "bifrost_mission": {
+   "tool": "Bifrost",
+   "way": "as a mission",
+   "how": "mission_start and mission_status; the mission's thread writes each script over SSH, starts OCEAN with ag_runOcean over the SKILL relay and reads the log and table over SSH"
+  },
+  "bifrost_hand": {
+   "tool": "Bifrost",
+   "way": "by hand",
+   "how": "bo_start, then run_ocean, check_sim_log and bo_step a round; scripts over SSH (verified), ag_runOcean over the SKILL relay, log and table over SSH"
+  },
+  "vbl": {
+   "tool": "virtuoso-bridge-lite",
+   "way": "by hand",
+   "how": "SSHRunner.upload and download (OpenSSH, ControlMaster) for the files; execute_skill through its tunnel and daemon for system()"
+  },
+  "skillbridge": {
+   "tool": "skillbridge",
+   "way": "by hand",
+   "how": "every step a SKILL call through its Workspace, over ssh -N -L to its Unix socket: benchWrite, system(), benchFile"
+  }
+ },
+ "conditions": [
+  {
+   "rtt_ms": 0,
+   "how": "loopback"
+  },
+  {
+   "rtt_ms": 20,
+   "how": "delay.py in front of the SSH server and each port reached without it, 10 ms each way"
+  }
+ ],
+ "summary": [
+  {
+   "rtt_ms": 0,
+   "lane": "bifrost_mission",
+   "n": 5,
+   "right": 5,
+   "wall_s": 12.9498,
+   "sim_s": 3.653,
+   "bridge_s": 0.2901,
+   "rounds": 19.0,
+   "simulations": 85.0,
+   "tool_calls": 2.0,
+   "tool_calls_least": 2.0,
+   "steps": 83.0,
+   "polls": 26.0,
+   "waited_s": 1.1202,
+   "power_w": 0.000103485,
+   "gap_to_reference_pct": 0.71
+  },
+  {
+   "rtt_ms": 0,
+   "lane": "bifrost_hand",
+   "n": 5,
+   "right": 5,
+   "wall_s": 12.1292,
+   "sim_s": 3.848,
+   "bridge_s": 0.2435,
+   "rounds": 19.0,
+   "simulations": 85.0,
+   "tool_calls": 58.0,
+   "tool_calls_least": 39.0,
+   "steps": 76.0,
+   "polls": null,
+   "waited_s": null,
+   "power_w": 0.000103485,
+   "gap_to_reference_pct": 0.71
+  },
+  {
+   "rtt_ms": 0,
+   "lane": "vbl",
+   "n": 5,
+   "right": 5,
+   "wall_s": 12.4336,
+   "sim_s": 3.666,
+   "bridge_s": 2.2313,
+   "rounds": 19.0,
+   "simulations": 85.0,
+   "tool_calls": 76.0,
+   "tool_calls_least": 76.0,
+   "steps": 76.0,
+   "polls": null,
+   "waited_s": null,
+   "power_w": 0.000103485,
+   "gap_to_reference_pct": 0.71
+  },
+  {
+   "rtt_ms": 0,
+   "lane": "skillbridge",
+   "n": 5,
+   "right": 5,
+   "wall_s": 11.3358,
+   "sim_s": 3.637,
+   "bridge_s": 0.1798,
+   "rounds": 19.0,
+   "simulations": 85.0,
+   "tool_calls": 76.0,
+   "tool_calls_least": 76.0,
+   "steps": 76.0,
+   "polls": null,
+   "waited_s": null,
+   "power_w": 0.000103485,
+   "gap_to_reference_pct": 0.71
+  },
+  {
+   "rtt_ms": 20,
+   "lane": "bifrost_mission",
+   "n": 5,
+   "right": 5,
+   "wall_s": 28.8974,
+   "sim_s": 3.67,
+   "bridge_s": 7.7263,
+   "rounds": 19.0,
+   "simulations": 85.0,
+   "tool_calls": 2.0,
+   "tool_calls_least": 2.0,
+   "steps": 77.0,
+   "polls": 20.0,
+   "waited_s": 14.5484,
+   "power_w": 0.000103485,
+   "gap_to_reference_pct": 0.71
+  },
+  {
+   "rtt_ms": 20,
+   "lane": "bifrost_hand",
+   "n": 5,
+   "right": 5,
+   "wall_s": 18.4466,
+   "sim_s": 3.785,
+   "bridge_s": 7.6249,
+   "rounds": 19.0,
+   "simulations": 85.0,
+   "tool_calls": 58.0,
+   "tool_calls_least": 39.0,
+   "steps": 76.0,
+   "polls": null,
+   "waited_s": null,
+   "power_w": 0.000103485,
+   "gap_to_reference_pct": 0.71
+  },
+  {
+   "rtt_ms": 20,
+   "lane": "vbl",
+   "n": 5,
+   "right": 5,
+   "wall_s": 23.1786,
+   "sim_s": 3.519,
+   "bridge_s": 13.05,
+   "rounds": 19.0,
+   "simulations": 85.0,
+   "tool_calls": 76.0,
+   "tool_calls_least": 76.0,
+   "steps": 76.0,
+   "polls": null,
+   "waited_s": null,
+   "power_w": 0.000103485,
+   "gap_to_reference_pct": 0.71
+  },
+  {
+   "rtt_ms": 20,
+   "lane": "skillbridge",
+   "n": 5,
+   "right": 5,
+   "wall_s": 12.9011,
+   "sim_s": 3.85,
+   "bridge_s": 1.8414,
+   "rounds": 19.0,
+   "simulations": 85.0,
+   "tool_calls": 76.0,
+   "tool_calls_least": 76.0,
+   "steps": 76.0,
+   "polls": null,
+   "waited_s": null,
+   "power_w": 0.000103485,
+   "gap_to_reference_pct": 0.71
+  }
+ ],
+ "proposals": {
+  "{\"i_tail\": 2.94363e-05, \"l_in\": 6.70003e-07, \"l_ld\": 6.16681e-07, \"w_in\": 9e-05, \"w_ld\": 1.25461e-05, \"w_tail\": 6.6851e-06}": {
+   "meets_on_check": true,
+   "metrics": {
+    "dc_gain_db": 40.0163,
+    "ugbw_hz": 50093900.0,
+    "phase_margin_deg": 78.8707,
+    "power_w": 0.000103467,
+    "vout_v": 0.897773
+   }
+  },
+  "{\"i_tail\": 2.94416e-05, \"l_in\": 6.53059e-07, \"l_ld\": 6.32489e-07, \"w_in\": 8.17499e-05, \"w_ld\": 1.27175e-05, \"w_tail\": 7.07975e-06}": {
+   "meets_on_check": true,
+   "metrics": {
+    "dc_gain_db": 40.0294,
+    "ugbw_hz": 50028900.0,
+    "phase_margin_deg": 79.4402,
+    "power_w": 0.000103485,
+    "vout_v": 0.897744
+   }
+  },
+  "{\"i_tail\": 2.94389e-05, \"l_in\": 6.34495e-07, \"l_ld\": 6.87244e-07, \"w_in\": 9e-05, \"w_ld\": 1.39346e-05, \"w_tail\": 7.48697e-06}": {
+   "meets_on_check": true,
+   "metrics": {
+    "dc_gain_db": 40.1375,
+    "ugbw_hz": 50037000.0,
+    "phase_margin_deg": 78.2347,
+    "power_w": 0.000103546,
+    "vout_v": 0.897709
+   }
+  },
+  "{\"i_tail\": 2.91802e-05, \"l_in\": 6.60124e-07, \"l_ld\": 6.29342e-07, \"w_in\": 8.90577e-05, \"w_ld\": 8.31286e-06, \"w_tail\": 2.53375e-05}": {
+   "meets_on_check": true,
+   "metrics": {
+    "dc_gain_db": 40.0941,
+    "ugbw_hz": 50039300.0,
+    "phase_margin_deg": 79.4791,
+    "power_w": 0.000102885,
+    "vout_v": 0.897366
+   }
+  },
+  "{\"i_tail\": 2.94017e-05, \"l_in\": 6.26205e-07, \"l_ld\": 6.83388e-07, \"w_in\": 8.80792e-05, \"w_ld\": 1.59346e-05, \"w_tail\": 9.9807e-06}": {
+   "meets_on_check": true,
+   "metrics": {
+    "dc_gain_db": 40.0419,
+    "ugbw_hz": 50000900.0,
+    "phase_margin_deg": 78.1482,
+    "power_w": 0.000103505,
+    "vout_v": 0.89781
+   }
+  }
+ },
+ "rows": [
+  {
+   "lane": "bifrost_mission",
+   "seed": 0,
+   "error": null,
+   "wall_s": 12.949840694000159,
+   "rounds": 19,
+   "best": {
+    "label": "b19_0",
+    "values": {
+     "w_in": 9e-05,
+     "l_in": 6.70003e-07,
+     "w_ld": 1.25461e-05,
+     "l_ld": 6.16681e-07,
+     "w_tail": 6.6851e-06,
+     "i_tail": 2.94363e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0163,
+     "ugbw_hz": 50094300.0,
+     "phase_margin_deg": 78.8707,
+     "i_VS_VDD": 5.74815e-05,
+     "power_w": 0.00010346670000000001
+    },
+    "violation": 0.0,
+    "cost": 0.00010346670000000001
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 2,
+   "tool_calls_least": 2,
+   "tools": {
+    "mission_start": {
+     "n": 1,
+     "s": 0.0084
+    },
+    "mission_status": {
+     "n": 1,
+     "s": 12.9414
+    }
+   },
+   "ops": {
+    "write": {
+     "n": 19,
+     "s": 0.0999,
+     "median_ms": 4.82
+    },
+    "start": {
+     "n": 19,
+     "s": 0.0471,
+     "median_ms": 2.2
+    },
+    "read_log": {
+     "n": 26,
+     "s": 0.0982,
+     "median_ms": 3.29
+    },
+    "read_table": {
+     "n": 19,
+     "s": 0.0446,
+     "median_ms": 2.01
+    }
+   },
+   "polls": 26,
+   "waited_s": [
+    0.2621,
+    0.0816,
+    0.0874,
+    0.0532,
+    0.0886,
+    0.0654,
+    0.0273,
+    0.018,
+    0.0159,
+    0.0298,
+    0.0496,
+    0.0483,
+    0.012,
+    0.0316,
+    0.0437,
+    0.0347,
+    0.0527,
+    0.0383,
+    0.08
+   ],
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 3.653,
+    "simulations": 85
+   },
+   "simulations": 85,
+   "sim_s": 3.653,
+   "right": true,
+   "rtt_ms": 0,
+   "meets_on_check": true
+  },
+  {
+   "lane": "bifrost_hand",
+   "seed": 0,
+   "error": null,
+   "wall_s": 12.129152807999162,
+   "rounds": 19,
+   "best": {
+    "label": "b19_0",
+    "values": {
+     "w_in": 9e-05,
+     "l_in": 6.70003e-07,
+     "w_ld": 1.25461e-05,
+     "l_ld": 6.16681e-07,
+     "w_tail": 6.6851e-06,
+     "i_tail": 2.94363e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0163,
+     "ugbw_hz": 50094300.0,
+     "phase_margin_deg": 78.8707,
+     "i_VS_VDD": 5.74815e-05,
+     "power_w": 0.00010346670000000001
+    },
+    "violation": 0.0,
+    "cost": 0.00010346670000000001
+   },
+   "meets_spec": true,
+   "stopped": null,
+   "tool_calls": 58,
+   "tool_calls_least": 39,
+   "tools": {
+    "bo_start": {
+     "n": 1,
+     "s": 0.0061
+    },
+    "run_ocean": {
+     "n": 19,
+     "s": 0.0398
+    },
+    "check_sim_log": {
+     "n": 19,
+     "s": 0.0659
+    },
+    "bo_step": {
+     "n": 19,
+     "s": 8.1527
+    }
+   },
+   "ops": {
+    "write": {
+     "n": 19,
+     "s": 0.0911,
+     "median_ms": 4.65
+    },
+    "start": {
+     "n": 19,
+     "s": 0.0389,
+     "median_ms": 1.88
+    },
+    "read_log": {
+     "n": 19,
+     "s": 0.0626,
+     "median_ms": 3.16
+    },
+    "read_table": {
+     "n": 19,
+     "s": 0.0509,
+     "median_ms": 2.64
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 3.848,
+    "simulations": 85
+   },
+   "simulations": 85,
+   "sim_s": 3.848,
+   "right": true,
+   "rtt_ms": 0,
+   "meets_on_check": true
+  },
+  {
+   "lane": "vbl",
+   "seed": 0,
+   "error": null,
+   "wall_s": 12.433594223,
+   "rounds": 19,
+   "best": {
+    "label": "b19_0",
+    "values": {
+     "w_in": 9e-05,
+     "l_in": 6.70003e-07,
+     "w_ld": 1.25461e-05,
+     "l_ld": 6.16681e-07,
+     "w_tail": 6.6851e-06,
+     "i_tail": 2.94363e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0163,
+     "ugbw_hz": 50094300.0,
+     "phase_margin_deg": 78.8707,
+     "i_VS_VDD": 5.74815e-05,
+     "power_w": 0.00010346670000000001
+    },
+    "violation": 0.0,
+    "cost": 0.00010346670000000001
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 76,
+   "tool_calls_least": 76,
+   "ops": {
+    "write": {
+     "n": 19,
+     "s": 0.7757,
+     "median_ms": 27.58
+    },
+    "start": {
+     "n": 19,
+     "s": 0.9013,
+     "median_ms": 46.47
+    },
+    "read_log": {
+     "n": 19,
+     "s": 0.297,
+     "median_ms": 14.69
+    },
+    "read_table": {
+     "n": 19,
+     "s": 0.2702,
+     "median_ms": 13.19
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 3.666,
+    "simulations": 85
+   },
+   "simulations": 85,
+   "sim_s": 3.666,
+   "right": true,
+   "rtt_ms": 0,
+   "meets_on_check": true
+  },
+  {
+   "lane": "skillbridge",
+   "seed": 0,
+   "error": null,
+   "wall_s": 11.335807290999583,
+   "rounds": 19,
+   "best": {
+    "label": "b19_0",
+    "values": {
+     "w_in": 9e-05,
+     "l_in": 6.70003e-07,
+     "w_ld": 1.25461e-05,
+     "l_ld": 6.16681e-07,
+     "w_tail": 6.6851e-06,
+     "i_tail": 2.94363e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0163,
+     "ugbw_hz": 50094300.0,
+     "phase_margin_deg": 78.8707,
+     "i_VS_VDD": 5.74815e-05,
+     "power_w": 0.00010346670000000001
+    },
+    "violation": 0.0,
+    "cost": 0.00010346670000000001
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 76,
+   "tool_calls_least": 76,
+   "ops": {
+    "write": {
+     "n": 19,
+     "s": 0.0403,
+     "median_ms": 1.87
+    },
+    "start": {
+     "n": 19,
+     "s": 0.0255,
+     "median_ms": 1.01
+    },
+    "read_log": {
+     "n": 19,
+     "s": 0.0202,
+     "median_ms": 0.99
+    },
+    "read_table": {
+     "n": 19,
+     "s": 0.0115,
+     "median_ms": 0.59
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 3.637,
+    "simulations": 85
+   },
+   "simulations": 85,
+   "sim_s": 3.637,
+   "right": true,
+   "rtt_ms": 0,
+   "meets_on_check": true
+  },
+  {
+   "lane": "bifrost_hand",
+   "seed": 1,
+   "error": null,
+   "wall_s": 9.066995422000218,
+   "rounds": 17,
+   "best": {
+    "label": "b14_0",
+    "values": {
+     "w_in": 8.17499e-05,
+     "l_in": 6.53059e-07,
+     "w_ld": 1.27175e-05,
+     "l_ld": 6.32489e-07,
+     "w_tail": 7.07975e-06,
+     "i_tail": 2.94416e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0294,
+     "ugbw_hz": 50030400.0,
+     "phase_margin_deg": 79.4402,
+     "i_VS_VDD": 5.74917e-05,
+     "power_w": 0.00010348506
+    },
+    "violation": 0.0,
+    "cost": 0.00010348506
+   },
+   "meets_spec": true,
+   "stopped": null,
+   "tool_calls": 52,
+   "tool_calls_least": 35,
+   "tools": {
+    "bo_start": {
+     "n": 1,
+     "s": 0.0086
+    },
+    "run_ocean": {
+     "n": 17,
+     "s": 0.0425
+    },
+    "check_sim_log": {
+     "n": 17,
+     "s": 0.049
+    },
+    "bo_step": {
+     "n": 17,
+     "s": 5.6702
+    }
+   },
+   "ops": {
+    "write": {
+     "n": 17,
+     "s": 0.0841,
+     "median_ms": 4.53
+    },
+    "start": {
+     "n": 17,
+     "s": 0.0417,
+     "median_ms": 2.2
+    },
+    "read_log": {
+     "n": 17,
+     "s": 0.0453,
+     "median_ms": 2.5
+    },
+    "read_table": {
+     "n": 17,
+     "s": 0.0366,
+     "median_ms": 2.09
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 3.292,
+    "simulations": 77
+   },
+   "simulations": 77,
+   "sim_s": 3.292,
+   "right": true,
+   "rtt_ms": 0,
+   "meets_on_check": true
+  },
+  {
+   "lane": "vbl",
+   "seed": 1,
+   "error": null,
+   "wall_s": 9.936483033000513,
+   "rounds": 17,
+   "best": {
+    "label": "b14_0",
+    "values": {
+     "w_in": 8.17499e-05,
+     "l_in": 6.53059e-07,
+     "w_ld": 1.27175e-05,
+     "l_ld": 6.32489e-07,
+     "w_tail": 7.07975e-06,
+     "i_tail": 2.94416e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0294,
+     "ugbw_hz": 50030400.0,
+     "phase_margin_deg": 79.4402,
+     "i_VS_VDD": 5.74917e-05,
+     "power_w": 0.00010348506
+    },
+    "violation": 0.0,
+    "cost": 0.00010348506
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 68,
+   "tool_calls_least": 68,
+   "ops": {
+    "write": {
+     "n": 17,
+     "s": 0.4571,
+     "median_ms": 27.03
+    },
+    "start": {
+     "n": 17,
+     "s": 0.8237,
+     "median_ms": 48.96
+    },
+    "read_log": {
+     "n": 17,
+     "s": 0.2587,
+     "median_ms": 14.76
+    },
+    "read_table": {
+     "n": 17,
+     "s": 0.2349,
+     "median_ms": 13.17
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 3.28,
+    "simulations": 77
+   },
+   "simulations": 77,
+   "sim_s": 3.28,
+   "right": true,
+   "rtt_ms": 0,
+   "meets_on_check": true
+  },
+  {
+   "lane": "skillbridge",
+   "seed": 1,
+   "error": null,
+   "wall_s": 8.998706477000269,
+   "rounds": 17,
+   "best": {
+    "label": "b14_0",
+    "values": {
+     "w_in": 8.17499e-05,
+     "l_in": 6.53059e-07,
+     "w_ld": 1.27175e-05,
+     "l_ld": 6.32489e-07,
+     "w_tail": 7.07975e-06,
+     "i_tail": 2.94416e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0294,
+     "ugbw_hz": 50030400.0,
+     "phase_margin_deg": 79.4402,
+     "i_VS_VDD": 5.74917e-05,
+     "power_w": 0.00010348506
+    },
+    "violation": 0.0,
+    "cost": 0.00010348506
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 68,
+   "tool_calls_least": 68,
+   "ops": {
+    "write": {
+     "n": 17,
+     "s": 0.0406,
+     "median_ms": 1.96
+    },
+    "start": {
+     "n": 17,
+     "s": 0.0655,
+     "median_ms": 1.32
+    },
+    "read_log": {
+     "n": 17,
+     "s": 0.0171,
+     "median_ms": 1.0
+    },
+    "read_table": {
+     "n": 17,
+     "s": 0.0566,
+     "median_ms": 0.71
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 3.336,
+    "simulations": 77
+   },
+   "simulations": 77,
+   "sim_s": 3.336,
+   "right": true,
+   "rtt_ms": 0,
+   "meets_on_check": true
+  },
+  {
+   "lane": "bifrost_mission",
+   "seed": 1,
+   "error": null,
+   "wall_s": 10.621827586999643,
+   "rounds": 17,
+   "best": {
+    "label": "b14_0",
+    "values": {
+     "w_in": 8.17499e-05,
+     "l_in": 6.53059e-07,
+     "w_ld": 1.27175e-05,
+     "l_ld": 6.32489e-07,
+     "w_tail": 7.07975e-06,
+     "i_tail": 2.94416e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0294,
+     "ugbw_hz": 50030400.0,
+     "phase_margin_deg": 79.4402,
+     "i_VS_VDD": 5.74917e-05,
+     "power_w": 0.00010348506
+    },
+    "violation": 0.0,
+    "cost": 0.00010348506
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 2,
+   "tool_calls_least": 2,
+   "tools": {
+    "mission_start": {
+     "n": 1,
+     "s": 0.0041
+    },
+    "mission_status": {
+     "n": 1,
+     "s": 10.6177
+    }
+   },
+   "ops": {
+    "write": {
+     "n": 17,
+     "s": 0.099,
+     "median_ms": 4.43
+    },
+    "start": {
+     "n": 17,
+     "s": 0.0359,
+     "median_ms": 1.93
+    },
+    "read_log": {
+     "n": 24,
+     "s": 0.103,
+     "median_ms": 3.66
+    },
+    "read_table": {
+     "n": 17,
+     "s": 0.0522,
+     "median_ms": 2.36
+    }
+   },
+   "polls": 24,
+   "waited_s": [
+    0.2291,
+    0.0487,
+    0.0574,
+    0.0183,
+    0.061,
+    0.0303,
+    0.0193,
+    0.0488,
+    0.0567,
+    0.0518,
+    0.0521,
+    0.0255,
+    0.0493,
+    0.0604,
+    0.0346,
+    0.0505,
+    0.062
+   ],
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 3.653,
+    "simulations": 77
+   },
+   "simulations": 77,
+   "sim_s": 3.653,
+   "right": true,
+   "rtt_ms": 0,
+   "meets_on_check": true
+  },
+  {
+   "lane": "vbl",
+   "seed": 2,
+   "error": null,
+   "wall_s": 14.242056140000386,
+   "rounds": 20,
+   "best": {
+    "label": "b18_0",
+    "values": {
+     "w_in": 9e-05,
+     "l_in": 6.34495e-07,
+     "w_ld": 1.39346e-05,
+     "l_ld": 6.87244e-07,
+     "w_tail": 7.48697e-06,
+     "i_tail": 2.94389e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.1375,
+     "ugbw_hz": 50038400.0,
+     "phase_margin_deg": 78.2347,
+     "i_VS_VDD": 5.75255e-05,
+     "power_w": 0.0001035459
+    },
+    "violation": 0.0,
+    "cost": 0.0001035459
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 80,
+   "tool_calls_least": 80,
+   "ops": {
+    "write": {
+     "n": 20,
+     "s": 0.6089,
+     "median_ms": 29.36
+    },
+    "start": {
+     "n": 20,
+     "s": 0.9672,
+     "median_ms": 48.37
+    },
+    "read_log": {
+     "n": 20,
+     "s": 0.3354,
+     "median_ms": 16.07
+    },
+    "read_table": {
+     "n": 20,
+     "s": 0.3198,
+     "median_ms": 15.2
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 3.825,
+    "simulations": 89
+   },
+   "simulations": 89,
+   "sim_s": 3.825,
+   "right": true,
+   "rtt_ms": 0,
+   "meets_on_check": true
+  },
+  {
+   "lane": "skillbridge",
+   "seed": 2,
+   "error": null,
+   "wall_s": 13.444721721999485,
+   "rounds": 20,
+   "best": {
+    "label": "b18_0",
+    "values": {
+     "w_in": 9e-05,
+     "l_in": 6.34495e-07,
+     "w_ld": 1.39346e-05,
+     "l_ld": 6.87244e-07,
+     "w_tail": 7.48697e-06,
+     "i_tail": 2.94389e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.1375,
+     "ugbw_hz": 50038400.0,
+     "phase_margin_deg": 78.2347,
+     "i_VS_VDD": 5.75255e-05,
+     "power_w": 0.0001035459
+    },
+    "violation": 0.0,
+    "cost": 0.0001035459
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 80,
+   "tool_calls_least": 80,
+   "ops": {
+    "write": {
+     "n": 20,
+     "s": 0.0508,
+     "median_ms": 2.17
+    },
+    "start": {
+     "n": 20,
+     "s": 0.025,
+     "median_ms": 1.18
+    },
+    "read_log": {
+     "n": 20,
+     "s": 0.0248,
+     "median_ms": 1.13
+    },
+    "read_table": {
+     "n": 20,
+     "s": 0.1117,
+     "median_ms": 0.88
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 4.196,
+    "simulations": 89
+   },
+   "simulations": 89,
+   "sim_s": 4.196,
+   "right": true,
+   "rtt_ms": 0,
+   "meets_on_check": true
+  },
+  {
+   "lane": "bifrost_mission",
+   "seed": 2,
+   "error": null,
+   "wall_s": 13.833854890999646,
+   "rounds": 20,
+   "best": {
+    "label": "b18_0",
+    "values": {
+     "w_in": 9e-05,
+     "l_in": 6.34495e-07,
+     "w_ld": 1.39346e-05,
+     "l_ld": 6.87244e-07,
+     "w_tail": 7.48697e-06,
+     "i_tail": 2.94389e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.1375,
+     "ugbw_hz": 50038400.0,
+     "phase_margin_deg": 78.2347,
+     "i_VS_VDD": 5.75255e-05,
+     "power_w": 0.0001035459
+    },
+    "violation": 0.0,
+    "cost": 0.0001035459
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 2,
+   "tool_calls_least": 2,
+   "tools": {
+    "mission_start": {
+     "n": 1,
+     "s": 0.0056
+    },
+    "mission_status": {
+     "n": 1,
+     "s": 13.8282
+    }
+   },
+   "ops": {
+    "write": {
+     "n": 20,
+     "s": 0.1048,
+     "median_ms": 4.61
+    },
+    "start": {
+     "n": 20,
+     "s": 0.0513,
+     "median_ms": 2.57
+    },
+    "read_log": {
+     "n": 27,
+     "s": 0.1219,
+     "median_ms": 4.1
+    },
+    "read_table": {
+     "n": 20,
+     "s": 0.0619,
+     "median_ms": 2.74
+    }
+   },
+   "polls": 27,
+   "waited_s": [
+    0.3536,
+    0.0672,
+    0.0634,
+    0.0591,
+    0.0964,
+    0.0607,
+    0.0565,
+    0.0423,
+    0.0892,
+    0.0419,
+    0.0108,
+    0.0237,
+    0.0131,
+    0.0443,
+    0.0429,
+    0.0225,
+    0.012,
+    0.0634,
+    0.039,
+    0.066
+   ],
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 3.832,
+    "simulations": 89
+   },
+   "simulations": 89,
+   "sim_s": 3.832,
+   "right": true,
+   "rtt_ms": 0,
+   "meets_on_check": true
+  },
+  {
+   "lane": "bifrost_hand",
+   "seed": 2,
+   "error": null,
+   "wall_s": 13.877517230999729,
+   "rounds": 20,
+   "best": {
+    "label": "b18_0",
+    "values": {
+     "w_in": 9e-05,
+     "l_in": 6.34495e-07,
+     "w_ld": 1.39346e-05,
+     "l_ld": 6.87244e-07,
+     "w_tail": 7.48697e-06,
+     "i_tail": 2.94389e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.1375,
+     "ugbw_hz": 50038400.0,
+     "phase_margin_deg": 78.2347,
+     "i_VS_VDD": 5.75255e-05,
+     "power_w": 0.0001035459
+    },
+    "violation": 0.0,
+    "cost": 0.0001035459
+   },
+   "meets_spec": true,
+   "stopped": null,
+   "tool_calls": 61,
+   "tool_calls_least": 41,
+   "tools": {
+    "bo_start": {
+     "n": 1,
+     "s": 0.0107
+    },
+    "run_ocean": {
+     "n": 20,
+     "s": 0.0634
+    },
+    "check_sim_log": {
+     "n": 20,
+     "s": 0.0671
+    },
+    "bo_step": {
+     "n": 20,
+     "s": 9.6739
+    }
+   },
+   "ops": {
+    "write": {
+     "n": 20,
+     "s": 0.1081,
+     "median_ms": 4.52
+    },
+    "start": {
+     "n": 20,
+     "s": 0.0624,
+     "median_ms": 2.53
+    },
+    "read_log": {
+     "n": 20,
+     "s": 0.0636,
+     "median_ms": 3.31
+    },
+    "read_table": {
+     "n": 20,
+     "s": 0.0528,
+     "median_ms": 2.49
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 4.059,
+    "simulations": 89
+   },
+   "simulations": 89,
+   "sim_s": 4.059,
+   "right": true,
+   "rtt_ms": 0,
+   "meets_on_check": true
+  },
+  {
+   "lane": "skillbridge",
+   "seed": 3,
+   "error": null,
+   "wall_s": 4.451225143000556,
+   "rounds": 10,
+   "best": {
+    "label": "b10_0",
+    "values": {
+     "w_in": 8.90577e-05,
+     "l_in": 6.60124e-07,
+     "w_ld": 8.31286e-06,
+     "l_ld": 6.29342e-07,
+     "w_tail": 2.53375e-05,
+     "i_tail": 2.91802e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0941,
+     "ugbw_hz": 50040600.0,
+     "phase_margin_deg": 79.4786,
+     "i_VS_VDD": 5.71582e-05,
+     "power_w": 0.00010288476
+    },
+    "violation": 0.0,
+    "cost": 0.00010288476
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 40,
+   "tool_calls_least": 40,
+   "ops": {
+    "write": {
+     "n": 10,
+     "s": 0.0346,
+     "median_ms": 2.01
+    },
+    "start": {
+     "n": 10,
+     "s": 0.0176,
+     "median_ms": 1.2
+    },
+    "read_log": {
+     "n": 10,
+     "s": 0.0106,
+     "median_ms": 1.01
+    },
+    "read_table": {
+     "n": 10,
+     "s": 0.0091,
+     "median_ms": 0.71
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 2.295,
+    "simulations": 49
+   },
+   "simulations": 49,
+   "sim_s": 2.295,
+   "right": true,
+   "rtt_ms": 0,
+   "meets_on_check": true
+  },
+  {
+   "lane": "bifrost_mission",
+   "seed": 3,
+   "error": null,
+   "wall_s": 5.1139732350002305,
+   "rounds": 10,
+   "best": {
+    "label": "b10_0",
+    "values": {
+     "w_in": 8.90577e-05,
+     "l_in": 6.60124e-07,
+     "w_ld": 8.31286e-06,
+     "l_ld": 6.29342e-07,
+     "w_tail": 2.53375e-05,
+     "i_tail": 2.91802e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0941,
+     "ugbw_hz": 50040600.0,
+     "phase_margin_deg": 79.4786,
+     "i_VS_VDD": 5.71582e-05,
+     "power_w": 0.00010288476
+    },
+    "violation": 0.0,
+    "cost": 0.00010288476
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 2,
+   "tool_calls_least": 2,
+   "tools": {
+    "mission_start": {
+     "n": 1,
+     "s": 0.006
+    },
+    "mission_status": {
+     "n": 1,
+     "s": 5.108
+    }
+   },
+   "ops": {
+    "write": {
+     "n": 10,
+     "s": 0.0541,
+     "median_ms": 4.19
+    },
+    "start": {
+     "n": 10,
+     "s": 0.0316,
+     "median_ms": 2.48
+    },
+    "read_log": {
+     "n": 15,
+     "s": 0.0591,
+     "median_ms": 3.68
+    },
+    "read_table": {
+     "n": 10,
+     "s": 0.031,
+     "median_ms": 2.22
+    }
+   },
+   "polls": 15,
+   "waited_s": [
+    0.3666,
+    0.0972,
+    0.0709,
+    0.0676,
+    0.0472,
+    0.0204,
+    0.0474,
+    0.0369,
+    0.0241,
+    0.0666
+   ],
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 2.143,
+    "simulations": 49
+   },
+   "simulations": 49,
+   "sim_s": 2.143,
+   "right": true,
+   "rtt_ms": 0,
+   "meets_on_check": true
+  },
+  {
+   "lane": "bifrost_hand",
+   "seed": 3,
+   "error": null,
+   "wall_s": 4.61136518100011,
+   "rounds": 10,
+   "best": {
+    "label": "b10_0",
+    "values": {
+     "w_in": 8.90577e-05,
+     "l_in": 6.60124e-07,
+     "w_ld": 8.31286e-06,
+     "l_ld": 6.29342e-07,
+     "w_tail": 2.53375e-05,
+     "i_tail": 2.91802e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0941,
+     "ugbw_hz": 50040600.0,
+     "phase_margin_deg": 79.4786,
+     "i_VS_VDD": 5.71582e-05,
+     "power_w": 0.00010288476
+    },
+    "violation": 0.0,
+    "cost": 0.00010288476
+   },
+   "meets_spec": true,
+   "stopped": null,
+   "tool_calls": 31,
+   "tool_calls_least": 21,
+   "tools": {
+    "bo_start": {
+     "n": 1,
+     "s": 0.0117
+    },
+    "run_ocean": {
+     "n": 10,
+     "s": 0.0198
+    },
+    "check_sim_log": {
+     "n": 10,
+     "s": 0.029
+    },
+    "bo_step": {
+     "n": 10,
+     "s": 2.2191
+    }
+   },
+   "ops": {
+    "write": {
+     "n": 10,
+     "s": 0.0439,
+     "median_ms": 4.35
+    },
+    "start": {
+     "n": 10,
+     "s": 0.0192,
+     "median_ms": 1.84
+    },
+    "read_log": {
+     "n": 10,
+     "s": 0.0274,
+     "median_ms": 2.68
+    },
+    "read_table": {
+     "n": 10,
+     "s": 0.0209,
+     "median_ms": 1.97
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 2.325,
+    "simulations": 49
+   },
+   "simulations": 49,
+   "sim_s": 2.325,
+   "right": true,
+   "rtt_ms": 0,
+   "meets_on_check": true
+  },
+  {
+   "lane": "vbl",
+   "seed": 3,
+   "error": null,
+   "wall_s": 4.983307135999894,
+   "rounds": 10,
+   "best": {
+    "label": "b10_0",
+    "values": {
+     "w_in": 8.90577e-05,
+     "l_in": 6.60124e-07,
+     "w_ld": 8.31286e-06,
+     "l_ld": 6.29342e-07,
+     "w_tail": 2.53375e-05,
+     "i_tail": 2.91802e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0941,
+     "ugbw_hz": 50040600.0,
+     "phase_margin_deg": 79.4786,
+     "i_VS_VDD": 5.71582e-05,
+     "power_w": 0.00010288476
+    },
+    "violation": 0.0,
+    "cost": 0.00010288476
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 40,
+   "tool_calls_least": 40,
+   "ops": {
+    "write": {
+     "n": 10,
+     "s": 0.3256,
+     "median_ms": 31.18
+    },
+    "start": {
+     "n": 10,
+     "s": 0.4773,
+     "median_ms": 46.61
+    },
+    "read_log": {
+     "n": 10,
+     "s": 0.17,
+     "median_ms": 16.67
+    },
+    "read_table": {
+     "n": 10,
+     "s": 0.1605,
+     "median_ms": 14.98
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 2.171,
+    "simulations": 49
+   },
+   "simulations": 49,
+   "sim_s": 2.171,
+   "right": true,
+   "rtt_ms": 0,
+   "meets_on_check": true
+  },
+  {
+   "lane": "bifrost_mission",
+   "seed": 4,
+   "error": null,
+   "wall_s": 26.324408966000192,
+   "rounds": 28,
+   "best": {
+    "label": "b25_0",
+    "values": {
+     "w_in": 8.80792e-05,
+     "l_in": 6.26205e-07,
+     "w_ld": 1.59346e-05,
+     "l_ld": 6.83388e-07,
+     "w_tail": 9.9807e-06,
+     "i_tail": 2.94017e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0419,
+     "ugbw_hz": 50002800.0,
+     "phase_margin_deg": 78.1476,
+     "i_VS_VDD": 5.75027e-05,
+     "power_w": 0.00010350486000000001
+    },
+    "violation": 0.0,
+    "cost": 0.00010350486000000001
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 2,
+   "tool_calls_least": 2,
+   "tools": {
+    "mission_start": {
+     "n": 1,
+     "s": 0.0069
+    },
+    "mission_status": {
+     "n": 1,
+     "s": 26.3175
+    }
+   },
+   "ops": {
+    "write": {
+     "n": 28,
+     "s": 0.1235,
+     "median_ms": 4.24
+    },
+    "start": {
+     "n": 28,
+     "s": 0.0719,
+     "median_ms": 2.11
+    },
+    "read_log": {
+     "n": 37,
+     "s": 0.1541,
+     "median_ms": 3.27
+    },
+    "read_table": {
+     "n": 28,
+     "s": 0.0786,
+     "median_ms": 2.36
+    }
+   },
+   "polls": 37,
+   "waited_s": [
+    0.3801,
+    0.084,
+    0.0522,
+    0.069,
+    0.0428,
+    0.0238,
+    0.0383,
+    0.0554,
+    0.0594,
+    0.0612,
+    0.0357,
+    0.0081,
+    0.0379,
+    0.0397,
+    0.0237,
+    0.0178,
+    0.0547,
+    0.0538,
+    0.0614,
+    0.0715,
+    0.0241,
+    0.0522,
+    0.0368,
+    0.0224,
+    0.0691,
+    0.0475,
+    0.0398,
+    0.0378
+   ],
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 5.261,
+    "simulations": 121
+   },
+   "simulations": 121,
+   "sim_s": 5.261,
+   "right": true,
+   "rtt_ms": 0,
+   "meets_on_check": true
+  },
+  {
+   "lane": "bifrost_hand",
+   "seed": 4,
+   "error": null,
+   "wall_s": 23.56734402300026,
+   "rounds": 28,
+   "best": {
+    "label": "b25_0",
+    "values": {
+     "w_in": 8.80792e-05,
+     "l_in": 6.26205e-07,
+     "w_ld": 1.59346e-05,
+     "l_ld": 6.83388e-07,
+     "w_tail": 9.9807e-06,
+     "i_tail": 2.94017e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0419,
+     "ugbw_hz": 50002800.0,
+     "phase_margin_deg": 78.1476,
+     "i_VS_VDD": 5.75027e-05,
+     "power_w": 0.00010350486000000001
+    },
+    "violation": 0.0,
+    "cost": 0.00010350486000000001
+   },
+   "meets_spec": true,
+   "stopped": null,
+   "tool_calls": 85,
+   "tool_calls_least": 57,
+   "tools": {
+    "bo_start": {
+     "n": 1,
+     "s": 0.0129
+    },
+    "run_ocean": {
+     "n": 28,
+     "s": 0.0782
+    },
+    "check_sim_log": {
+     "n": 28,
+     "s": 0.1026
+    },
+    "bo_step": {
+     "n": 28,
+     "s": 17.8365
+    }
+   },
+   "ops": {
+    "write": {
+     "n": 28,
+     "s": 0.1437,
+     "median_ms": 4.39
+    },
+    "start": {
+     "n": 28,
+     "s": 0.0765,
+     "median_ms": 2.63
+    },
+    "read_log": {
+     "n": 28,
+     "s": 0.0971,
+     "median_ms": 3.23
+    },
+    "read_table": {
+     "n": 28,
+     "s": 0.0668,
+     "median_ms": 2.22
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 5.525,
+    "simulations": 121
+   },
+   "simulations": 121,
+   "sim_s": 5.525,
+   "right": true,
+   "rtt_ms": 0,
+   "meets_on_check": true
+  },
+  {
+   "lane": "vbl",
+   "seed": 4,
+   "error": null,
+   "wall_s": 26.67511689099956,
+   "rounds": 28,
+   "best": {
+    "label": "b25_0",
+    "values": {
+     "w_in": 8.80792e-05,
+     "l_in": 6.26205e-07,
+     "w_ld": 1.59346e-05,
+     "l_ld": 6.83388e-07,
+     "w_tail": 9.9807e-06,
+     "i_tail": 2.94017e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0419,
+     "ugbw_hz": 50002800.0,
+     "phase_margin_deg": 78.1476,
+     "i_VS_VDD": 5.75027e-05,
+     "power_w": 0.00010350486000000001
+    },
+    "violation": 0.0,
+    "cost": 0.00010350486000000001
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 112,
+   "tool_calls_least": 112,
+   "ops": {
+    "write": {
+     "n": 28,
+     "s": 0.8673,
+     "median_ms": 29.75
+    },
+    "start": {
+     "n": 28,
+     "s": 1.3423,
+     "median_ms": 47.67
+    },
+    "read_log": {
+     "n": 28,
+     "s": 0.4878,
+     "median_ms": 17.29
+    },
+    "read_table": {
+     "n": 28,
+     "s": 0.4195,
+     "median_ms": 14.07
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 5.322,
+    "simulations": 121
+   },
+   "simulations": 121,
+   "sim_s": 5.322,
+   "right": true,
+   "rtt_ms": 0,
+   "meets_on_check": true
+  },
+  {
+   "lane": "skillbridge",
+   "seed": 4,
+   "error": null,
+   "wall_s": 23.33050150300005,
+   "rounds": 28,
+   "best": {
+    "label": "b25_0",
+    "values": {
+     "w_in": 8.80792e-05,
+     "l_in": 6.26205e-07,
+     "w_ld": 1.59346e-05,
+     "l_ld": 6.83388e-07,
+     "w_tail": 9.9807e-06,
+     "i_tail": 2.94017e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0419,
+     "ugbw_hz": 50002800.0,
+     "phase_margin_deg": 78.1476,
+     "i_VS_VDD": 5.75027e-05,
+     "power_w": 0.00010350486000000001
+    },
+    "violation": 0.0,
+    "cost": 0.00010350486000000001
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 112,
+   "tool_calls_least": 112,
+   "ops": {
+    "write": {
+     "n": 28,
+     "s": 0.067,
+     "median_ms": 1.9
+    },
+    "start": {
+     "n": 28,
+     "s": 0.0794,
+     "median_ms": 0.93
+    },
+    "read_log": {
+     "n": 28,
+     "s": 0.0299,
+     "median_ms": 1.01
+    },
+    "read_table": {
+     "n": 28,
+     "s": 0.0204,
+     "median_ms": 0.7
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 4.968,
+    "simulations": 121
+   },
+   "simulations": 121,
+   "sim_s": 4.968,
+   "right": true,
+   "rtt_ms": 0,
+   "meets_on_check": true
+  },
+  {
+   "lane": "bifrost_mission",
+   "seed": 0,
+   "error": null,
+   "wall_s": 28.897392526999283,
+   "rounds": 19,
+   "best": {
+    "label": "b19_0",
+    "values": {
+     "w_in": 9e-05,
+     "l_in": 6.70003e-07,
+     "w_ld": 1.25461e-05,
+     "l_ld": 6.16681e-07,
+     "w_tail": 6.6851e-06,
+     "i_tail": 2.94363e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0163,
+     "ugbw_hz": 50094300.0,
+     "phase_margin_deg": 78.8707,
+     "i_VS_VDD": 5.74815e-05,
+     "power_w": 0.00010346670000000001
+    },
+    "violation": 0.0,
+    "cost": 0.00010346670000000001
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 2,
+   "tool_calls_least": 2,
+   "tools": {
+    "mission_start": {
+     "n": 1,
+     "s": 0.003
+    },
+    "mission_status": {
+     "n": 1,
+     "s": 28.8944
+    }
+   },
+   "ops": {
+    "write": {
+     "n": 19,
+     "s": 2.974,
+     "median_ms": 153.19
+    },
+    "start": {
+     "n": 19,
+     "s": 0.4704,
+     "median_ms": 25.28
+    },
+    "read_log": {
+     "n": 20,
+     "s": 2.2099,
+     "median_ms": 109.08
+    },
+    "read_table": {
+     "n": 19,
+     "s": 2.072,
+     "median_ms": 108.63
+    }
+   },
+   "polls": 20,
+   "waited_s": [
+    0.2893,
+    0.4618,
+    0.5707,
+    0.5814,
+    0.6621,
+    0.7244,
+    0.7087,
+    0.7395,
+    0.8273,
+    0.8149,
+    0.81,
+    0.8756,
+    0.9143,
+    0.9177,
+    0.9442,
+    0.9171,
+    0.9015,
+    0.9233,
+    0.9646
+   ],
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 3.67,
+    "simulations": 85
+   },
+   "simulations": 85,
+   "sim_s": 3.67,
+   "right": true,
+   "rtt_ms": 20,
+   "meets_on_check": true
+  },
+  {
+   "lane": "bifrost_hand",
+   "seed": 0,
+   "error": null,
+   "wall_s": 18.44657424900015,
+   "rounds": 19,
+   "best": {
+    "label": "b19_0",
+    "values": {
+     "w_in": 9e-05,
+     "l_in": 6.70003e-07,
+     "w_ld": 1.25461e-05,
+     "l_ld": 6.16681e-07,
+     "w_tail": 6.6851e-06,
+     "i_tail": 2.94363e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0163,
+     "ugbw_hz": 50094300.0,
+     "phase_margin_deg": 78.8707,
+     "i_VS_VDD": 5.74815e-05,
+     "power_w": 0.00010346670000000001
+    },
+    "violation": 0.0,
+    "cost": 0.00010346670000000001
+   },
+   "meets_spec": true,
+   "stopped": null,
+   "tool_calls": 58,
+   "tool_calls_least": 39,
+   "tools": {
+    "bo_start": {
+     "n": 1,
+     "s": 0.1578
+    },
+    "run_ocean": {
+     "n": 19,
+     "s": 0.4819
+    },
+    "check_sim_log": {
+     "n": 19,
+     "s": 2.1003
+    },
+    "bo_step": {
+     "n": 19,
+     "s": 12.1554
+    }
+   },
+   "ops": {
+    "write": {
+     "n": 19,
+     "s": 2.9742,
+     "median_ms": 153.21
+    },
+    "start": {
+     "n": 19,
+     "s": 0.4809,
+     "median_ms": 23.42
+    },
+    "read_log": {
+     "n": 19,
+     "s": 2.0965,
+     "median_ms": 109.45
+    },
+    "read_table": {
+     "n": 19,
+     "s": 2.0733,
+     "median_ms": 108.56
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 3.785,
+    "simulations": 85
+   },
+   "simulations": 85,
+   "sim_s": 3.785,
+   "right": true,
+   "rtt_ms": 20,
+   "meets_on_check": true
+  },
+  {
+   "lane": "vbl",
+   "seed": 0,
+   "error": null,
+   "wall_s": 23.178603062000548,
+   "rounds": 19,
+   "best": {
+    "label": "b19_0",
+    "values": {
+     "w_in": 9e-05,
+     "l_in": 6.70003e-07,
+     "w_ld": 1.25461e-05,
+     "l_ld": 6.16681e-07,
+     "w_tail": 6.6851e-06,
+     "i_tail": 2.94363e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0163,
+     "ugbw_hz": 50094300.0,
+     "phase_margin_deg": 78.8707,
+     "i_VS_VDD": 5.74815e-05,
+     "power_w": 0.00010346670000000001
+    },
+    "violation": 0.0,
+    "cost": 0.00010346670000000001
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 76,
+   "tool_calls_least": 76,
+   "ops": {
+    "write": {
+     "n": 19,
+     "s": 1.8539,
+     "median_ms": 78.97
+    },
+    "start": {
+     "n": 19,
+     "s": 1.7334,
+     "median_ms": 91.02
+    },
+    "read_log": {
+     "n": 19,
+     "s": 4.7127,
+     "median_ms": 247.24
+    },
+    "read_table": {
+     "n": 19,
+     "s": 4.75,
+     "median_ms": 247.19
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 3.508,
+    "simulations": 85
+   },
+   "simulations": 85,
+   "sim_s": 3.508,
+   "right": true,
+   "rtt_ms": 20,
+   "meets_on_check": true
+  },
+  {
+   "lane": "skillbridge",
+   "seed": 0,
+   "error": null,
+   "wall_s": 12.901128804999644,
+   "rounds": 19,
+   "best": {
+    "label": "b19_0",
+    "values": {
+     "w_in": 9e-05,
+     "l_in": 6.70003e-07,
+     "w_ld": 1.25461e-05,
+     "l_ld": 6.16681e-07,
+     "w_tail": 6.6851e-06,
+     "i_tail": 2.94363e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0163,
+     "ugbw_hz": 50094300.0,
+     "phase_margin_deg": 78.8707,
+     "i_VS_VDD": 5.74815e-05,
+     "power_w": 0.00010346670000000001
+    },
+    "violation": 0.0,
+    "cost": 0.00010346670000000001
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 76,
+   "tool_calls_least": 76,
+   "ops": {
+    "write": {
+     "n": 19,
+     "s": 0.4411,
+     "median_ms": 23.03
+    },
+    "start": {
+     "n": 19,
+     "s": 0.5607,
+     "median_ms": 24.78
+    },
+    "read_log": {
+     "n": 19,
+     "s": 0.4208,
+     "median_ms": 22.04
+    },
+    "read_table": {
+     "n": 19,
+     "s": 0.4188,
+     "median_ms": 21.9
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 3.85,
+    "simulations": 85
+   },
+   "simulations": 85,
+   "sim_s": 3.85,
+   "right": true,
+   "rtt_ms": 20,
+   "meets_on_check": true
+  },
+  {
+   "lane": "bifrost_hand",
+   "seed": 1,
+   "error": null,
+   "wall_s": 15.577903958000206,
+   "rounds": 17,
+   "best": {
+    "label": "b14_0",
+    "values": {
+     "w_in": 8.17499e-05,
+     "l_in": 6.53059e-07,
+     "w_ld": 1.27175e-05,
+     "l_ld": 6.32489e-07,
+     "w_tail": 7.07975e-06,
+     "i_tail": 2.94416e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0294,
+     "ugbw_hz": 50030400.0,
+     "phase_margin_deg": 79.4402,
+     "i_VS_VDD": 5.74917e-05,
+     "power_w": 0.00010348506
+    },
+    "violation": 0.0,
+    "cost": 0.00010348506
+   },
+   "meets_spec": true,
+   "stopped": null,
+   "tool_calls": 52,
+   "tool_calls_least": 35,
+   "tools": {
+    "bo_start": {
+     "n": 1,
+     "s": 0.1578
+    },
+    "run_ocean": {
+     "n": 17,
+     "s": 0.4449
+    },
+    "check_sim_log": {
+     "n": 17,
+     "s": 1.8562
+    },
+    "bo_step": {
+     "n": 17,
+     "s": 9.8856
+    }
+   },
+   "ops": {
+    "write": {
+     "n": 17,
+     "s": 2.6313,
+     "median_ms": 153.44
+    },
+    "start": {
+     "n": 17,
+     "s": 0.4441,
+     "median_ms": 24.63
+    },
+    "read_log": {
+     "n": 17,
+     "s": 1.8517,
+     "median_ms": 108.76
+    },
+    "read_table": {
+     "n": 17,
+     "s": 1.8579,
+     "median_ms": 108.72
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 3.432,
+    "simulations": 77
+   },
+   "simulations": 77,
+   "sim_s": 3.432,
+   "right": true,
+   "rtt_ms": 20,
+   "meets_on_check": true
+  },
+  {
+   "lane": "vbl",
+   "seed": 1,
+   "error": null,
+   "wall_s": 19.92683632799981,
+   "rounds": 17,
+   "best": {
+    "label": "b14_0",
+    "values": {
+     "w_in": 8.17499e-05,
+     "l_in": 6.53059e-07,
+     "w_ld": 1.27175e-05,
+     "l_ld": 6.32489e-07,
+     "w_tail": 7.07975e-06,
+     "i_tail": 2.94416e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0294,
+     "ugbw_hz": 50030400.0,
+     "phase_margin_deg": 79.4402,
+     "i_VS_VDD": 5.74917e-05,
+     "power_w": 0.00010348506
+    },
+    "violation": 0.0,
+    "cost": 0.00010348506
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 68,
+   "tool_calls_least": 68,
+   "ops": {
+    "write": {
+     "n": 17,
+     "s": 1.3654,
+     "median_ms": 78.66
+    },
+    "start": {
+     "n": 17,
+     "s": 1.5599,
+     "median_ms": 91.71
+    },
+    "read_log": {
+     "n": 17,
+     "s": 4.2342,
+     "median_ms": 247.89
+    },
+    "read_table": {
+     "n": 17,
+     "s": 4.2853,
+     "median_ms": 246.56
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 3.519,
+    "simulations": 77
+   },
+   "simulations": 77,
+   "sim_s": 3.519,
+   "right": true,
+   "rtt_ms": 20,
+   "meets_on_check": true
+  },
+  {
+   "lane": "skillbridge",
+   "seed": 1,
+   "error": null,
+   "wall_s": 10.106348913000147,
+   "rounds": 17,
+   "best": {
+    "label": "b14_0",
+    "values": {
+     "w_in": 8.17499e-05,
+     "l_in": 6.53059e-07,
+     "w_ld": 1.27175e-05,
+     "l_ld": 6.32489e-07,
+     "w_tail": 7.07975e-06,
+     "i_tail": 2.94416e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0294,
+     "ugbw_hz": 50030400.0,
+     "phase_margin_deg": 79.4402,
+     "i_VS_VDD": 5.74917e-05,
+     "power_w": 0.00010348506
+    },
+    "violation": 0.0,
+    "cost": 0.00010348506
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 68,
+   "tool_calls_least": 68,
+   "ops": {
+    "write": {
+     "n": 17,
+     "s": 0.3935,
+     "median_ms": 22.96
+    },
+    "start": {
+     "n": 17,
+     "s": 0.4585,
+     "median_ms": 24.07
+    },
+    "read_log": {
+     "n": 17,
+     "s": 0.379,
+     "median_ms": 22.21
+    },
+    "read_table": {
+     "n": 17,
+     "s": 0.3799,
+     "median_ms": 21.97
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 3.327,
+    "simulations": 77
+   },
+   "simulations": 77,
+   "sim_s": 3.327,
+   "right": true,
+   "rtt_ms": 20,
+   "meets_on_check": true
+  },
+  {
+   "lane": "bifrost_mission",
+   "seed": 1,
+   "error": null,
+   "wall_s": 26.55536413400023,
+   "rounds": 17,
+   "best": {
+    "label": "b14_0",
+    "values": {
+     "w_in": 8.17499e-05,
+     "l_in": 6.53059e-07,
+     "w_ld": 1.27175e-05,
+     "l_ld": 6.32489e-07,
+     "w_tail": 7.07975e-06,
+     "i_tail": 2.94416e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0294,
+     "ugbw_hz": 50030400.0,
+     "phase_margin_deg": 79.4402,
+     "i_VS_VDD": 5.74917e-05,
+     "power_w": 0.00010348506
+    },
+    "violation": 0.0,
+    "cost": 0.00010348506
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 2,
+   "tool_calls_least": 2,
+   "tools": {
+    "mission_start": {
+     "n": 1,
+     "s": 0.0038
+    },
+    "mission_status": {
+     "n": 1,
+     "s": 26.5515
+    }
+   },
+   "ops": {
+    "write": {
+     "n": 17,
+     "s": 2.7046,
+     "median_ms": 156.03
+    },
+    "start": {
+     "n": 17,
+     "s": 0.4252,
+     "median_ms": 24.31
+    },
+    "read_log": {
+     "n": 19,
+     "s": 2.1356,
+     "median_ms": 112.24
+    },
+    "read_table": {
+     "n": 17,
+     "s": 1.9165,
+     "median_ms": 112.23
+    }
+   },
+   "polls": 19,
+   "waited_s": [
+    0.7916,
+    0.5205,
+    0.5479,
+    0.6061,
+    0.6961,
+    0.7086,
+    0.7381,
+    0.7518,
+    0.7822,
+    0.8462,
+    0.8525,
+    0.8351,
+    0.9175,
+    0.9217,
+    0.9131,
+    0.902,
+    0.9473
+   ],
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 3.667,
+    "simulations": 77
+   },
+   "simulations": 77,
+   "sim_s": 3.667,
+   "right": true,
+   "rtt_ms": 20,
+   "meets_on_check": true
+  },
+  {
+   "lane": "vbl",
+   "seed": 2,
+   "error": null,
+   "wall_s": 25.250069884999903,
+   "rounds": 20,
+   "best": {
+    "label": "b18_0",
+    "values": {
+     "w_in": 9e-05,
+     "l_in": 6.34495e-07,
+     "w_ld": 1.39346e-05,
+     "l_ld": 6.87244e-07,
+     "w_tail": 7.48697e-06,
+     "i_tail": 2.94389e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.1375,
+     "ugbw_hz": 50038400.0,
+     "phase_margin_deg": 78.2347,
+     "i_VS_VDD": 5.75255e-05,
+     "power_w": 0.0001035459
+    },
+    "violation": 0.0,
+    "cost": 0.0001035459
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 80,
+   "tool_calls_least": 80,
+   "ops": {
+    "write": {
+     "n": 20,
+     "s": 1.5922,
+     "median_ms": 79.93
+    },
+    "start": {
+     "n": 20,
+     "s": 1.8002,
+     "median_ms": 89.06
+    },
+    "read_log": {
+     "n": 20,
+     "s": 4.9692,
+     "median_ms": 248.16
+    },
+    "read_table": {
+     "n": 20,
+     "s": 5.0073,
+     "median_ms": 248.64
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 4.066,
+    "simulations": 89
+   },
+   "simulations": 89,
+   "sim_s": 4.066,
+   "right": true,
+   "rtt_ms": 20,
+   "meets_on_check": true
+  },
+  {
+   "lane": "skillbridge",
+   "seed": 2,
+   "error": null,
+   "wall_s": 14.167052977999447,
+   "rounds": 20,
+   "best": {
+    "label": "b18_0",
+    "values": {
+     "w_in": 9e-05,
+     "l_in": 6.34495e-07,
+     "w_ld": 1.39346e-05,
+     "l_ld": 6.87244e-07,
+     "w_tail": 7.48697e-06,
+     "i_tail": 2.94389e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.1375,
+     "ugbw_hz": 50038400.0,
+     "phase_margin_deg": 78.2347,
+     "i_VS_VDD": 5.75255e-05,
+     "power_w": 0.0001035459
+    },
+    "violation": 0.0,
+    "cost": 0.0001035459
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 80,
+   "tool_calls_least": 80,
+   "ops": {
+    "write": {
+     "n": 20,
+     "s": 0.4632,
+     "median_ms": 22.99
+    },
+    "start": {
+     "n": 20,
+     "s": 0.4734,
+     "median_ms": 23.8
+    },
+    "read_log": {
+     "n": 20,
+     "s": 0.4438,
+     "median_ms": 22.16
+    },
+    "read_table": {
+     "n": 20,
+     "s": 0.5269,
+     "median_ms": 21.94
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 4.071,
+    "simulations": 89
+   },
+   "simulations": 89,
+   "sim_s": 4.071,
+   "right": true,
+   "rtt_ms": 20,
+   "meets_on_check": true
+  },
+  {
+   "lane": "bifrost_mission",
+   "seed": 2,
+   "error": null,
+   "wall_s": 31.30467205700006,
+   "rounds": 20,
+   "best": {
+    "label": "b18_0",
+    "values": {
+     "w_in": 9e-05,
+     "l_in": 6.34495e-07,
+     "w_ld": 1.39346e-05,
+     "l_ld": 6.87244e-07,
+     "w_tail": 7.48697e-06,
+     "i_tail": 2.94389e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.1375,
+     "ugbw_hz": 50038400.0,
+     "phase_margin_deg": 78.2347,
+     "i_VS_VDD": 5.75255e-05,
+     "power_w": 0.0001035459
+    },
+    "violation": 0.0,
+    "cost": 0.0001035459
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 2,
+   "tool_calls_least": 2,
+   "tools": {
+    "mission_start": {
+     "n": 1,
+     "s": 0.0043
+    },
+    "mission_status": {
+     "n": 1,
+     "s": 31.3004
+    }
+   },
+   "ops": {
+    "write": {
+     "n": 20,
+     "s": 3.0956,
+     "median_ms": 153.27
+    },
+    "start": {
+     "n": 20,
+     "s": 0.4877,
+     "median_ms": 24.73
+    },
+    "read_log": {
+     "n": 21,
+     "s": 2.3419,
+     "median_ms": 109.77
+    },
+    "read_table": {
+     "n": 20,
+     "s": 2.2082,
+     "median_ms": 108.95
+    }
+   },
+   "polls": 21,
+   "waited_s": [
+    0.3389,
+    0.4927,
+    0.5524,
+    0.622,
+    0.6313,
+    0.6526,
+    0.7135,
+    0.74,
+    0.7367,
+    0.7899,
+    0.8408,
+    0.8285,
+    0.8478,
+    0.9137,
+    0.8688,
+    0.9401,
+    0.9281,
+    0.9788,
+    0.9405,
+    0.9523
+   ],
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 4.15,
+    "simulations": 89
+   },
+   "simulations": 89,
+   "sim_s": 4.15,
+   "right": true,
+   "rtt_ms": 20,
+   "meets_on_check": true
+  },
+  {
+   "lane": "bifrost_hand",
+   "seed": 2,
+   "error": null,
+   "wall_s": 20.592817612000545,
+   "rounds": 20,
+   "best": {
+    "label": "b18_0",
+    "values": {
+     "w_in": 9e-05,
+     "l_in": 6.34495e-07,
+     "w_ld": 1.39346e-05,
+     "l_ld": 6.87244e-07,
+     "w_tail": 7.48697e-06,
+     "i_tail": 2.94389e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.1375,
+     "ugbw_hz": 50038400.0,
+     "phase_margin_deg": 78.2347,
+     "i_VS_VDD": 5.75255e-05,
+     "power_w": 0.0001035459
+    },
+    "violation": 0.0,
+    "cost": 0.0001035459
+   },
+   "meets_spec": true,
+   "stopped": null,
+   "tool_calls": 61,
+   "tool_calls_least": 41,
+   "tools": {
+    "bo_start": {
+     "n": 1,
+     "s": 0.1604
+    },
+    "run_ocean": {
+     "n": 20,
+     "s": 0.5143
+    },
+    "check_sim_log": {
+     "n": 20,
+     "s": 2.1827
+    },
+    "bo_step": {
+     "n": 20,
+     "s": 13.6661
+    }
+   },
+   "ops": {
+    "write": {
+     "n": 20,
+     "s": 3.1446,
+     "median_ms": 154.08
+    },
+    "start": {
+     "n": 20,
+     "s": 0.5132,
+     "median_ms": 25.68
+    },
+    "read_log": {
+     "n": 20,
+     "s": 2.1789,
+     "median_ms": 108.62
+    },
+    "read_table": {
+     "n": 20,
+     "s": 2.2007,
+     "median_ms": 108.99
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 4.312,
+    "simulations": 89
+   },
+   "simulations": 89,
+   "sim_s": 4.312,
+   "right": true,
+   "rtt_ms": 20,
+   "meets_on_check": true
+  },
+  {
+   "lane": "skillbridge",
+   "seed": 3,
+   "error": null,
+   "wall_s": 5.020846002000326,
+   "rounds": 10,
+   "best": {
+    "label": "b10_0",
+    "values": {
+     "w_in": 8.90577e-05,
+     "l_in": 6.60124e-07,
+     "w_ld": 8.31286e-06,
+     "l_ld": 6.29342e-07,
+     "w_tail": 2.53375e-05,
+     "i_tail": 2.91802e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0941,
+     "ugbw_hz": 50040600.0,
+     "phase_margin_deg": 79.4786,
+     "i_VS_VDD": 5.71582e-05,
+     "power_w": 0.00010288476
+    },
+    "violation": 0.0,
+    "cost": 0.00010288476
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 40,
+   "tool_calls_least": 40,
+   "ops": {
+    "write": {
+     "n": 10,
+     "s": 0.2379,
+     "median_ms": 23.53
+    },
+    "start": {
+     "n": 10,
+     "s": 0.2402,
+     "median_ms": 24.23
+    },
+    "read_log": {
+     "n": 10,
+     "s": 0.2281,
+     "median_ms": 22.18
+    },
+    "read_table": {
+     "n": 10,
+     "s": 0.2197,
+     "median_ms": 21.86
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 2.205,
+    "simulations": 49
+   },
+   "simulations": 49,
+   "sim_s": 2.205,
+   "right": true,
+   "rtt_ms": 20,
+   "meets_on_check": true
+  },
+  {
+   "lane": "bifrost_mission",
+   "seed": 3,
+   "error": null,
+   "wall_s": 12.318277493000096,
+   "rounds": 10,
+   "best": {
+    "label": "b10_0",
+    "values": {
+     "w_in": 8.90577e-05,
+     "l_in": 6.60124e-07,
+     "w_ld": 8.31286e-06,
+     "l_ld": 6.29342e-07,
+     "w_tail": 2.53375e-05,
+     "i_tail": 2.91802e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0941,
+     "ugbw_hz": 50040600.0,
+     "phase_margin_deg": 79.4786,
+     "i_VS_VDD": 5.71582e-05,
+     "power_w": 0.00010288476
+    },
+    "violation": 0.0,
+    "cost": 0.00010288476
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 2,
+   "tool_calls_least": 2,
+   "tools": {
+    "mission_start": {
+     "n": 1,
+     "s": 0.0052
+    },
+    "mission_status": {
+     "n": 1,
+     "s": 12.3131
+    }
+   },
+   "ops": {
+    "write": {
+     "n": 10,
+     "s": 1.5457,
+     "median_ms": 153.43
+    },
+    "start": {
+     "n": 10,
+     "s": 0.2386,
+     "median_ms": 23.18
+    },
+    "read_log": {
+     "n": 11,
+     "s": 1.2138,
+     "median_ms": 109.22
+    },
+    "read_table": {
+     "n": 10,
+     "s": 1.1004,
+     "median_ms": 109.25
+    }
+   },
+   "polls": 11,
+   "waited_s": [
+    0.2869,
+    0.5072,
+    0.5647,
+    0.5715,
+    0.6093,
+    0.6391,
+    0.7366,
+    0.776,
+    0.7641,
+    0.8197
+   ],
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 2.197,
+    "simulations": 49
+   },
+   "simulations": 49,
+   "sim_s": 2.197,
+   "right": true,
+   "rtt_ms": 20,
+   "meets_on_check": true
+  },
+  {
+   "lane": "bifrost_hand",
+   "seed": 3,
+   "error": null,
+   "wall_s": 7.9028283130001,
+   "rounds": 10,
+   "best": {
+    "label": "b10_0",
+    "values": {
+     "w_in": 8.90577e-05,
+     "l_in": 6.60124e-07,
+     "w_ld": 8.31286e-06,
+     "l_ld": 6.29342e-07,
+     "w_tail": 2.53375e-05,
+     "i_tail": 2.91802e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0941,
+     "ugbw_hz": 50040600.0,
+     "phase_margin_deg": 79.4786,
+     "i_VS_VDD": 5.71582e-05,
+     "power_w": 0.00010288476
+    },
+    "violation": 0.0,
+    "cost": 0.00010288476
+   },
+   "meets_spec": true,
+   "stopped": null,
+   "tool_calls": 31,
+   "tool_calls_least": 21,
+   "tools": {
+    "bo_start": {
+     "n": 1,
+     "s": 0.156
+    },
+    "run_ocean": {
+     "n": 10,
+     "s": 0.245
+    },
+    "check_sim_log": {
+     "n": 10,
+     "s": 1.1085
+    },
+    "bo_step": {
+     "n": 10,
+     "s": 4.4786
+    }
+   },
+   "ops": {
+    "write": {
+     "n": 10,
+     "s": 1.5645,
+     "median_ms": 153.97
+    },
+    "start": {
+     "n": 10,
+     "s": 0.2445,
+     "median_ms": 24.4
+    },
+    "read_log": {
+     "n": 10,
+     "s": 1.1061,
+     "median_ms": 109.41
+    },
+    "read_table": {
+     "n": 10,
+     "s": 1.095,
+     "median_ms": 108.85
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 2.025,
+    "simulations": 49
+   },
+   "simulations": 49,
+   "sim_s": 2.025,
+   "right": true,
+   "rtt_ms": 20,
+   "meets_on_check": true
+  },
+  {
+   "lane": "vbl",
+   "seed": 3,
+   "error": null,
+   "wall_s": 10.521386834000623,
+   "rounds": 10,
+   "best": {
+    "label": "b10_0",
+    "values": {
+     "w_in": 8.90577e-05,
+     "l_in": 6.60124e-07,
+     "w_ld": 8.31286e-06,
+     "l_ld": 6.29342e-07,
+     "w_tail": 2.53375e-05,
+     "i_tail": 2.91802e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0941,
+     "ugbw_hz": 50040600.0,
+     "phase_margin_deg": 79.4786,
+     "i_VS_VDD": 5.71582e-05,
+     "power_w": 0.00010288476
+    },
+    "violation": 0.0,
+    "cost": 0.00010288476
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 40,
+   "tool_calls_least": 40,
+   "ops": {
+    "write": {
+     "n": 10,
+     "s": 0.8136,
+     "median_ms": 81.06
+    },
+    "start": {
+     "n": 10,
+     "s": 0.9154,
+     "median_ms": 92.5
+    },
+    "read_log": {
+     "n": 10,
+     "s": 2.4891,
+     "median_ms": 247.77
+    },
+    "read_table": {
+     "n": 10,
+     "s": 2.485,
+     "median_ms": 247.9
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 2.204,
+    "simulations": 49
+   },
+   "simulations": 49,
+   "sim_s": 2.204,
+   "right": true,
+   "rtt_ms": 20,
+   "meets_on_check": true
+  },
+  {
+   "lane": "bifrost_mission",
+   "seed": 4,
+   "error": null,
+   "wall_s": 58.34109066499968,
+   "rounds": 28,
+   "best": {
+    "label": "b25_0",
+    "values": {
+     "w_in": 8.80792e-05,
+     "l_in": 6.26205e-07,
+     "w_ld": 1.59346e-05,
+     "l_ld": 6.83388e-07,
+     "w_tail": 9.9807e-06,
+     "i_tail": 2.94017e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0419,
+     "ugbw_hz": 50002800.0,
+     "phase_margin_deg": 78.1476,
+     "i_VS_VDD": 5.75027e-05,
+     "power_w": 0.00010350486000000001
+    },
+    "violation": 0.0,
+    "cost": 0.00010350486000000001
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 2,
+   "tool_calls_least": 2,
+   "tools": {
+    "mission_start": {
+     "n": 1,
+     "s": 0.0056
+    },
+    "mission_status": {
+     "n": 1,
+     "s": 58.3355
+    }
+   },
+   "ops": {
+    "write": {
+     "n": 28,
+     "s": 4.4012,
+     "median_ms": 155.07
+    },
+    "start": {
+     "n": 28,
+     "s": 0.6883,
+     "median_ms": 24.07
+    },
+    "read_log": {
+     "n": 31,
+     "s": 3.485,
+     "median_ms": 110.4
+    },
+    "read_table": {
+     "n": 28,
+     "s": 3.174,
+     "median_ms": 110.26
+    }
+   },
+   "polls": 31,
+   "waited_s": [
+    0.7348,
+    0.5199,
+    0.5815,
+    0.6348,
+    0.689,
+    0.7024,
+    1.2402,
+    1.2614,
+    1.2599,
+    1.1918,
+    1.1687,
+    1.23,
+    1.222,
+    1.1724,
+    1.1887,
+    1.1745,
+    1.1666,
+    1.1636,
+    1.1119,
+    1.0846,
+    1.1236,
+    1.1392,
+    1.0186,
+    1.1366,
+    1.0581,
+    1.0865,
+    1.0947,
+    1.0676
+   ],
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 6.149,
+    "simulations": 121
+   },
+   "simulations": 121,
+   "sim_s": 6.149,
+   "right": true,
+   "rtt_ms": 20,
+   "meets_on_check": true
+  },
+  {
+   "lane": "bifrost_hand",
+   "seed": 4,
+   "error": null,
+   "wall_s": 34.553040461999444,
+   "rounds": 28,
+   "best": {
+    "label": "b25_0",
+    "values": {
+     "w_in": 8.80792e-05,
+     "l_in": 6.26205e-07,
+     "w_ld": 1.59346e-05,
+     "l_ld": 6.83388e-07,
+     "w_tail": 9.9807e-06,
+     "i_tail": 2.94017e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0419,
+     "ugbw_hz": 50002800.0,
+     "phase_margin_deg": 78.1476,
+     "i_VS_VDD": 5.75027e-05,
+     "power_w": 0.00010350486000000001
+    },
+    "violation": 0.0,
+    "cost": 0.00010350486000000001
+   },
+   "meets_spec": true,
+   "stopped": null,
+   "tool_calls": 85,
+   "tool_calls_least": 57,
+   "tools": {
+    "bo_start": {
+     "n": 1,
+     "s": 0.1597
+    },
+    "run_ocean": {
+     "n": 28,
+     "s": 0.7039
+    },
+    "check_sim_log": {
+     "n": 28,
+     "s": 3.1032
+    },
+    "bo_step": {
+     "n": 28,
+     "s": 25.5468
+    }
+   },
+   "ops": {
+    "write": {
+     "n": 28,
+     "s": 4.3311,
+     "median_ms": 153.16
+    },
+    "start": {
+     "n": 28,
+     "s": 0.7018,
+     "median_ms": 24.75
+    },
+    "read_log": {
+     "n": 28,
+     "s": 3.0942,
+     "median_ms": 109.07
+    },
+    "read_table": {
+     "n": 28,
+     "s": 3.0642,
+     "median_ms": 108.64
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 5.359,
+    "simulations": 121
+   },
+   "simulations": 121,
+   "sim_s": 5.359,
+   "right": true,
+   "rtt_ms": 20,
+   "meets_on_check": true
+  },
+  {
+   "lane": "vbl",
+   "seed": 4,
+   "error": null,
+   "wall_s": 41.074346950999825,
+   "rounds": 28,
+   "best": {
+    "label": "b25_0",
+    "values": {
+     "w_in": 8.80792e-05,
+     "l_in": 6.26205e-07,
+     "w_ld": 1.59346e-05,
+     "l_ld": 6.83388e-07,
+     "w_tail": 9.9807e-06,
+     "i_tail": 2.94017e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0419,
+     "ugbw_hz": 50002800.0,
+     "phase_margin_deg": 78.1476,
+     "i_VS_VDD": 5.75027e-05,
+     "power_w": 0.00010350486000000001
+    },
+    "violation": 0.0,
+    "cost": 0.00010350486000000001
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 112,
+   "tool_calls_least": 112,
+   "ops": {
+    "write": {
+     "n": 28,
+     "s": 2.2934,
+     "median_ms": 80.79
+    },
+    "start": {
+     "n": 28,
+     "s": 2.5778,
+     "median_ms": 92.09
+    },
+    "read_log": {
+     "n": 28,
+     "s": 6.9157,
+     "median_ms": 246.26
+    },
+    "read_table": {
+     "n": 28,
+     "s": 6.9618,
+     "median_ms": 247.99
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 5.413,
+    "simulations": 121
+   },
+   "simulations": 121,
+   "sim_s": 5.413,
+   "right": true,
+   "rtt_ms": 20,
+   "meets_on_check": true
+  },
+  {
+   "lane": "skillbridge",
+   "seed": 4,
+   "error": null,
+   "wall_s": 24.67257198600055,
+   "rounds": 28,
+   "best": {
+    "label": "b25_0",
+    "values": {
+     "w_in": 8.80792e-05,
+     "l_in": 6.26205e-07,
+     "w_ld": 1.59346e-05,
+     "l_ld": 6.83388e-07,
+     "w_tail": 9.9807e-06,
+     "i_tail": 2.94017e-05
+    },
+    "status": "scored",
+    "metrics": {
+     "dc_gain_db": 40.0419,
+     "ugbw_hz": 50002800.0,
+     "phase_margin_deg": 78.1476,
+     "i_VS_VDD": 5.75027e-05,
+     "power_w": 0.00010350486000000001
+    },
+    "violation": 0.0,
+    "cost": 0.00010350486000000001
+   },
+   "meets_spec": true,
+   "stopped": "converged: no point is expected to improve on the best by a useful amount",
+   "tool_calls": 112,
+   "tool_calls_least": 112,
+   "ops": {
+    "write": {
+     "n": 28,
+     "s": 0.6487,
+     "median_ms": 22.97
+    },
+    "start": {
+     "n": 28,
+     "s": 0.7131,
+     "median_ms": 23.78
+    },
+    "read_log": {
+     "n": 28,
+     "s": 0.6262,
+     "median_ms": 22.21
+    },
+    "read_table": {
+     "n": 28,
+     "s": 0.6191,
+     "median_ms": 21.9
+    }
+   },
+   "check": {
+    "same_points": true,
+    "scripts_arrived_as_sent": true,
+    "reads_match_disk": true,
+    "simulator_errors": [],
+    "sim_s": 4.994,
+    "simulations": 121
+   },
+   "simulations": 121,
+   "sim_s": 4.994,
+   "right": true,
+   "rtt_ms": 20,
+   "meets_on_check": true
+  }
+ ]
+}
