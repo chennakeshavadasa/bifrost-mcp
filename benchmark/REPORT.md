@@ -17,6 +17,7 @@ table says what each part is.
 | One-trip transactions: many edits committed in one round trip | measured, loopback and a 20 ms round trip | one transaction of 4, 50 and 200 changes through Bifrost in one call and a change at a time, and the same edits through the other two tools; Virtuoso's saves counted; against a stand-in Virtuoso, not a real one |
 | Missions: a sizing job handed over in one call | measured, SKY130 with ngspice | the class the mission tools run, against the same rounds stepped by hand, for each seed, under the old and the timed look schedule; ngspice called directly, not through Virtuoso and OCEAN |
 | The task race, sizing: the 5T OTA through each tool | measured, loopback and a 20 ms round trip | Bifrost as a mission and by hand against virtuoso-bridge-lite and skillbridge, each round's files and OCEAN start through each tool's own means; SKY130 with ngspice playing OCEAN, against a stand-in Virtuoso, not a real one |
+| The task race, yield: a 5-sigma failure rate at 5 corners | measured, loopback and a 20 ms round trip | Bifrost as a mission and by hand against virtuoso-bridge-lite and skillbridge, importance sampling at five corners against a reference computed by another method; SKY130 with ngspice playing OCEAN, threshold shifts with an assumed mismatch constant, against a stand-in Virtuoso, not a real one |
 
 ## 1. Design tasks on SKY130: from a spec to a verified design
 
@@ -1052,6 +1053,161 @@ has and Virtuoso would not until the agent wrote them, and Virtuoso would
 then do the file work in its own process. No model ran: turns are counted,
 not timed. One circuit, one optimiser and one machine.
 
+## 11. The task race, yield: a 5-sigma failure rate at 5 corners
+
+**Question.** The ROADMAP's race task 4: how often does the amplifier fail
+its spec at each of five corners, when the answer is a few in ten million?
+Plain Monte Carlo, which needs nothing but a bridge, would need about
+1.3 billion simulations at the worst corner for an answer within
+10 % (computed, not run). Importance sampling needs a few thousand a corner. How
+long does the job take through Bifrost, as a mission and stepped by hand,
+and through virtuoso-bridge-lite and skillbridge; is the answer right; and
+how many tool calls does an agent make?
+
+**Setup.** The 5T OTA section 10's mission proposed for seed 0, in section 1's
+unity-gain bench: its input-referred offset, V(out) - V(inp) at the
+operating point, systematic part included. The variation is a threshold
+shift on each of the four devices that set the offset, the input pair and
+the load mirror, each a DC source in series with the gate, with sigma
+A_VT / sqrt(2 W L): 0.455 mV on the input pair and 1.27 mV on the load, from an
+assumed A_VT of 5 mV um. That constant is an assumption of this benchmark,
+not SKY130's mismatch model. The spec: the offset within +/- 8 mV. The
+corners: tt, ss, ff, sf and fs at 27 C. Each corner is estimated by
+importance sampling (`highsigma.HighSigma`) until its 95 % interval is
+within 10 % of the estimate, seeded seed + i at the i-th corner, for
+seeds 0 to 4. **Bifrost, as a mission**: `high_sigma_mission` with the five
+corners and a budget of 100,000 simulations (the most, so only each
+corner's target stops it), then `mission_status`, which waits; one script
+a round holds every unfinished corner's runs. **Bifrost, by hand**: one
+`high_sigma_start` a corner, then each round `run_ocean`, `check_sim_log`
+and `high_sigma_step`, the corners in turn (one OCEAN at a time, one
+licence, as the mission uses). **virtuoso-bridge-lite** and **skillbridge**:
+the four steps of a round through their own means, as in section 10, one
+script a round for every unfinished corner, as the mission writes it. Both
+were given Bifrost's OCEAN script, table parser and estimator
+(`mission.make_estimating`, the mission's engine), which an agent on either
+would have to write. Every lane but the mission read each log the moment
+its round ended. The rig of section 5, loopback and 20 ms. The EDA host has
+no OCEAN: the harness plays it, taking each run's corner from the script's
+`modelFile` line and its threshold shifts from its row's tags, and runs
+the runs in ngspice, many operating points in one ngspice, one per core
+(reltol 1e-6: at ngspice's default of 1e-3 the offset carried up to 12 uV
+of noise from run to run, enough to upset the reference's finite
+differences). Checked after the clock stopped: every lane simulated the
+same points at every corner in the same order, every script arrived as
+sent, every read matched the file on disk, and every corner's estimate was
+within 20 % of the reference (twice the target: an honest interval misses
+that by chance about once in 10,000). Bifrost commit 4e166b1; 2026-12-09 15:04 UTC.
+
+**The reference.** Computed apart, by a different method
+(`benchmark/yield/sky130_offset.py`): line sampling with Gauss-Hermite
+quadrature. For each corner and each side of the limit, the most probable
+failure point is found (HL-RF iteration); on a grid of lines across its
+direction, the distance along each line at which the offset reaches the
+limit is found by the secant method, and the failure rate is the weighted
+sum of the normal tail beyond each. On 27, 125 and 343 lines it agreed to
+six figures: the boundary is almost a plane (every line's distance within
+0.002 sigma of the others). The method was checked where plain Monte
+Carlo reaches: at a limit failing about 2 % of the time, against at least
+200,000 plain runs a corner, it agreed at every corner (table below).
+
+![Five 5-sigma estimates through each tool](figures/yield_race.svg)
+
+*Top: median time from the first round to the last corner's estimate over
+5 seeds, through each tool over a 20 ms round trip (Bifrost blue,
+virtuoso-bridge-lite orange, skillbridge green). Middle: of it, the time on
+the channel and, for the mission, the time its rounds waited to be read.
+Bottom: the tool calls an agent makes for the same job. Against a stand-in
+Virtuoso, not a real one; OCEAN played by the harness with ngspice.*
+
+![Each corner's estimate against the reference](figures/yield_race_estimates.svg)
+
+*Each corner's estimate over the reference, one point a seed, with its 95 %
+interval (a filled dot: the interval holds the reference; a hollow red one:
+it misses). The shaded band is +/- 20 %, a right answer. Below each
+corner, the reference failure rate, its sigma, and how many seeds' intervals
+held it.*
+
+**Reading.** Every lane simulated the same points at every corner in every seed
+(12,120 to 12,620 simulations; 12 to 13 rounds with every corner in one script, a median of
+59 stepping the corners in turn), and so gave the same estimates.
+Every estimate was within 8.5 % of the reference (median 4.0 %), and its 95 %
+interval held the reference in 25 of 25 estimates, about what 95 % intervals should. 40 of 40 runs
+were right. The worst corner is ss (2.96e-07, 4.99 sigma),
+named worst in all 5 seeds; sf (2.45e-07) is 17 % below it. Over 20 ms the median time to the five estimates was
+14.7 s as a mission, 24.6 s stepping Bifrost by hand, 17.0 s through
+virtuoso-bridge-lite and 11.4 s through skillbridge; skillbridge was the
+fastest. In every lane about 6.6 s of it was ngspice; the rest is the
+estimator choosing each round's samples, the harness playing OCEAN, and the
+channel. The channel took 291 ms a round for the mission, whose
+scripts hold up to 1,250 runs (writing one and reading it back took
+113 ms (about 6 round trips)), 174 ms through
+skillbridge and 644 ms through virtuoso-bridge-lite (a read through its
+runner 236 ms (about 12 round trips)). Stepped by hand, Bifrost writes one script a
+corner, so 59 rounds instead of 12 to 13, and 257 ms on the channel each. The
+mission looked at a round 1.4 times on average, and its rounds waited
+300 ms each to be read: a look reads the log (65 ms (about 3 round trips)),
+and after one that finds the round still running, the next waits at least
+4 times as long as that look took, so that looking takes at most a
+fifth of the channel's time. The other lanes read each log the moment its
+round ended, a floor no agent reaches. That wait, 3.9 s in all, is more
+than the 3.4 s by which the mission trailed skillbridge; a look that waited
+on the box for the round to end would read it within about a round trip of
+its end (not built). On loopback the estimates took 10.6 s as a
+mission, 11.0 s by hand, 10.2 s through virtuoso-bridge-lite and 10.9 s
+through skillbridge. An agent makes 2 tool calls as a mission,
+182 stepping Bifrost by hand (123 if it never reads a log) and 52
+through either other tool, each a turn of its model; at an assumed 5 to 10 s
+a turn, 182 turns are 15 to 30 minutes. Plain Monte Carlo for the same
+precision: about 44 billion simulations at the five corners (computed).
+
+**Found and fixed.** The race's first run (one seed, loopback; Bifrost at
+commit 94593ec) found the mission taking 158.1 s where every
+other lane took 9.7 s to 10.6 s: its rounds waited 147.1 s in all to be
+read, up to 23.5 s each. The mission scaled the last timed round's time to
+the next round's runs, as if all of it were the runs'. Part of a round's
+time is fixed (here the models loading, about 0.08 s a process; on
+Virtuoso, OCEAN starting and the netlist), so after a 10-run search round
+of about 0.2 s each 1,250-run sampling round of about 0.7 s seemed to need
+25 s. A round is now expected to take the shorter of the last timed
+round's time and that time scaled to its runs, and the looks back off from
+there (CHANGELOG, 2026-12-09).
+
+| Round trip | Tool | Way | Right | Time to the estimates | Simulating | Rounds | On the channel: steps, time | Looks per round | Waiting to be read | Tool calls |
+|---|---|---|---|---|---|---|---|---|---|---|
+| loopback | Bifrost | as a mission | 5 of 5 | 10.6 s | 6.6 s | 13 | 68, 0.28 s | 2.2 | 0.94 s | 2 |
+| loopback | Bifrost | by hand | 5 of 5 | 11.0 s | 7.4 s | 59 | 236, 0.53 s |  |  | 182 (123 reading no log) |
+| loopback | virtuoso-bridge-lite | by hand | 5 of 5 | 10.2 s | 6.8 s | 13 | 52, 1.2 s |  |  | 52 |
+| loopback | skillbridge | by hand | 5 of 5 | 10.9 s | 7.0 s | 13 | 52, 1.1 s |  |  | 52 |
+| 20 ms | Bifrost | as a mission | 5 of 5 | 14.7 s | 6.5 s | 13 | 56, 3.7 s | 1.4 | 3.9 s | 2 |
+| 20 ms | Bifrost | by hand | 5 of 5 | 24.6 s | 6.8 s | 59 | 236, 15.1 s |  |  | 182 (123 reading no log) |
+| 20 ms | virtuoso-bridge-lite | by hand | 5 of 5 | 17.0 s | 6.7 s | 13 | 52, 8.3 s |  |  | 52 |
+| 20 ms | skillbridge | by hand | 5 of 5 | 11.4 s | 6.4 s | 13 | 52, 2.2 s |  |  | 52 |
+
+| Corner | Systematic offset | Offset sigma | Reference failure rate | Sigma | Estimates, median error (worst) | Intervals holding it | Simulations, median | Plain Monte Carlo for the same precision | Method check at a 2 % limit |
+|---|---|---|---|---|---|---|---|---|---|
+| tt | -2.23 mV | 1.094 mV | 6.59e-08 | 5.28 | 3.1 % (7.3 %) | 5 of 5 | 2,524 | about 5.8e+09 (computed) | 0.02003 against 0.02031 (0.0197 to 0.02093) in 200,000 runs |
+| ss | -2.53 mV | 1.094 mV | 2.96e-07 | 4.99 | 4.8 % (8.5 %) | 5 of 5 | 2,274 | about 1.3e+09 (computed) | 0.02004 against 0.02007 (0.01946 to 0.02069) in 200,000 runs |
+| ff | -1.94 mV | 1.101 mV | 1.86e-08 | 5.50 | 4.0 % (7.0 %) | 5 of 5 | 2,524 | about 2.1e+10 (computed) | 0.02001 against 0.01978 (0.01916 to 0.02039) in 200,000 runs |
+| sf | -2.70 mV | 1.054 mV | 2.45e-07 | 5.03 | 3.6 % (6.6 %) | 5 of 5 | 2,524 | about 1.6e+09 (computed) | 0.01999 against 0.01995 (0.01933 to 0.02056) in 200,000 runs |
+| fs | -1.82 mV | 1.135 mV | 2.64e-08 | 5.44 | 3.5 % (6.7 %) | 5 of 5 | 2,524 | about 1.5e+10 (computed) | 0.02002 against 0.02001 (0.0194 to 0.02062) in 200,000 runs |
+
+**What this does not show.** No real Virtuoso and no real OCEAN: the
+stand-in answers at once and the harness plays OCEAN, so OCEAN's own start,
+netlist and results are not here, and a run takes about half a millisecond
+in a shared ngspice where Spectre takes a tenth of a second or more: on
+Virtuoso the simulations would dominate and the channel would vanish. The
+variation is four threshold shifts with an assumed Pelgrom constant, not
+SKY130's own mismatch model; with it the failure boundary is almost a
+plane, which importance sampling handles well (section 3 has curved and
+two-sided boundaries; a region the search does not find is not in the
+estimate). The other two tools were given Bifrost's script, parser and
+estimator, and their tool calls assume a call per step; an agent with a
+Python sandbox could write the loop as one script against either, having
+written those three itself. The by-hand lanes' wait is perfect, which no
+agent's is. No model ran: turns are counted, not timed. One circuit, one
+estimator and one machine.
+
 ## Reproduce
 
 ```
@@ -1068,5 +1224,7 @@ taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/race.py --vbl <dir> --
 taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/mirror.py --vbl <dir> --skillbridge <dir> --key <key>
 taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/transactions.py --vbl <dir> --skillbridge <dir> --key <key>
 taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/design_race.py --vbl <dir> --skillbridge <dir> --key <key>
+python3 benchmark/yield/sky130_offset.py 0,1,2,3
+taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/yield_race.py --vbl <dir> --skillbridge <dir> --key <key>
 python3 benchmark/summarise.py
 ```

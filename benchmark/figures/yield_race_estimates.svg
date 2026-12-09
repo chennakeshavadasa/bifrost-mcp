@@ -1,0 +1,99 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='700' height='526' viewBox='0 0 700 526' font-family="system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size='13' role='img' aria-labelledby='fig-yield-estimates-t fig-yield-estimates-d'>
+<title id='fig-yield-estimates-t'>Each corner's estimate against the reference</title>
+<desc id='fig-yield-estimates-d'>tt, seed 0: 6.56e-08 against 6.59e-08 (-0.5 %), interval 5.93e-08 to 7.19e-08. tt, seed 1: 6.4e-08 against 6.59e-08 (-2.9 %), interval 5.78e-08 to 7.02e-08. tt, seed 2: 7.08e-08 against 6.59e-08 (+7.3 %), interval 6.39e-08 to 7.77e-08. tt, seed 3: 6.39e-08 against 6.59e-08 (-3.1 %), interval 5.79e-08 to 6.99e-08. tt, seed 4: 6.89e-08 against 6.59e-08 (+4.5 %), interval 6.21e-08 to 7.57e-08. ss, seed 0: 2.96e-07 against 2.96e-07 (-0.0 %), interval 2.67e-07 to 3.25e-07. ss, seed 1: 3.18e-07 against 2.96e-07 (+7.6 %), interval 2.88e-07 to 3.49e-07. ss, seed 2: 2.82e-07 against 2.96e-07 (-4.8 %), interval 2.54e-07 to 3.09e-07. ss, seed 3: 3.09e-07 against 2.96e-07 (+4.4 %), interval 2.79e-07 to 3.39e-07. ss, seed 4: 3.21e-07 against 2.96e-07 (+8.5 %), interval 2.9e-07 to 3.52e-07. ff, seed 0: 2e-08 against 1.86e-08 (+7.0 %), interval 1.8e-08 to 2.19e-08. ff, seed 1: 1.78e-08 against 1.86e-08 (-4.5 %), interval 1.61e-08 to 1.95e-08. ff, seed 2: 1.93e-08 against 1.86e-08 (+3.5 %), interval 1.74e-08 to 2.11e-08. ff, seed 3: 1.94e-08 against 1.86e-08 (+4.0 %), interval 1.75e-08 to 2.13e-08. ff, seed 4: 1.86e-08 against 1.86e-08 (-0.3 %), interval 1.67e-08 to 2.05e-08. sf, seed 0: 2.44e-07 against 2.45e-07 (-0.2 %), interval 2.21e-07 to 2.68e-07. sf, seed 1: 2.49e-07 against 2.45e-07 (+1.6 %), interval 2.25e-07 to 2.73e-07. sf, seed 2: 2.61e-07 against 2.45e-07 (+6.6 %), interval 2.36e-07 to 2.86e-07. sf, seed 3: 2.36e-07 against 2.45e-07 (-3.6 %), interval 2.14e-07 to 2.59e-07. sf, seed 4: 2.32e-07 against 2.45e-07 (-5.4 %), interval 2.1e-07 to 2.54e-07. fs, seed 0: 2.82e-08 against 2.64e-08 (+6.7 %), interval 2.55e-08 to 3.09e-08. fs, seed 1: 2.69e-08 against 2.64e-08 (+2.0 %), interval 2.43e-08 to 2.96e-08. fs, seed 2: 2.7e-08 against 2.64e-08 (+2.4 %), interval 2.44e-08 to 2.97e-08. fs, seed 3: 2.55e-08 against 2.64e-08 (-3.5 %), interval 2.3e-08 to 2.8e-08. fs, seed 4: 2.51e-08 against 2.64e-08 (-4.9 %), interval 2.27e-08 to 2.75e-08.</desc>
+<rect width='700' height='526' fill='white'/>
+<text x='16' y='30' font-size='17' font-weight='bold' fill='#191919'>Each corner's estimate against the reference</text>
+<text x='16' y='52' fill='#666666'>One point a seed (5 seeds): the estimate over the reference, with its 95 % interval.</text>
+<text x='16' y='70' fill='#191919'>The band: within 20 %, a right answer. The line: the reference.</text>
+<rect x='70' y='149.5' width='606' height='115.0' fill='#f1f1f1'/>
+<line x1='70' x2='676' y1='322.0' y2='322.0' stroke='#e3e3e3'/>
+<text x='62' y='326.0' text-anchor='end' fill='#666666'>0.6</text>
+<line x1='70' x2='676' y1='264.5' y2='264.5' stroke='#e3e3e3'/>
+<text x='62' y='268.5' text-anchor='end' fill='#666666'>0.8</text>
+<line x1='70' x2='676' y1='207.0' y2='207.0' stroke='#666666'/>
+<text x='62' y='211.0' text-anchor='end' fill='#666666'>1.0</text>
+<line x1='70' x2='676' y1='149.5' y2='149.5' stroke='#e3e3e3'/>
+<text x='62' y='153.5' text-anchor='end' fill='#666666'>1.2</text>
+<line x1='70' x2='676' y1='92.0' y2='92.0' stroke='#e3e3e3'/>
+<text x='62' y='96.0' text-anchor='end' fill='#666666'>1.4</text>
+<line x1='90.2' x2='90.2' y1='236.0' y2='181.0' stroke='#3d3d3d' stroke-width='2' stroke-linecap='round'><title>tt, seed 0: 6.56e-08 against 6.59e-08 (-0.5 %), interval 5.93e-08 to 7.19e-08</title></line>
+<circle cx='90.2' cy='208.5' r='4.5' fill='#3d3d3d' stroke='white' stroke-width='2'><title>tt, seed 0: 6.56e-08 against 6.59e-08 (-0.5 %), interval 5.93e-08 to 7.19e-08</title></circle>
+<line x1='110.4' x2='110.4' y1='242.4' y2='188.3' stroke='#3d3d3d' stroke-width='2' stroke-linecap='round'><title>tt, seed 1: 6.4e-08 against 6.59e-08 (-2.9 %), interval 5.78e-08 to 7.02e-08</title></line>
+<circle cx='110.4' cy='215.4' r='4.5' fill='#3d3d3d' stroke='white' stroke-width='2'><title>tt, seed 1: 6.4e-08 against 6.59e-08 (-2.9 %), interval 5.78e-08 to 7.02e-08</title></circle>
+<line x1='130.6' x2='130.6' y1='216.1' y2='155.9' stroke='#3d3d3d' stroke-width='2' stroke-linecap='round'><title>tt, seed 2: 7.08e-08 against 6.59e-08 (+7.3 %), interval 6.39e-08 to 7.77e-08</title></line>
+<circle cx='130.6' cy='186.0' r='4.5' fill='#3d3d3d' stroke='white' stroke-width='2'><title>tt, seed 2: 7.08e-08 against 6.59e-08 (+7.3 %), interval 6.39e-08 to 7.77e-08</title></circle>
+<line x1='150.8' x2='150.8' y1='242.2' y2='189.7' stroke='#3d3d3d' stroke-width='2' stroke-linecap='round'><title>tt, seed 3: 6.39e-08 against 6.59e-08 (-3.1 %), interval 5.79e-08 to 6.99e-08</title></line>
+<circle cx='150.8' cy='216.0' r='4.5' fill='#3d3d3d' stroke='white' stroke-width='2'><title>tt, seed 3: 6.39e-08 against 6.59e-08 (-3.1 %), interval 5.79e-08 to 6.99e-08</title></circle>
+<line x1='171.0' x2='171.0' y1='223.8' y2='164.4' stroke='#3d3d3d' stroke-width='2' stroke-linecap='round'><title>tt, seed 4: 6.89e-08 against 6.59e-08 (+4.5 %), interval 6.21e-08 to 7.57e-08</title></line>
+<circle cx='171.0' cy='194.1' r='4.5' fill='#3d3d3d' stroke='white' stroke-width='2'><title>tt, seed 4: 6.89e-08 against 6.59e-08 (+4.5 %), interval 6.21e-08 to 7.57e-08</title></circle>
+<text x='130.6' y='344' text-anchor='middle' font-weight='bold' fill='#191919'>tt</text>
+<text x='130.6' y='362' text-anchor='middle' fill='#666666'>6.59e-08</text>
+<text x='130.6' y='379' text-anchor='middle' fill='#666666'>5.28 sigma</text>
+<text x='130.6' y='396' text-anchor='middle' fill='#666666'>held 5 of 5</text>
+<line x1='211.4' x2='211.4' y1='235.2' y2='179.0' stroke='#3d3d3d' stroke-width='2' stroke-linecap='round'><title>ss, seed 0: 2.96e-07 against 2.96e-07 (-0.0 %), interval 2.67e-07 to 3.25e-07</title></line>
+<circle cx='211.4' cy='207.1' r='4.5' fill='#3d3d3d' stroke='white' stroke-width='2'><title>ss, seed 0: 2.96e-07 against 2.96e-07 (-0.0 %), interval 2.67e-07 to 3.25e-07</title></circle>
+<line x1='231.6' x2='231.6' y1='214.7' y2='155.7' stroke='#3d3d3d' stroke-width='2' stroke-linecap='round'><title>ss, seed 1: 3.18e-07 against 2.96e-07 (+7.6 %), interval 2.88e-07 to 3.49e-07</title></line>
+<circle cx='231.6' cy='185.2' r='4.5' fill='#3d3d3d' stroke='white' stroke-width='2'><title>ss, seed 1: 3.18e-07 against 2.96e-07 (+7.6 %), interval 2.88e-07 to 3.49e-07</title></circle>
+<line x1='251.8' x2='251.8' y1='247.4' y2='194.1' stroke='#3d3d3d' stroke-width='2' stroke-linecap='round'><title>ss, seed 2: 2.82e-07 against 2.96e-07 (-4.8 %), interval 2.54e-07 to 3.09e-07</title></line>
+<circle cx='251.8' cy='220.8' r='4.5' fill='#3d3d3d' stroke='white' stroke-width='2'><title>ss, seed 2: 2.82e-07 against 2.96e-07 (-4.8 %), interval 2.54e-07 to 3.09e-07</title></circle>
+<line x1='272.0' x2='272.0' y1='223.1' y2='165.4' stroke='#3d3d3d' stroke-width='2' stroke-linecap='round'><title>ss, seed 3: 3.09e-07 against 2.96e-07 (+4.4 %), interval 2.79e-07 to 3.39e-07</title></line>
+<circle cx='272.0' cy='194.2' r='4.5' fill='#3d3d3d' stroke='white' stroke-width='2'><title>ss, seed 3: 3.09e-07 against 2.96e-07 (+4.4 %), interval 2.79e-07 to 3.39e-07</title></circle>
+<line x1='292.2' x2='292.2' y1='212.8' y2='152.5' stroke='#3d3d3d' stroke-width='2' stroke-linecap='round'><title>ss, seed 4: 3.21e-07 against 2.96e-07 (+8.5 %), interval 2.9e-07 to 3.52e-07</title></line>
+<circle cx='292.2' cy='182.6' r='4.5' fill='#3d3d3d' stroke='white' stroke-width='2'><title>ss, seed 4: 3.21e-07 against 2.96e-07 (+8.5 %), interval 2.9e-07 to 3.52e-07</title></circle>
+<line x1='191.2' x2='191.2' y1='92' y2='322' stroke='#d9d9d9'/>
+<text x='251.8' y='344' text-anchor='middle' font-weight='bold' fill='#191919'>ss</text>
+<text x='251.8' y='362' text-anchor='middle' fill='#666666'>2.96e-07</text>
+<text x='251.8' y='379' text-anchor='middle' fill='#666666'>4.99 sigma</text>
+<text x='251.8' y='396' text-anchor='middle' fill='#666666'>held 5 of 5</text>
+<line x1='332.6' x2='332.6' y1='217.5' y2='156.2' stroke='#3d3d3d' stroke-width='2' stroke-linecap='round'><title>ff, seed 0: 2e-08 against 1.86e-08 (+7.0 %), interval 1.8e-08 to 2.19e-08</title></line>
+<circle cx='332.6' cy='186.9' r='4.5' fill='#3d3d3d' stroke='white' stroke-width='2'><title>ff, seed 0: 2e-08 against 1.86e-08 (+7.0 %), interval 1.8e-08 to 2.19e-08</title></circle>
+<line x1='352.8' x2='352.8' y1='246.3' y2='193.4' stroke='#3d3d3d' stroke-width='2' stroke-linecap='round'><title>ff, seed 1: 1.78e-08 against 1.86e-08 (-4.5 %), interval 1.61e-08 to 1.95e-08</title></line>
+<circle cx='352.8' cy='219.9' r='4.5' fill='#3d3d3d' stroke='white' stroke-width='2'><title>ff, seed 1: 1.78e-08 against 1.86e-08 (-4.5 %), interval 1.61e-08 to 1.95e-08</title></circle>
+<line x1='373.0' x2='373.0' y1='225.6' y2='168.6' stroke='#3d3d3d' stroke-width='2' stroke-linecap='round'><title>ff, seed 2: 1.93e-08 against 1.86e-08 (+3.5 %), interval 1.74e-08 to 2.11e-08</title></line>
+<circle cx='373.0' cy='197.1' r='4.5' fill='#3d3d3d' stroke='white' stroke-width='2'><title>ff, seed 2: 1.93e-08 against 1.86e-08 (+3.5 %), interval 1.74e-08 to 2.11e-08</title></circle>
+<line x1='393.2' x2='393.2' y1='225.2' y2='166.0' stroke='#3d3d3d' stroke-width='2' stroke-linecap='round'><title>ff, seed 3: 1.94e-08 against 1.86e-08 (+4.0 %), interval 1.75e-08 to 2.13e-08</title></line>
+<circle cx='393.2' cy='195.6' r='4.5' fill='#3d3d3d' stroke='white' stroke-width='2'><title>ff, seed 3: 1.94e-08 against 1.86e-08 (+4.0 %), interval 1.75e-08 to 2.13e-08</title></circle>
+<line x1='413.4' x2='413.4' y1='236.3' y2='179.2' stroke='#3d3d3d' stroke-width='2' stroke-linecap='round'><title>ff, seed 4: 1.86e-08 against 1.86e-08 (-0.3 %), interval 1.67e-08 to 2.05e-08</title></line>
+<circle cx='413.4' cy='207.8' r='4.5' fill='#3d3d3d' stroke='white' stroke-width='2'><title>ff, seed 4: 1.86e-08 against 1.86e-08 (-0.3 %), interval 1.67e-08 to 2.05e-08</title></circle>
+<line x1='312.4' x2='312.4' y1='92' y2='322' stroke='#d9d9d9'/>
+<text x='373.0' y='344' text-anchor='middle' font-weight='bold' fill='#191919'>ff</text>
+<text x='373.0' y='362' text-anchor='middle' fill='#666666'>1.86e-08</text>
+<text x='373.0' y='379' text-anchor='middle' fill='#666666'>5.50 sigma</text>
+<text x='373.0' y='396' text-anchor='middle' fill='#666666'>held 5 of 5</text>
+<line x1='453.8' x2='453.8' y1='235.0' y2='180.0' stroke='#3d3d3d' stroke-width='2' stroke-linecap='round'><title>sf, seed 0: 2.44e-07 against 2.45e-07 (-0.2 %), interval 2.21e-07 to 2.68e-07</title></line>
+<circle cx='453.8' cy='207.5' r='4.5' fill='#3d3d3d' stroke='white' stroke-width='2'><title>sf, seed 0: 2.44e-07 against 2.45e-07 (-0.2 %), interval 2.21e-07 to 2.68e-07</title></circle>
+<line x1='474.0' x2='474.0' y1='230.4' y2='174.1' stroke='#3d3d3d' stroke-width='2' stroke-linecap='round'><title>sf, seed 1: 2.49e-07 against 2.45e-07 (+1.6 %), interval 2.25e-07 to 2.73e-07</title></line>
+<circle cx='474.0' cy='202.3' r='4.5' fill='#3d3d3d' stroke='white' stroke-width='2'><title>sf, seed 1: 2.49e-07 against 2.45e-07 (+1.6 %), interval 2.25e-07 to 2.73e-07</title></circle>
+<line x1='494.2' x2='494.2' y1='217.7' y2='158.4' stroke='#3d3d3d' stroke-width='2' stroke-linecap='round'><title>sf, seed 2: 2.61e-07 against 2.45e-07 (+6.6 %), interval 2.36e-07 to 2.86e-07</title></line>
+<circle cx='494.2' cy='188.1' r='4.5' fill='#3d3d3d' stroke='white' stroke-width='2'><title>sf, seed 2: 2.61e-07 against 2.45e-07 (+6.6 %), interval 2.36e-07 to 2.86e-07</title></circle>
+<line x1='514.4' x2='514.4' y1='243.7' y2='191.0' stroke='#3d3d3d' stroke-width='2' stroke-linecap='round'><title>sf, seed 3: 2.36e-07 against 2.45e-07 (-3.6 %), interval 2.14e-07 to 2.59e-07</title></line>
+<circle cx='514.4' cy='217.3' r='4.5' fill='#3d3d3d' stroke='white' stroke-width='2'><title>sf, seed 3: 2.36e-07 against 2.45e-07 (-3.6 %), interval 2.14e-07 to 2.59e-07</title></circle>
+<line x1='534.6' x2='534.6' y1='248.5' y2='196.7' stroke='#3d3d3d' stroke-width='2' stroke-linecap='round'><title>sf, seed 4: 2.32e-07 against 2.45e-07 (-5.4 %), interval 2.1e-07 to 2.54e-07</title></line>
+<circle cx='534.6' cy='222.6' r='4.5' fill='#3d3d3d' stroke='white' stroke-width='2'><title>sf, seed 4: 2.32e-07 against 2.45e-07 (-5.4 %), interval 2.1e-07 to 2.54e-07</title></circle>
+<line x1='433.6' x2='433.6' y1='92' y2='322' stroke='#d9d9d9'/>
+<text x='494.2' y='344' text-anchor='middle' font-weight='bold' fill='#191919'>sf</text>
+<text x='494.2' y='362' text-anchor='middle' fill='#666666'>2.45e-07</text>
+<text x='494.2' y='379' text-anchor='middle' fill='#666666'>5.03 sigma</text>
+<text x='494.2' y='396' text-anchor='middle' fill='#666666'>held 5 of 5</text>
+<line x1='575.0' x2='575.0' y1='217.1' y2='158.4' stroke='#3d3d3d' stroke-width='2' stroke-linecap='round'><title>fs, seed 0: 2.82e-08 against 2.64e-08 (+6.7 %), interval 2.55e-08 to 3.09e-08</title></line>
+<circle cx='575.0' cy='187.8' r='4.5' fill='#3d3d3d' stroke='white' stroke-width='2'><title>fs, seed 0: 2.82e-08 against 2.64e-08 (+6.7 %), interval 2.55e-08 to 3.09e-08</title></circle>
+<line x1='595.2' x2='595.2' y1='229.8' y2='172.7' stroke='#3d3d3d' stroke-width='2' stroke-linecap='round'><title>fs, seed 1: 2.69e-08 against 2.64e-08 (+2.0 %), interval 2.43e-08 to 2.96e-08</title></line>
+<circle cx='595.2' cy='201.3' r='4.5' fill='#3d3d3d' stroke='white' stroke-width='2'><title>fs, seed 1: 2.69e-08 against 2.64e-08 (+2.0 %), interval 2.43e-08 to 2.96e-08</title></circle>
+<line x1='615.4' x2='615.4' y1='229.1' y2='171.1' stroke='#3d3d3d' stroke-width='2' stroke-linecap='round'><title>fs, seed 2: 2.7e-08 against 2.64e-08 (+2.4 %), interval 2.44e-08 to 2.97e-08</title></line>
+<circle cx='615.4' cy='200.1' r='4.5' fill='#3d3d3d' stroke='white' stroke-width='2'><title>fs, seed 2: 2.7e-08 against 2.64e-08 (+2.4 %), interval 2.44e-08 to 2.97e-08</title></circle>
+<line x1='635.6' x2='635.6' y1='244.4' y2='189.8' stroke='#3d3d3d' stroke-width='2' stroke-linecap='round'><title>fs, seed 3: 2.55e-08 against 2.64e-08 (-3.5 %), interval 2.3e-08 to 2.8e-08</title></line>
+<circle cx='635.6' cy='217.1' r='4.5' fill='#3d3d3d' stroke='white' stroke-width='2'><title>fs, seed 3: 2.55e-08 against 2.64e-08 (-3.5 %), interval 2.3e-08 to 2.8e-08</title></circle>
+<line x1='655.8' x2='655.8' y1='247.6' y2='194.7' stroke='#3d3d3d' stroke-width='2' stroke-linecap='round'><title>fs, seed 4: 2.51e-08 against 2.64e-08 (-4.9 %), interval 2.27e-08 to 2.75e-08</title></line>
+<circle cx='655.8' cy='221.2' r='4.5' fill='#3d3d3d' stroke='white' stroke-width='2'><title>fs, seed 4: 2.51e-08 against 2.64e-08 (-4.9 %), interval 2.27e-08 to 2.75e-08</title></circle>
+<line x1='554.8' x2='554.8' y1='92' y2='322' stroke='#d9d9d9'/>
+<text x='615.4' y='344' text-anchor='middle' font-weight='bold' fill='#191919'>fs</text>
+<text x='615.4' y='362' text-anchor='middle' fill='#666666'>2.64e-08</text>
+<text x='615.4' y='379' text-anchor='middle' fill='#666666'>5.44 sigma</text>
+<text x='615.4' y='396' text-anchor='middle' fill='#666666'>held 5 of 5</text>
+<text transform='translate(26,207.0) rotate(-90)' text-anchor='middle' fill='#191919'>estimate / reference</text>
+<circle cx='76' cy='440' r='4.5' fill='#3d3d3d'/>
+<text x='86' y='444' fill='#191919'>an estimate whose interval holds the reference</text>
+<text x='16' y='474' fill='#666666'>Every lane simulated the same points and so gave the same estimate; the reference is line sampling</text>
+<text x='25' y='492' fill='#666666'>with quadrature (benchmark/yield/sky130_offset.py), a different method. Below each corner: the</text>
+<text x='25' y='510' fill='#666666'>reference failure rate, its sigma, and how many seeds' intervals held it.</text>
+</svg>

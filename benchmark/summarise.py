@@ -3094,6 +3094,468 @@ then do the file work in its own process. No model ran: turns are counted,
 not timed. One circuit, one optimiser and one machine."""
 
 
+# ------------------------------------------------- the task race, yield (4)
+YR_CORNERS = ("tt", "ss", "ff", "sf", "fs")
+
+
+def _yr_reference() -> dict | None:
+    return _load("yield_reference.json")
+
+
+def yield_race_rows(d: dict) -> list[dict]:
+    out = []
+    for r in d["rows"]:
+        tool, way = _dr_name(d, r["lane"])
+        ops, c = r.get("ops") or {}, r.get("check") or {}
+        steps = {}
+        for k in DR_STEPS:
+            steps[f"{k}_n"] = ops.get(k, {}).get("n", "")
+            steps[f"{k}_s"] = ops.get(k, {}).get("s", "")
+        corners = ((r.get("judged") or {}).get("corners")) or {}
+        est = {f"{k}_estimate": (corners.get(k) or {}).get("estimate", "") for k in YR_CORNERS}
+        out.append({"rtt_ms": r["rtt_ms"], "tool": tool, "way": way, "seed": r["seed"],
+                    "right": r["right"], "error": r["error"] or "",
+                    "wall_s": r["wall_s"], "simulation_s": r["sim_s"],
+                    "rounds": r.get("rounds", ""), "simulations": r["simulations"],
+                    **steps, "polls": r.get("polls", ""),
+                    "waiting_to_be_read_s": (round(sum(r["waited_s"]), 4)
+                                             if "waited_s" in r else ""),
+                    "tool_calls": r.get("tool_calls", ""),
+                    "tool_calls_least": r.get("tool_calls_least", ""), **est,
+                    "largest_error": (r.get("judged") or {}).get("largest_error", ""),
+                    "intervals_covering": (r.get("judged") or {}).get("covered", ""),
+                    "same_points": c.get("same_points"),
+                    "scripts_arrived_as_sent": c.get("scripts_arrived_as_sent"),
+                    "reads_match_disk": c.get("reads_match_disk")})
+    return out
+
+
+def yield_race_figure(d: dict, path: Path) -> None:
+    """Time to the five estimates through each tool over the delayed link; of
+    it, the time on the channel; then the tool calls an agent makes."""
+    far, cfg, left = _dr_far(d), d["config"], 16
+    title = f"Five 5-sigma estimates through each tool, over a {far} ms round trip"
+    body = [f"<text x='{left}' y='30' font-size='17' font-weight='bold' fill='{INK}'>"
+            f"{_esc(title)}</text>",
+            f"<text x='{left}' y='52' fill='{INK_2}'>The SKY130 5T OTA's offset at "
+            f"{len(cfg['corners'])} corners, importance sampling to 10 %. Median of "
+            f"{cfg['seeds']} seed{'s' * (cfg['seeds'] != 1)}.</text>",
+            f"<text x='{left}' y='70' fill='{INK}'>Shorter is faster. Against a stand-in "
+            "Virtuoso, not a real one.</text>"]
+    desc: list[str] = []
+    lanes = [(lane, _dr_sum(d, far, lane)) for lane in DR_LANES]
+    lanes = [(lane, s) for lane, s in lanes if s and s["wall_s"] is not None]
+    y = 108
+    body.append(f"<text x='{left}' y='{y}' font-weight='bold' fill='{INK}'>Time to the "
+                f"estimates<tspan font-weight='normal' fill='{INK_2}'>: from the first round "
+                "to the last corner's answer</tspan></text>")
+    bars = [(*_dr_name(d, lane), TOOL_COLOURS[_dr_name(d, lane)[0]], s["wall_s"], "")
+            for lane, s in lanes]
+    y = _tx_bars(body, desc, bars, y, "Time to the estimates", _s)
+    body.append(f"<text x='{left}' y='{y}' font-weight='bold' fill='{INK}'>Of it, on the "
+                f"channel<tspan font-weight='normal' fill='{INK_2}'>: the scripts, the starts, "
+                "the logs and the tables</tspan></text>")
+    bars = []
+    for lane, s in lanes:
+        tool, way = _dr_name(d, lane)
+        extra = "" if s.get("waited_s") is None else f", and {_s(s['waited_s'])} waiting"
+        bars.append((tool, way, TOOL_COLOURS[tool], s["bridge_s"], extra))
+    y = _tx_bars(body, desc, bars, y, "On the channel", _s)
+    body.append(f"<text x='{left}' y='{y}' font-weight='bold' fill='{INK}'>Tool calls the "
+                f"agent makes<tspan font-weight='normal' fill='{INK_2}'>: for the same job"
+                "</tspan></text>")
+    bars = []
+    for lane, s in lanes:
+        tool, way = _dr_name(d, lane)
+        colour = TOOL_COLOURS[tool]
+        way = way if tool == "Bifrost" else "a call per step"
+        bars.append((tool, way, colour, s["tool_calls"], ""))
+        if s["tool_calls_least"] != s["tool_calls"]:
+            bars.append((tool, f"{way}, no logs", colour, s["tool_calls_least"], ""))
+    y = _tx_bars(body, desc, bars, y, "Tool calls",
+                 lambda v: f"{v:.0f} call{'s' * (round(v) != 1)}")
+    _legend(body, left, y)
+    notes = [(INK_2, "By hand: one estimate a corner, the corners in turn. The mission and "
+                     "the other two tools put\nevery unfinished corner's runs in one script "
+                     "a round."),
+             (INK_2, "Waiting: from a round ending to the mission reading it. Every other "
+                     "lane read each log the\nmoment its round ended (the harness knew "
+                     "when): a floor no agent reaches."),
+             (INK_2, "virtuoso-bridge-lite and skillbridge were given Bifrost's OCEAN script, "
+                     "table parser and\nestimator; an agent on either would write all three."),
+             (INK_2, "OCEAN was played by the harness with ngspice. No model is in the loop: "
+                     "calls are counted.")]
+    y = _notes(body, left, y + 26, notes)
+    out = _svg(FIG_W, y - 8, "fig-yield-race", title, ". ".join(desc) + ".")
+    path.write_text("\n".join(out + body + ["</svg>"]) + "\n")
+
+
+def _yr_estimates(d: dict) -> dict[str, list[dict]]:
+    """Each corner's estimate per seed (every lane's is the same: checked)."""
+    far = _dr_far(d)
+    out: dict[str, list[dict]] = {c: [] for c in YR_CORNERS}
+    for r in sorted(_dr_rows(d, far, "bifrost_mission"), key=lambda r: r["seed"]):
+        for c in YR_CORNERS:
+            j = ((r.get("judged") or {}).get("corners") or {}).get(c)
+            if j and j.get("estimate"):
+                out[c].append({"seed": r["seed"], **j})
+    return out
+
+
+def yield_estimates_figure(d: dict, path: Path) -> None:
+    """Each corner's estimate over the reference, one point per seed, with
+    its 95 % interval; the band is the tolerance a right answer meets."""
+    W, left, top, ph = FIG_W, 70, 92, 230
+    lo, hi = 0.6, 1.4
+    holds, misses = "#3d3d3d", "#c9302c"
+    pw = W - left - 24
+    tol = d["config"]["tolerance"]
+    ref = d["reference"]
+    est = _yr_estimates(d)
+    n = len(next(iter(est.values())))
+    title = "Each corner's estimate against the reference"
+    body = [f"<text x='16' y='30' font-size='17' font-weight='bold' fill='{INK}'>"
+            f"{_esc(title)}</text>",
+            f"<text x='16' y='52' fill='{INK_2}'>One point a seed ({n} seed{'s' * (n != 1)}): "
+            "the estimate over the reference, with its 95 % interval.</text>",
+            f"<text x='16' y='70' fill='{INK}'>The band: within {100 * tol:.0f} %, a right answer. "
+            "The line: the reference.</text>"]
+    desc: list[str] = []
+
+    def sy(r: float) -> float:
+        return top + ph * (1 - (min(max(r, lo), hi) - lo) / (hi - lo))
+
+    body.append(f"<rect x='{left}' y='{sy(1 + tol):.1f}' width='{pw}' "
+                f"height='{sy(1 - tol) - sy(1 + tol):.1f}' fill='#f1f1f1'/>")
+    for r in (0.6, 0.8, 1.0, 1.2, 1.4):
+        style = f"stroke='{INK_2}'" if r == 1.0 else f"stroke='{GRID}'"
+        body.append(f"<line x1='{left}' x2='{left + pw}' y1='{sy(r):.1f}' y2='{sy(r):.1f}' "
+                    f"{style}/>")
+        body.append(f"<text x='{left - 8}' y='{sy(r) + 4:.1f}' text-anchor='end' "
+                    f"fill='{INK_2}'>{r:.1f}</text>")
+    block = pw / len(YR_CORNERS)
+    for k, c in enumerate(YR_CORNERS):
+        bx = left + k * block
+        truth = ref["failure_probability"][c]
+        pts = est[c]
+        covered = sum(p["covered"] for p in pts)
+        for i, p in enumerate(pts):
+            x = bx + block * (i + 1) / (len(pts) + 1)
+            clo, chi = p["ci95"]
+            colour = holds if p["covered"] else misses
+            fill = colour if p["covered"] else "white"
+            tip = (f"{c}, seed {p['seed']}: {p['estimate']:.3g} against {truth:.3g} "
+                   f"({100 * p['error']:+.1f} %), interval {clo:.3g} to {chi:.3g}")
+            body.append(f"<line x1='{x:.1f}' x2='{x:.1f}' y1='{sy(clo / truth):.1f}' "
+                        f"y2='{sy(chi / truth):.1f}' stroke='{colour}' stroke-width='2' "
+                        f"stroke-linecap='round'><title>{_esc(tip)}</title></line>")
+            body.append(f"<circle cx='{x:.1f}' cy='{sy(p['estimate'] / truth):.1f}' r='4.5' "
+                        f"fill='{fill}' stroke='{colour if fill == 'white' else 'white'}' "
+                        f"stroke-width='2'><title>{_esc(tip)}</title></circle>")
+            desc.append(tip)
+        if k:
+            body.append(f"<line x1='{bx:.1f}' x2='{bx:.1f}' y1='{top}' y2='{top + ph}' "
+                        f"stroke='{HAIR}'/>")
+        body.append(f"<text x='{bx + block / 2:.1f}' y='{top + ph + 22}' text-anchor='middle' "
+                    f"font-weight='bold' fill='{INK}'>{c}</text>")
+        for j, line in enumerate((f"{truth:.3g}", f"{ref['sigma'][c]:.2f} sigma",
+                                  f"held {covered} of {len(pts)}")):
+            body.append(f"<text x='{bx + block / 2:.1f}' y='{top + ph + 40 + 17 * j}' "
+                        f"text-anchor='middle' fill='{INK_2}'>{line}</text>")
+    body.append(f"<text transform='translate({left - 44},{top + ph / 2}) rotate(-90)' "
+                f"text-anchor='middle' fill='{INK}'>estimate / reference</text>")
+    y = top + ph + 122
+    body.append(f"<circle cx='{left + 6}' cy='{y - 4}' r='4.5' fill='{holds}'/>")
+    body.append(f"<text x='{left + 16}' y='{y}' fill='{INK}'>an estimate whose interval "
+                "holds the reference</text>")
+    if any(not p["covered"] for pts in est.values() for p in pts):
+        body.append(f"<circle cx='{left + 336}' cy='{y - 4}' r='4' fill='white' "
+                    f"stroke='{misses}' stroke-width='2'/>")
+        body.append(f"<text x='{left + 346}' y='{y}' fill='{INK}'>one whose interval "
+                    "misses it</text>")
+    y = _notes(body, 16, y + 30, [
+        (INK_2, "Every lane simulated the same points and so gave the same estimate; the "
+                "reference is line sampling\nwith quadrature (benchmark/yield/sky130_offset.py), "
+                "a different method. Below each corner: the\nreference failure rate, its "
+                "sigma, and how many seeds' intervals held it.")])
+    out = _svg(W, y - 8, "fig-yield-estimates", title, ". ".join(desc) + ".")
+    path.write_text("\n".join(out + body + ["</svg>"]) + "\n")
+
+
+def yield_race_table(d: dict) -> str:
+    lines = ["| Round trip | Tool | Way | Right | Time to the estimates | Simulating | "
+             "Rounds | On the channel: steps, time | Looks per round | Waiting to be read | "
+             "Tool calls |",
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for rtt in sorted({c["rtt_ms"] for c in d["conditions"]}):
+        for lane in DR_LANES:
+            s = _dr_sum(d, rtt, lane)
+            if not s:
+                continue
+            tool, way = _dr_name(d, lane)
+            where = "loopback" if rtt == 0 else f"{rtt} ms"
+            right = f"{s['right']} of {s['n']}" if s["right"] == s["n"] else \
+                f"**{s['right']} of {s['n']}**"
+            if s["wall_s"] is None:
+                lines.append(f"| {where} | {tool} | {way} | {right} |" + " |" * 7)
+                continue
+            looks = _dr_med(d, rtt, lane, lambda r: r["polls"] / r["rounds"]
+                            if r.get("polls") is not None else None)
+            calls = f"{s['tool_calls']:g}"
+            if s["tool_calls_least"] != s["tool_calls"]:
+                calls += f" ({s['tool_calls_least']:g} reading no log)"
+            lines.append(
+                f"| {where} | {tool} | {way} | {right} | {_s(s['wall_s'])} | "
+                f"{_s(s['sim_s'])} | {s['rounds']:g} | {s['steps']:g}, {_s(s['bridge_s'])} | "
+                f"{'' if looks is None else f'{looks:.2g}'} | "
+                f"{'' if s['waited_s'] is None else _s(s['waited_s'])} | {calls} |")
+    return "\n".join(lines)
+
+
+def yield_reference_table(ref: dict, d: dict) -> str:
+    est = _yr_estimates(d)
+    plain = d["plain_monte_carlo"]["by_corner"]
+    checks = {k["corner"]: k for k in ref["method_checks"]}
+    lines = ["| Corner | Systematic offset | Offset sigma | Reference failure rate | Sigma | "
+             "Estimates, median error (worst) | Intervals holding it | Simulations, median "
+             "| Plain Monte Carlo for the same precision | Method check at a 2 % limit |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
+    for c in ref["corners"]:
+        k = c["corner"]
+        errs = [abs(p["error"]) for p in est[k]]
+        sims = [p["simulations"] for p in est[k]]
+        chk = checks[k]
+        lines.append(
+            f"| {k} | {1e3 * c['systematic_offset_v']:+.2f} mV | "
+            f"{1e3 * c['offset_sigma_linear_v']:.3f} mV | {c['failure_probability']:.3g} | "
+            f"{c['sigma_equivalent']:.2f} | {100 * st.median(errs):.1f} % "
+            f"({100 * max(errs):.1f} %) | {sum(p['covered'] for p in est[k])} of {len(est[k])} | "
+            f"{st.median(sims):,.0f} | about {plain[k]:.1e} (computed) | "
+            f"{chk['quadrature']:.4g} against {chk['plain_monte_carlo']:.4g} "
+            f"({chk['plain_ci95'][0]:.4g} to {chk['plain_ci95'][1]:.4g}) in "
+            f"{chk['plain_runs']:,} runs |")
+    return "\n".join(lines)
+
+
+def _yr_words(x: float) -> str:
+    """A large count in words: 1.3e9 -> '1.3 billion'."""
+    for size, word in ((1e12, "trillion"), (1e9, "billion"), (1e6, "million")):
+        if x >= size:
+            return f"{x / size:.2g} {word}"
+    return f"{x:,.0f}"
+
+
+def yield_race_section(d: dict, before: dict | None, n: int, comp_n: int | None,
+                       race_n: int | None) -> str:
+    far, cfg, env = _dr_far(d), d["config"], d["environment"]
+    ref = _yr_reference()
+    seeds = cfg["seeds"]
+    commit = d["tools"]["Bifrost"]["commit"][:7]
+    dirty = d["tools"]["Bifrost"].get("uncommitted_changes")
+    where = f"section {comp_n}" if comp_n else "the competitor benchmark"
+    task3 = f"section {race_n}" if race_n else "race task 3"
+    rows = d["rows"]
+    right, runs = sum(r["right"] for r in rows), len(rows)
+    same = all(r["check"]["same_points"] for r in rows)
+    sims = sorted({r["simulations"] for r in rows})
+    rounds = sorted({r["rounds"] for r in rows
+                     if r.get("rounds") and r["lane"] != "bifrost_hand"})
+    S = {lane: _dr_sum(d, far, lane) for lane in DR_LANES}
+    S0 = {lane: _dr_sum(d, 0, lane) for lane in DR_LANES}
+
+    def w(lane: str, rtt: int = far) -> str:
+        return _s((S if rtt == far else S0)[lane]["wall_s"])
+
+    def per_round(lane: str) -> float:
+        return 1000 * _dr_per_round(d, far, lane, _dr_channel)
+
+    def step(lane: str, kind: str, unit: bool = True) -> str:
+        return _dr_trips(_dr_step_ms(d, far, lane, kind), far, unit)
+
+    est = _yr_estimates(d)
+    errs = [abs(p["error"]) for v in est.values() for p in v]
+    covered = sum(p["covered"] for v in est.values() for p in v)
+    total = sum(len(v) for v in est.values())
+    rfp, rsig = d["reference"]["failure_probability"], d["reference"]["sigma"]
+    worst = d["reference"]["worst_corner"]
+    named = sum(1 for r in _dr_rows(d, far, "bifrost_mission")
+                if (r.get("judged") or {}).get("worst") == worst)
+    sim = st.median(S[lane]["sim_s"] for lane in DR_LANES)
+    sims_text = f"{sims[0]:,}" if len(sims) == 1 else f"{sims[0]:,} to {sims[-1]:,}"
+    rounds_text = f"{rounds[0]}" if len(rounds) == 1 else f"{rounds[0]} to {rounds[-1]}"
+    hand_rounds = _dr_med(d, far, "bifrost_hand", lambda r: r["rounds"])
+    looks = _dr_med(d, far, "bifrost_mission", lambda r: r["polls"] / r["rounds"])
+    wait_round = 1000 * _dr_per_round(d, far, "bifrost_mission", lambda r: sum(r["waited_s"]))
+    hand_calls, least = S["bifrost_hand"]["tool_calls"], S["bifrost_hand"]["tool_calls_least"]
+    m_calls, c_calls = S["bifrost_mission"]["tool_calls"], S["vbl"]["tool_calls"]
+    order = sorted(DR_LANES, key=lambda lane: S[lane]["wall_s"])
+    names = {"bifrost_mission": "Bifrost as a mission", "bifrost_hand": "Bifrost by hand",
+             "vbl": "virtuoso-bridge-lite", "skillbridge": "skillbridge"}
+    plain = d["plain_monte_carlo"]
+    sig = cfg["variations"]
+    lim = cfg["spec"]["offset_v"]["max"]
+    mc_lo = min(k["plain_runs"] for k in ref["method_checks"])
+    agree = all(k["agrees"] for k in ref["method_checks"])
+    quad = max(c["quadrature_change_5_to_7"] for c in ref["corners"])
+    spread = max(g["c_max"] - g["c_min"] for c in ref["corners"] for s_ in c["sides"]
+                 for g in s_["quadrature"] if s_["side"].startswith("below"))
+    biggest = cfg["batch"] * len(cfg["corners"])
+    second = max((c for c in rfp if c != worst), key=lambda c: rfp[c])
+    gap = 1 - rfp[second] / rfp[worst]
+    if named == seeds:
+        runner_up = (f"named worst in all {seeds} seeds; {second} ({rfp[second]:.3g}) is "
+                     f"{100 * gap:.0f} % below it")
+    else:
+        runner_up = (f"named worst in {named} of {seeds} seeds; {second} "
+                     f"({rfp[second]:.3g}), {100 * gap:.0f} % below it, less than two of the "
+                     f"{100 * cfg['target']:.0f} % half-widths the estimates aim for, "
+                     "in the others")
+    found = ""
+    if before:
+        bm = before["rows"][[r["lane"] for r in before["rows"]].index("bifrost_mission")]
+        others = [r["wall_s"] for r in before["rows"] if r["lane"] != "bifrost_mission"]
+        found = f"""
+
+**Found and fixed.** The race's first run (one seed, loopback; Bifrost at
+commit {before['tools']['Bifrost']['commit'][:7]}) found the mission taking {_s(bm['wall_s'])} where every
+other lane took {_s(min(others))} to {_s(max(others))}: its rounds waited {_s(sum(bm['waited_s']))} in all to be
+read, up to {_s(max(bm['waited_s']))} each. The mission scaled the last timed round's time to
+the next round's runs, as if all of it were the runs'. Part of a round's
+time is fixed (here the models loading, about 0.08 s a process; on
+Virtuoso, OCEAN starting and the netlist), so after a 10-run search round
+of about 0.2 s each 1,250-run sampling round of about 0.7 s seemed to need
+25 s. A round is now expected to take the shorter of the last timed
+round's time and that time scaled to its runs, and the looks back off from
+there (CHANGELOG, 2026-12-09)."""
+    return f"""## {n}. The task race, yield: a 5-sigma failure rate at 5 corners
+
+**Question.** The ROADMAP's race task 4: how often does the amplifier fail
+its spec at each of five corners, when the answer is a few in ten million?
+Plain Monte Carlo, which needs nothing but a bridge, would need about
+{_yr_words(plain['by_corner'][worst])} simulations at the worst corner for an answer within
+{100 * cfg['target']:.0f} % (computed, not run). Importance sampling needs a few thousand a corner. How
+long does the job take through Bifrost, as a mission and stepped by hand,
+and through virtuoso-bridge-lite and skillbridge; is the answer right; and
+how many tool calls does an agent make?
+
+**Setup.** The 5T OTA {task3}'s mission proposed for seed 0, in section 1's
+unity-gain bench: its input-referred offset, V(out) - V(inp) at the
+operating point, systematic part included. The variation is a threshold
+shift on each of the four devices that set the offset, the input pair and
+the load mirror, each a DC source in series with the gate, with sigma
+A_VT / sqrt(2 W L): {1e3 * sig['dvt_m1']['sigma']:.3g} mV on the input pair and {1e3 * sig['dvt_m3']['sigma']:.3g} mV on the load, from an
+assumed A_VT of 5 mV um. That constant is an assumption of this benchmark,
+not SKY130's mismatch model. The spec: the offset within +/- {1e3 * lim:g} mV. The
+corners: tt, ss, ff, sf and fs at 27 C. Each corner is estimated by
+importance sampling (`highsigma.HighSigma`) until its 95 % interval is
+within {100 * cfg['target']:.0f} % of the estimate, seeded seed + i at the i-th corner, for
+seeds 0 to {seeds - 1}. **Bifrost, as a mission**: `high_sigma_mission` with the five
+corners and a budget of {cfg['mission_budget']:,} simulations (the most, so only each
+corner's target stops it), then `mission_status`, which waits; one script
+a round holds every unfinished corner's runs. **Bifrost, by hand**: one
+`high_sigma_start` a corner, then each round `run_ocean`, `check_sim_log`
+and `high_sigma_step`, the corners in turn (one OCEAN at a time, one
+licence, as the mission uses). **virtuoso-bridge-lite** and **skillbridge**:
+the four steps of a round through their own means, as in {task3}, one
+script a round for every unfinished corner, as the mission writes it. Both
+were given Bifrost's OCEAN script, table parser and estimator
+(`mission.make_estimating`, the mission's engine), which an agent on either
+would have to write. Every lane but the mission read each log the moment
+its round ended. The rig of {where}, loopback and {far} ms. The EDA host has
+no OCEAN: the harness plays it, taking each run's corner from the script's
+`modelFile` line and its threshold shifts from its row's tags, and runs
+the runs in ngspice, many operating points in one ngspice, one per core
+(reltol 1e-6: at ngspice's default of 1e-3 the offset carried up to 12 uV
+of noise from run to run, enough to upset the reference's finite
+differences). Checked after the clock stopped: every lane simulated the
+same points at every corner in the same order, every script arrived as
+sent, every read matched the file on disk, and every corner's estimate was
+within {100 * cfg['tolerance']:.0f} % of the reference (twice the target: an honest interval misses
+that by chance about once in 10,000). Bifrost commit {commit}{' (with changes not yet committed)' if dirty else ''}; {env['date']}.
+
+**The reference.** Computed apart, by a different method
+(`benchmark/yield/sky130_offset.py`): line sampling with Gauss-Hermite
+quadrature. For each corner and each side of the limit, the most probable
+failure point is found (HL-RF iteration); on a grid of lines across its
+direction, the distance along each line at which the offset reaches the
+limit is found by the secant method, and the failure rate is the weighted
+sum of the normal tail beyond each. On 27, 125 and 343 lines it agreed to
+{'six figures' if quad < 1e-5 else f'{100 * quad:.2g} %'}: the boundary is almost a plane (every line's distance within
+{spread:.3f} sigma of the others). The method was checked where plain Monte
+Carlo reaches: at a limit failing about 2 % of the time, against at least
+{mc_lo:,} plain runs a corner, it {'agreed at every corner' if agree else '**did not agree at every corner**'} (table below).
+
+![Five 5-sigma estimates through each tool](figures/yield_race.svg)
+
+*Top: median time from the first round to the last corner's estimate over
+{seeds} seeds, through each tool over a {far} ms round trip (Bifrost blue,
+virtuoso-bridge-lite orange, skillbridge green). Middle: of it, the time on
+the channel and, for the mission, the time its rounds waited to be read.
+Bottom: the tool calls an agent makes for the same job. Against a stand-in
+Virtuoso, not a real one; OCEAN played by the harness with ngspice.*
+
+![Each corner's estimate against the reference](figures/yield_race_estimates.svg)
+
+*Each corner's estimate over the reference, one point a seed, with its 95 %
+interval (a filled dot: the interval holds the reference; a hollow red one:
+it misses). The shaded band is +/- {100 * cfg['tolerance']:.0f} %, a right answer. Below each
+corner, the reference failure rate, its sigma, and how many seeds' intervals
+held it.*
+
+**Reading.** {'Every lane simulated the same points at every corner in every seed' if same else '**Not every lane simulated the same points**'}
+({sims_text} simulations; {rounds_text} rounds with every corner in one script, a median of
+{hand_rounds:g} stepping the corners in turn), and so gave the same estimates.
+Every estimate was within {100 * max(errs):.1f} % of the reference (median {100 * st.median(errs):.1f} %), and its 95 %
+interval held the reference in {covered} of {total} estimates, about what 95 % intervals should. {right} of {runs} runs
+were right. The worst corner is {worst} ({rfp[worst]:.3g}, {rsig[worst]:.2f} sigma),
+{runner_up}. Over {far} ms the median time to the five estimates was
+{w('bifrost_mission')} as a mission, {w('bifrost_hand')} stepping Bifrost by hand, {w('vbl')} through
+virtuoso-bridge-lite and {w('skillbridge')} through skillbridge; {names[order[0]]} was the
+fastest. In every lane about {_s(sim)} of it was ngspice; the rest is the
+estimator choosing each round's samples, the harness playing OCEAN, and the
+channel. The channel took {per_round('bifrost_mission'):.0f} ms a round for the mission, whose
+scripts hold up to {biggest:,} runs (writing one and reading it back took
+{step('bifrost_mission', 'write')}), {per_round('skillbridge'):.0f} ms through
+skillbridge and {per_round('vbl'):.0f} ms through virtuoso-bridge-lite (a read through its
+runner {step('vbl', 'read_log')}). Stepped by hand, Bifrost writes one script a
+corner, so {hand_rounds:g} rounds instead of {rounds_text}, and {per_round('bifrost_hand'):.0f} ms on the channel each. The
+mission looked at a round {looks:.2g} times on average, and its rounds waited
+{wait_round:.0f} ms each to be read: a look reads the log ({step('bifrost_mission', 'read_log')}),
+and after one that finds the round still running, the next waits at least
+{cfg['poll_cost_share']:g} times as long as that look took, so that looking takes at most a
+fifth of the channel's time. The other lanes read each log the moment its
+round ended, a floor no agent reaches. That wait, {_s(S['bifrost_mission']['waited_s'])} in all, is more
+than the {_s(S['bifrost_mission']['wall_s'] - S['skillbridge']['wall_s'])} by which the mission trailed skillbridge; a look that waited
+on the box for the round to end would read it within about a round trip of
+its end (not built). On loopback the estimates took {w('bifrost_mission', 0)} as a
+mission, {w('bifrost_hand', 0)} by hand, {w('vbl', 0)} through virtuoso-bridge-lite and {w('skillbridge', 0)}
+through skillbridge. An agent makes {m_calls:g} tool calls as a mission,
+{hand_calls:g} stepping Bifrost by hand ({least:g} if it never reads a log) and {c_calls:g}
+through either other tool, each a turn of its model; at an assumed 5 to 10 s
+a turn, {hand_calls:g} turns are {hand_calls * 5 / 60:.0f} to {hand_calls * 10 / 60:.0f} minutes. Plain Monte Carlo for the same
+precision: about {_yr_words(plain['total'])} simulations at the five corners (computed).{found}
+
+{yield_race_table(d)}
+
+{yield_reference_table(ref, d)}
+
+**What this does not show.** No real Virtuoso and no real OCEAN: the
+stand-in answers at once and the harness plays OCEAN, so OCEAN's own start,
+netlist and results are not here, and a run takes about half a millisecond
+in a shared ngspice where Spectre takes a tenth of a second or more: on
+Virtuoso the simulations would dominate and the channel would vanish. The
+variation is four threshold shifts with an assumed Pelgrom constant, not
+SKY130's own mismatch model; with it the failure boundary is almost a
+plane, which importance sampling handles well (section 3 has curved and
+two-sided boundaries; a region the search does not find is not in the
+estimate). The other two tools were given Bifrost's script, parser and
+estimator, and their tool calls assume a call per step; an agent with a
+Python sandbox could write the loop as one script against either, having
+written those three itself. The by-hand lanes' wait is perfect, which no
+agent's is. No model ran: turns are counted, not timed. One circuit, one
+estimator and one machine."""
+
+
 # ------------------------------------------------------------------ report
 def write_csv(path: Path, rows: list[dict]) -> None:
     with path.open("w", newline="") as fh:
@@ -3152,7 +3614,8 @@ def report(opt: dict, hs: dict, sky: dict | None, before: dict | None,
            ch: dict | None, comp: dict | None = None, tasks: dict | None = None,
            mirror: dict | None = None, tx: dict | None = None,
            missions: dict | None = None, missions_before: dict | None = None,
-           race: dict | None = None, race_before: dict | None = None) -> str:
+           race: dict | None = None, race_before: dict | None = None,
+           yrace: dict | None = None, yrace_before: dict | None = None) -> str:
     opt_table, f = optimiser_table(opt)
     hs_table, _ = highsigma_table(hs)
     o5, b5 = f[("ota_5t", "pattern_search")], f[("ota_5t", "bayesian")]
@@ -3212,6 +3675,13 @@ def report(opt: dict, hs: dict, sky: dict | None, before: dict | None,
             "start through each tool's own means; SKY130 with ngspice playing OCEAN, "
             "against a stand-in Virtuoso, not a real one |"
             if race else "not measured yet | |")),
+        ("| The task race, yield: a 5-sigma failure rate at 5 corners | "
+         + ("measured, loopback and a 20 ms round trip | Bifrost as a mission and by hand "
+            "against virtuoso-bridge-lite and skillbridge, importance sampling at five "
+            "corners against a reference computed by another method; SKY130 with ngspice "
+            "playing OCEAN, threshold shifts with an assumed mismatch constant, against a "
+            "stand-in Virtuoso, not a real one |"
+            if yrace else "not measured yet | |")),
     ]
     out = ["""# Bifrost benchmark: what is measured so far
 
@@ -3550,9 +4020,14 @@ own pages:
     if missions:
         n += 1
         out.append(missions_section(missions, missions_before, n, n + 1 if race else None))
+    race_n = None
     if race:
         n += 1
+        race_n = n
         out.append(design_race_section(race, race_before, n, comp_n))
+    if yrace:
+        n += 1
+        out.append(yield_race_section(yrace, yrace_before, n, comp_n, race_n))
 
     out.append("""## Reproduce
 
@@ -3570,6 +4045,8 @@ taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/race.py --vbl <dir> --
 taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/mirror.py --vbl <dir> --skillbridge <dir> --key <key>
 taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/transactions.py --vbl <dir> --skillbridge <dir> --key <key>
 taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/design_race.py --vbl <dir> --skillbridge <dir> --key <key>
+python3 benchmark/yield/sky130_offset.py 0,1,2,3
+taskset -c 0,1 /opt/bench/venv/bin/python benchmark/tasks/yield_race.py --vbl <dir> --skillbridge <dir> --key <key>
 python3 benchmark/summarise.py
 ```
 """)
@@ -3658,6 +4135,20 @@ def web_page(report_text: str) -> str:
                       rest, count=1, flags=re.M | re.S)
     if "The task race, sizing" in rest and not n:
         raise SystemExit("the sizing race's table was not found for the site page")
+    # The yield race's two tables too: the figures carry the 20 ms medians
+    # and every estimate against its reference.
+    for head, summary in ((r"\| Round trip \| Tool \| Way \| Right \| Time to the estimates",
+                           "Every tool and way, loopback and 20 ms"),
+                          (r"\| Corner \| Systematic offset",
+                           "The reference at each corner, and its check against plain Monte "
+                           "Carlo")):
+        rest, n = re.subn(rf"^({head} \|.*?\n)(?=\n)",
+                          lambda m, summary=summary: (
+                              f'<details style="margin: 0 0 1rem"><summary>{summary}'
+                              "</summary>\n\n" + m.group(1) + "\n</details>\n"),
+                          rest, count=1, flags=re.M | re.S)
+        if "The task race, yield" in rest and not n:
+            raise SystemExit("the yield race's tables were not found for the site page")
     rest = re.sub(r"^\[(\d)\] (https://\S+?)(  )?$", r"[\1] [\2](\2)\3", rest, flags=re.M)
     rest = rest.replace("`ROADMAP.md`", f"[`ROADMAP.md`]({REPO}/blob/main/ROADMAP.md)")
     rest = rest.replace("## Reproduce\n", f"## Reproduce\n\nThe harness, the result files and "
@@ -3699,6 +4190,7 @@ def main() -> None:
     tx = _load("transactions.json")
     missions, missions_before = _load("missions.json"), _load("missions_before_poll.json")
     race, race_before = _load("design_race.json"), _load("design_race_before_fixes.json")
+    yrace, yrace_before = _load("yield_race.json"), _load("yield_race_before_fix.json")
     write_csv(RESULTS / "optimisers.csv", optimiser_rows(opt))
     write_csv(RESULTS / "highsigma.csv", highsigma_table(hs)[1])
     optimiser_figure(opt, FIGURES / "optimisers.svg")
@@ -3732,8 +4224,12 @@ def main() -> None:
     if race:
         write_csv(RESULTS / "design_race.csv", design_race_rows(race))
         design_race_figure(race, FIGURES / "design_race.svg")
+    if yrace:
+        write_csv(RESULTS / "yield_race.csv", yield_race_rows(yrace))
+        yield_race_figure(yrace, FIGURES / "yield_race.svg")
+        yield_estimates_figure(yrace, FIGURES / "yield_race_estimates.svg")
     text = report(opt, hs, sky, before, ch, comp, tasks, mirror, tx, missions, missions_before,
-                  race, race_before)
+                  race, race_before, yrace, yrace_before)
     (HERE / "REPORT.md").write_text(text)
     print("wrote REPORT.md, results/*.csv, figures/*.svg")
     if len(sys.argv) == 3 and sys.argv[1] == "--web":

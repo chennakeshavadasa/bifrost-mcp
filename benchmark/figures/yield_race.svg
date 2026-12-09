@@ -1,0 +1,75 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='700' height='714' viewBox='0 0 700 714' font-family="system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size='13' role='img' aria-labelledby='fig-yield-race-t fig-yield-race-d'>
+<title id='fig-yield-race-t'>Five 5-sigma estimates through each tool, over a 20 ms round trip</title>
+<desc id='fig-yield-race-d'>Time to the estimates, Bifrost, as a mission: 14.7 s. Time to the estimates, Bifrost, by hand: 24.6 s. Time to the estimates, virtuoso-bridge-lite, by hand: 17.0 s. Time to the estimates, skillbridge, by hand: 11.4 s. On the channel, Bifrost, as a mission: 3.7 s, and 3.9 s waiting. On the channel, Bifrost, by hand: 15.1 s. On the channel, virtuoso-bridge-lite, by hand: 8.3 s. On the channel, skillbridge, by hand: 2.2 s. Tool calls, Bifrost, as a mission: 2 calls. Tool calls, Bifrost, by hand: 182 calls. Tool calls, Bifrost, by hand, no logs: 123 calls. Tool calls, virtuoso-bridge-lite, a call per step: 52 calls. Tool calls, skillbridge, a call per step: 52 calls.</desc>
+<rect width='700' height='714' fill='white'/>
+<text x='16' y='30' font-size='17' font-weight='bold' fill='#191919'>Five 5-sigma estimates through each tool, over a 20 ms round trip</text>
+<text x='16' y='52' fill='#666666'>The SKY130 5T OTA's offset at 5 corners, importance sampling to 10 %. Median of 5 seeds.</text>
+<text x='16' y='70' fill='#191919'>Shorter is faster. Against a stand-in Virtuoso, not a real one.</text>
+<text x='16' y='108' font-weight='bold' fill='#191919'>Time to the estimates<tspan font-weight='normal' fill='#666666'>: from the first round to the last corner's answer</tspan></text>
+<line x1='300' x2='300' y1='116' y2='212' stroke='#d9d9d9'/>
+<text x='16' y='132.5' fill='#191919'>Bifrost</text>
+<text x='168' y='132.5' fill='#666666'>as a mission</text>
+<path d='M300.0,121.0 H415.9 Q419.9,121.0 419.9,125.0 V131.0 Q419.9,135.0 415.9,135.0 H300.0 Z' fill='#257de0'><title>Time to the estimates, Bifrost, as a mission: 14.7 s</title></path>
+<text x='427.9' y='132.5' fill='#191919'>14.7 s<tspan fill='#666666'></tspan></text>
+<text x='168' y='156.5' fill='#666666'>by hand</text>
+<path d='M300.0,145.0 H496.0 Q500.0,145.0 500.0,149.0 V155.0 Q500.0,159.0 496.0,159.0 H300.0 Z' fill='#257de0'><title>Time to the estimates, Bifrost, by hand: 24.6 s</title></path>
+<text x='508.0' y='156.5' fill='#191919'>24.6 s<tspan fill='#666666'></tspan></text>
+<text x='16' y='180.5' fill='#191919'>virtuoso-bridge-lite</text>
+<text x='168' y='180.5' fill='#666666'>by hand</text>
+<path d='M300.0,169.0 H434.4 Q438.4,169.0 438.4,173.0 V179.0 Q438.4,183.0 434.4,183.0 H300.0 Z' fill='#f47230'><title>Time to the estimates, virtuoso-bridge-lite, by hand: 17.0 s</title></path>
+<text x='446.4' y='180.5' fill='#191919'>17.0 s<tspan fill='#666666'></tspan></text>
+<text x='16' y='204.5' fill='#191919'>skillbridge</text>
+<text x='168' y='204.5' fill='#666666'>by hand</text>
+<path d='M300.0,193.0 H388.6 Q392.6,193.0 392.6,197.0 V203.0 Q392.6,207.0 388.6,207.0 H300.0 Z' fill='#00b894'><title>Time to the estimates, skillbridge, by hand: 11.4 s</title></path>
+<text x='400.6' y='204.5' fill='#191919'>11.4 s<tspan fill='#666666'></tspan></text>
+<text x='16' y='246' font-weight='bold' fill='#191919'>Of it, on the channel<tspan font-weight='normal' fill='#666666'>: the scripts, the starts, the logs and the tables</tspan></text>
+<line x1='300' x2='300' y1='254' y2='350' stroke='#d9d9d9'/>
+<text x='16' y='270.5' fill='#191919'>Bifrost</text>
+<text x='168' y='270.5' fill='#666666'>as a mission</text>
+<path d='M300.0,259.0 H344.9 Q348.9,259.0 348.9,263.0 V269.0 Q348.9,273.0 344.9,273.0 H300.0 Z' fill='#257de0'><title>On the channel, Bifrost, as a mission: 3.7 s, and 3.9 s waiting</title></path>
+<text x='356.9' y='270.5' fill='#191919'>3.7 s<tspan fill='#666666'>, and 3.9 s waiting</tspan></text>
+<text x='168' y='294.5' fill='#666666'>by hand</text>
+<path d='M300.0,283.0 H496.0 Q500.0,283.0 500.0,287.0 V293.0 Q500.0,297.0 496.0,297.0 H300.0 Z' fill='#257de0'><title>On the channel, Bifrost, by hand: 15.1 s</title></path>
+<text x='508.0' y='294.5' fill='#191919'>15.1 s<tspan fill='#666666'></tspan></text>
+<text x='16' y='318.5' fill='#191919'>virtuoso-bridge-lite</text>
+<text x='168' y='318.5' fill='#666666'>by hand</text>
+<path d='M300.0,307.0 H406.0 Q410.0,307.0 410.0,311.0 V317.0 Q410.0,321.0 406.0,321.0 H300.0 Z' fill='#f47230'><title>On the channel, virtuoso-bridge-lite, by hand: 8.3 s</title></path>
+<text x='418.0' y='318.5' fill='#191919'>8.3 s<tspan fill='#666666'></tspan></text>
+<text x='16' y='342.5' fill='#191919'>skillbridge</text>
+<text x='168' y='342.5' fill='#666666'>by hand</text>
+<path d='M300.0,331.0 H325.6 Q329.6,331.0 329.6,335.0 V341.0 Q329.6,345.0 325.6,345.0 H300.0 Z' fill='#00b894'><title>On the channel, skillbridge, by hand: 2.2 s</title></path>
+<text x='337.6' y='342.5' fill='#191919'>2.2 s<tspan fill='#666666'></tspan></text>
+<text x='16' y='384' font-weight='bold' fill='#191919'>Tool calls the agent makes<tspan font-weight='normal' fill='#666666'>: for the same job</tspan></text>
+<line x1='300' x2='300' y1='392' y2='512' stroke='#d9d9d9'/>
+<text x='16' y='408.5' fill='#191919'>Bifrost</text>
+<text x='168' y='408.5' fill='#666666'>as a mission</text>
+<path d='M300.0,397.0 H301.5 Q303.0,397.0 303.0,398.5 V409.5 Q303.0,411.0 301.5,411.0 H300.0 Z' fill='#257de0'><title>Tool calls, Bifrost, as a mission: 2 calls</title></path>
+<text x='311.0' y='408.5' fill='#191919'>2 calls<tspan fill='#666666'></tspan></text>
+<text x='168' y='432.5' fill='#666666'>by hand</text>
+<path d='M300.0,421.0 H496.0 Q500.0,421.0 500.0,425.0 V431.0 Q500.0,435.0 496.0,435.0 H300.0 Z' fill='#257de0'><title>Tool calls, Bifrost, by hand: 182 calls</title></path>
+<text x='508.0' y='432.5' fill='#191919'>182 calls<tspan fill='#666666'></tspan></text>
+<text x='168' y='456.5' fill='#666666'>by hand, no logs</text>
+<path d='M300.0,445.0 H431.2 Q435.2,445.0 435.2,449.0 V455.0 Q435.2,459.0 431.2,459.0 H300.0 Z' fill='#257de0'><title>Tool calls, Bifrost, by hand, no logs: 123 calls</title></path>
+<text x='443.2' y='456.5' fill='#191919'>123 calls<tspan fill='#666666'></tspan></text>
+<text x='16' y='480.5' fill='#191919'>virtuoso-bridge-lite</text>
+<text x='168' y='480.5' fill='#666666'>a call per step</text>
+<path d='M300.0,469.0 H353.1 Q357.1,469.0 357.1,473.0 V479.0 Q357.1,483.0 353.1,483.0 H300.0 Z' fill='#f47230'><title>Tool calls, virtuoso-bridge-lite, a call per step: 52 calls</title></path>
+<text x='365.1' y='480.5' fill='#191919'>52 calls<tspan fill='#666666'></tspan></text>
+<text x='16' y='504.5' fill='#191919'>skillbridge</text>
+<text x='168' y='504.5' fill='#666666'>a call per step</text>
+<path d='M300.0,493.0 H353.1 Q357.1,493.0 357.1,497.0 V503.0 Q357.1,507.0 353.1,507.0 H300.0 Z' fill='#00b894'><title>Tool calls, skillbridge, a call per step: 52 calls</title></path>
+<text x='365.1' y='504.5' fill='#191919'>52 calls<tspan fill='#666666'></tspan></text>
+<rect x='16' y='536' width='12' height='12' rx='3' fill='#257de0'/>
+<text x='34' y='546' fill='#191919'>Bifrost</text>
+<rect x='110.4' y='536' width='12' height='12' rx='3' fill='#f47230'/>
+<text x='128.4' y='546' fill='#191919'>virtuoso-bridge-lite</text>
+<rect x='298.4' y='536' width='12' height='12' rx='3' fill='#00b894'/>
+<text x='316.4' y='546' fill='#191919'>skillbridge</text>
+<text x='16' y='572' fill='#666666'>By hand: one estimate a corner, the corners in turn. The mission and the other two tools put</text>
+<text x='25' y='590' fill='#666666'>every unfinished corner's runs in one script a round.</text>
+<text x='16' y='614' fill='#666666'>Waiting: from a round ending to the mission reading it. Every other lane read each log the</text>
+<text x='25' y='632' fill='#666666'>moment its round ended (the harness knew when): a floor no agent reaches.</text>
+<text x='16' y='656' fill='#666666'>virtuoso-bridge-lite and skillbridge were given Bifrost's OCEAN script, table parser and</text>
+<text x='25' y='674' fill='#666666'>estimator; an agent on either would write all three.</text>
+<text x='16' y='698' fill='#666666'>OCEAN was played by the harness with ngspice. No model is in the loop: calls are counted.</text>
+</svg>
