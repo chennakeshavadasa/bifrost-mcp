@@ -254,6 +254,23 @@ def test_looks_never_take_more_than_a_fifth_of_the_channel() -> None:
     assert gaps and min(gaps) >= mission.POLL_COST_SHARE * 3.0 - 1e-9
 
 
+def test_a_look_s_own_time_is_not_counted_as_the_round_s() -> None:
+    """Rounds shorter than ten looks (short runs, a slow channel): each round
+    is first looked at by the later of its end and the looks' cost floor.
+    Counting the look in the round's time made the estimate climb to ten
+    looks' time, and every round was read late."""
+    clock = Clock()
+    runner = TimedRunner(clock, run_s=0.05, look_s=0.08)
+    m = new(runner, sims=60, clock=clock)
+    m.drive()
+    assert m.status()["state"] == "done" and len(runner.rounds) >= 4
+    floor = mission.POLL_COST_SHARE * runner.look_s
+    for handle in runner.rounds[1:]:
+        first = next(lk for lk in runner.looks if lk[0] == handle["n"])
+        took = handle["ends"] - handle["start"]
+        assert first[1] - handle["start"] <= max(took, floor) + 1e-9, (handle["n"], first)
+
+
 def test_a_round_that_queued_for_a_licence_does_not_time_the_runs() -> None:
     clock = Clock()
     runner = TimedRunner(clock, run_s=10.0, queue_s={2: 600.0})

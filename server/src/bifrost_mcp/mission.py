@@ -491,7 +491,12 @@ class Mission:
             return True
         if f["kind"] == "size" and f["candidates"] and not f["queued"]:
             # A round that queued for a licence times the queue, not the runs.
-            self.per_run_s = (self.clock() - f["started"]) / len(f["candidates"])
+            # Timed to the start of the look that found it finished: the
+            # look's own time is not the round's. Counted, it compounded
+            # through POLL_EARLY, and on rounds shorter than ten looks the
+            # estimate climbed to about ten looks' time, so every round was
+            # read late (the sizing race, at 20 ms a round trip).
+            self.per_run_s = (looked - f["started"]) / len(f["candidates"])
         if f["kind"] == "size":
             return self._took(f, poll)
         return self._verified(f, poll)

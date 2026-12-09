@@ -214,6 +214,13 @@ placed earlier that day).
 
 ### Fixed
 
+- A mission timed each round up to the end of the look that found it
+  finished, so the look's own time counted as the round's. On rounds
+  shorter than about ten looks (short simulations, a slow channel) the
+  estimate climbed to ten looks' time and every round was read late: in
+  the sizing race over a 20 ms round trip, rounds of about 0.2 s were read
+  a median 0.83 s after they ended. A round is now timed to the start of
+  that look (`tests/test_mission.py`).
 - `mission_status(wait_s)` looked at the mission once a second, so its
   reply came up to a second after the mission reached a checkpoint, ended
   or was stopped. It now waits on the mission itself (`Mission.wait`, off
